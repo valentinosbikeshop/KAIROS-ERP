@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
+import { createRealClient } from '@/lib/supabase/client';
+import { disableLocalDemoMode } from '@/lib/supabase/local-demo-client';
 import {
   Card,
   CardContent,
@@ -31,7 +32,7 @@ const PLAN_LABELS: Record<string, string> = {
 };
 
 export function RegisterForm() {
-  const supabase = createClient();
+  const supabase = createRealClient();
   const searchParams = useSearchParams();
   const urlPlan = searchParams.get('plan');
   const urlIndustry = searchParams.get('industry');
@@ -48,6 +49,11 @@ export function RegisterForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Aislamiento Auth vs Demo: el registro nunca opera sobre el sandbox.
+    disableLocalDemoMode();
+  }, []);
 
   useEffect(() => {
     if (urlPlan || urlIndustry || urlModules) {
@@ -71,6 +77,7 @@ export function RegisterForm() {
     setLoading(true);
     setError(null);
     setSuccessMessage(null);
+    disableLocalDemoMode();
 
     if (password.length < 8) {
       setError('La contraseña debe tener al menos 8 caracteres.');
@@ -118,7 +125,7 @@ export function RegisterForm() {
         }
 
         setSuccessMessage('Empresa creada. Preparando tu estudio de personalización...');
-        window.location.href = '/onboarding';
+        window.location.assign('/onboarding');
         return;
       }
 
@@ -140,7 +147,7 @@ export function RegisterForm() {
         'Registro exitoso. Tu cuenta quedará pendiente hasta que el administrador de tu empresa apruebe tu acceso.'
       );
       setTimeout(() => {
-        window.location.href = '/';
+        window.location.assign('/dashboard');
       }, 2500);
     } catch (err: any) {
       setError(err.message || 'Error al registrarse');

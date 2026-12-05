@@ -1,70 +1,144 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import type { Organization, Profile, ProfileRole } from '@/types';
 import { hydrateOrganizationSaas } from '@/lib/saas-storage-client';
 
-export function useUser() {
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [organization, setOrganization] = useState<Organization | null>(null);
-  const [authUser, setAuthUser] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+/**
+ * Estado compartido a nivel de módulo: todos los consumidores montados de useUser()
+ * (DemoBanner, Sidebar, FiguraGuideBot, FiguraTourProvider, páginas) leen el mismo
+ * snapshot inmutable, por lo que cambios de plan/rubro en demo se propagan de forma atómica.
+ */
+interface UserSnapshot {
+  profile: Profile | null;
+  organization: Organization | null;
+  authUser: any;
+  loading: boolean;
+}
+
+const INITIAL_SNAPSHOT: UserSnapshot = {
+  profile: null,
+  organization: null,
+  authUser: null,
+  loading: true,
+};
+
+let snapshot: UserSnapshot = INITIAL_SNAPSHOT;
+const listeners = new Set<() => void>();
+let requestSeq = 0;
+let started = false;
+let authUnsubscribe: (() => void) | null = null;
+let subscribedClient: unknown = null;
+
+const BUS_EVENTS = ['figura:org-updated'] as const;
+
+function emit(next: UserSnapshot) {
+  snapshot = next;
+  listeners.forEach((listener) => listener());
+}
+
+async function refreshUser() {
+  const seq = ++requestSeq;
   const supabase = createClient();
+  ensureAuthSubscription(supabase);
 
-  useEffect(() => {
-    const fetchProfile = async () => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      if (user) {
-        setAuthUser(user);
-        const { data: profileData } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', user.id)
-          .single();
-
-        const typedProfile = (profileData as Profile | null) ?? null;
-        setProfile(typedProfile);
-
-        if (typedProfile?.organization_id) {
-          const { data: orgData } = await supabase
-            .from('organizations')
-            .select('*')
-            .eq('id', typedProfile.organization_id)
-            .single();
-          setOrganization(hydrateOrganizationSaas((orgData as Organization | null) ?? null));
-        } else {
-          setOrganization(null);
-        }
-      } else {
-        setAuthUser(null);
-        setProfile(null);
-        setOrganization(null);
-      }
-      setLoading(false);
-    };
-
-    fetchProfile();
-
+  try {
     const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(() => {
-      fetchProfile();
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    let nextProfile: Profile | null = null;
+    let nextOrg: Organization | null = null;
+
+    if (user) {
+      const { data: profileData } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', user.id)
+        .single();
+      nextProfile = (profileData as Profile | null) ?? null;
+
+      if (nextProfile?.organization_id) {
+        const { data: orgData } = await supabase
+          .from('organizations')
+          .select('*')
+          .eq('id', nextProfile.organization_id)
+          .single();
+        nextOrg = hydrateOrganizationSaas((orgData as Organization | null) ?? null);
+      }
+    }
+
+    // Una petición más reciente ya está en vuelo: descartar este resultado obsoleto.
+    if (seq !== requestSeq) return;
+
+    emit({
+      profile: nextProfile,
+      organization: nextOrg,
+      authUser: user ?? null,
+      loading: false,
     });
+  } catch {
+    if (seq !== requestSeq) return;
+    emit({ ...snapshot, loading: false });
+  }
+}
 
-    const handleOrgUpdated = () => {
-      fetchProfile();
-    };
-    window.addEventListener('figura:org-updated', handleOrgUpdated);
+function ensureAuthSubscription(supabase: ReturnType<typeof createClient>) {
+  if (subscribedClient === supabase) return;
+  authUnsubscribe?.();
+  subscribedClient = supabase;
+  const {
+    data: { subscription },
+  } = supabase.auth.onAuthStateChange(() => {
+    void refreshUser();
+  });
+  authUnsubscribe = () => subscription.unsubscribe();
+}
 
-    return () => {
-      subscription.unsubscribe();
-      window.removeEventListener('figura:org-updated', handleOrgUpdated);
-    };
-  }, [supabase]);
+function handleBusEvent() {
+  void refreshUser();
+}
+
+function start() {
+  if (started || typeof window === 'undefined') return;
+  started = true;
+  BUS_EVENTS.forEach((name) => window.addEventListener(name, handleBusEvent));
+  void refreshUser();
+}
+
+function stop() {
+  if (!started || typeof window === 'undefined') return;
+  started = false;
+  BUS_EVENTS.forEach((name) => window.removeEventListener(name, handleBusEvent));
+  authUnsubscribe?.();
+  authUnsubscribe = null;
+  subscribedClient = null;
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  start();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) stop();
+  };
+}
+
+function getSnapshot() {
+  return snapshot;
+}
+
+function getServerSnapshot() {
+  return INITIAL_SNAPSHOT;
+}
+
+export function useUser() {
+  const { profile, organization, authUser, loading } = useSyncExternalStore(
+    subscribe,
+    getSnapshot,
+    getServerSnapshot
+  );
 
   const isSuperAdmin = Boolean(profile?.is_super_admin);
   const isDemo = Boolean(organization?.is_demo);

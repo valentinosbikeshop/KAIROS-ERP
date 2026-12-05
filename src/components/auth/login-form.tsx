@@ -1,9 +1,9 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { createClient, isSupabaseBrowserConfigured } from '@/lib/supabase/client';
+import { createRealClient, isSupabaseBrowserConfigured } from '@/lib/supabase/client';
+import { disableLocalDemoMode } from '@/lib/supabase/local-demo-client';
 import {
   Card,
   CardContent,
@@ -15,20 +15,23 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
-import { FlaskConical, Loader2, Sparkles, ShieldCheck, KeyRound, ArrowLeft } from 'lucide-react';
+import { Loader2, KeyRound, ArrowLeft } from 'lucide-react';
 import { FiguraLogo } from '@/components/ui/figura-logo';
 
 export function LoginForm() {
-  const router = useRouter();
-  const supabase = createClient();
+  const supabase = createRealClient();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [demoLoading, setDemoLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState('');
+
+  useEffect(() => {
+    // Aislamiento Auth vs Demo: la pantalla de acceso nunca opera sobre el sandbox.
+    disableLocalDemoMode();
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,6 +46,7 @@ export function LoginForm() {
     }
 
     try {
+      disableLocalDemoMode();
       const { error: signInError } = await supabase.auth.signInWithPassword({
         email,
         password,
@@ -66,8 +70,8 @@ export function LoginForm() {
         }
       }
 
-      router.push('/');
-      router.refresh();
+      window.location.assign('/dashboard');
+      return;
     } catch (err: any) {
       setError(err.message || 'Error al iniciar sesión');
     } finally {
@@ -96,8 +100,8 @@ export function LoginForm() {
         throw new Error('Código 2FA incorrecto o expirado.');
       }
 
-      router.push('/');
-      router.refresh();
+      window.location.assign('/dashboard');
+      return;
     } catch (err: any) {
       setError(err.message || 'Error al validar código 2FA');
     } finally {
@@ -111,11 +115,6 @@ export function LoginForm() {
     setMfaCode('');
     setPassword('');
     setError(null);
-  };
-
-  const handleEnterDemo = () => {
-    setDemoLoading(true);
-    router.push('/demo');
   };
 
   const handleResetPassword = async () => {
@@ -145,7 +144,7 @@ export function LoginForm() {
     }
   };
 
-  const busy = loading || demoLoading;
+  const busy = loading;
 
   return (
     <div className="space-y-4 w-full animate-reveal-up">
@@ -276,52 +275,15 @@ export function LoginForm() {
         )}
       </Card>
 
-      {/* Interactive Demo Sandbox Entry Card */}
-      <Card className="w-full glass-luxury hairline-shimmer text-foreground">
-        <CardContent className="p-5 space-y-3">
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#8C6F42]">
-                <Sparkles className="h-3.5 w-3.5" />
-                Evaluación para Clientes Externos
-              </div>
-              <h3 className="text-base font-semibold tracking-tight text-foreground">
-                Explorar Sesión de Prueba Interactiva
-              </h3>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Prueba FIGURA completo adaptado a cualquiera de los 9 rubros directamente en tu navegador, sin registro ni tarjeta.
-              </p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-[#8C7148]/12 border border-[#8C7148]/25 text-[#6F5835] shrink-0">
-              <FlaskConical className="h-5 w-5" />
-            </div>
-          </div>
-
-          <Button
-            type="button"
-            onClick={handleEnterDemo}
-            disabled={busy}
-            className="w-full font-semibold gap-2 transition-all"
-          >
-            {demoLoading ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Preparando entorno de prueba...
-              </>
-            ) : (
-              <>
-                <FlaskConical className="h-4 w-4" />
-                Entrar a Sesión de Prueba (Sin Registro)
-              </>
-            )}
-          </Button>
-
-          <p className="text-[11px] text-muted-foreground flex items-center justify-center gap-1.5">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#2E6F5E] shrink-0" />
-            Entorno sandbox 100% aislado de empresas privadas.
-          </p>
-        </CardContent>
-      </Card>
+      <p className="text-center text-xs text-muted-foreground">
+        ¿Desea evaluar sin cuenta?{' '}
+        <Link
+          href="/demo"
+          className="font-medium text-[#8C6F42] underline-offset-4 transition-colors hover:text-[#6F5835] hover:underline"
+        >
+          Abrir Sandbox Demo →
+        </Link>
+      </p>
     </div>
   );
 }

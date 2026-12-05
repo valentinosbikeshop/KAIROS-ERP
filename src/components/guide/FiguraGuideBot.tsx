@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import Link from 'next/link';
@@ -17,9 +17,10 @@ import {
   Crosshair,
   Lock,
   ArrowUpRight,
+  Check,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Select } from '@/components/ui/select';
+import { isEventDetailRoute } from '@/components/layout/demo-banner';
 import { useFiguraTour, TourPlacement } from './FiguraTourProvider';
 import { SpotlightOverlay, SpotlightRect, getRootZoom } from './SpotlightOverlay';
 import { getSectionPlanGapSummary } from './demo-plan-upsell';
@@ -182,6 +183,7 @@ export function FiguraGuideBot() {
   const { isDemo } = useUser();
   const { industry, entitlements, plans } = useWorkspaceConfig();
   const pathname = usePathname();
+  const router = useRouter();
   const hasFloatingAiBot = pathname.startsWith('/events/');
   const {
     isActive,
@@ -263,16 +265,23 @@ export function FiguraGuideBot() {
     return 'explaining';
   }, [isCelebrating, currentStepIndex]);
 
+  const isDemoSetupStep = Boolean(currentStep?.isDemoSetupStep);
   const position = useMemo(() => {
     if (isCelebrating) {
       return computePopoverPosition(null, 'bottom', cardHeight);
     }
-    return computePopoverPosition(
+    const base = computePopoverPosition(
       spotlightRect,
       currentStep?.placement ?? 'bottom',
       cardHeight
     );
-  }, [isCelebrating, spotlightRect, currentStep?.placement, cardHeight]);
+    // Paso 1 (Plan y Rubro): la tarjeta vive SIEMPRE debajo del DemoBanner, nunca lo cubre.
+    if (isDemoSetupStep && spotlightRect?.isInViewport) {
+      const minTop = spotlightRect.top + spotlightRect.height + GAP;
+      return { ...base, top: Math.max(base.top, minTop) };
+    }
+    return base;
+  }, [isCelebrating, spotlightRect, currentStep?.placement, cardHeight, isDemoSetupStep]);
 
   const progressPercent = useMemo(() => {
     if (isCelebrating) return 100;
@@ -290,6 +299,17 @@ export function FiguraGuideBot() {
   const activePlanDef =
     planCatalog.find((p) => p.id === activeDemoTier) || DEFAULT_PLANS[2];
 
+  const handleIndustryPick = useCallback(
+    (nextIndustry: IndustryType) => {
+      if (nextIndustry === industry.id) return;
+      switchLocalDemoIndustry(nextIndustry);
+      // Un detalle /events/[id] pertenece al rubro anterior: volver al listado limpio.
+      if (isEventDetailRoute(pathname)) {
+        router.replace('/events');
+      }
+    },
+    [industry.id, pathname, router]
+  );
   const upsellSummary = useMemo(() => {
     if (!isDemo) return null;
     return getSectionPlanGapSummary(pathname, entitlements.effectiveTier, planCatalog);
@@ -521,7 +541,7 @@ export function FiguraGuideBot() {
                   </Button>
                 )}
 
-                <Link href="/welcome#planes" onClick={finishCelebration}>
+                <Link href="/planes" onClick={finishCelebration}>
                   <Button
                     type="button"
                     size="sm"
@@ -553,49 +573,82 @@ export function FiguraGuideBot() {
                     data-testid="guide-step1-selectors"
                     className="rounded-xl border border-slate-200/90 bg-slate-50/90 p-2.5 space-y-2"
                   >
-                    <div className="space-y-1">
-                      <label
-                        htmlFor="guide-demo-plan-select"
+                    <div className="space-y-1.5">
+                      <span
+                        id="guide-demo-plan-label"
                         className="text-[10px] font-semibold uppercase tracking-wider text-slate-600 block"
                       >
                         Plan a probar
-                      </label>
-                      <Select
-                        id="guide-demo-plan-select"
-                        aria-label="Seleccionar plan demo"
-                        value={activeDemoTier}
-                        onChange={(e) =>
-                          switchLocalDemoPlan(e.target.value as DemoPlanTier)
-                        }
-                        options={planCatalog
+                      </span>
+                      <div
+                        role="radiogroup"
+                        aria-labelledby="guide-demo-plan-label"
+                        className="grid grid-cols-2 gap-1.5"
+                      >
+                        {planCatalog
                           .filter((p) => (p.id as string) !== 'custom')
-                          .map((p) => ({
-                            value: p.id,
-                            label: `${p.name} (${p.price_clp === 0 ? '$0' : formatCLP(p.price_clp)})`,
-                          }))}
-                        className="h-8 text-xs font-medium bg-white"
-                      />
+                          .map((p) => {
+                            const selected = p.id === activeDemoTier;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                data-testid={`guide-plan-pill-${p.id}`}
+                                onClick={() => switchLocalDemoPlan(p.id as DemoPlanTier)}
+                                className={`tactile-press flex min-h-[40px] flex-col items-start justify-center rounded-lg border px-2.5 py-1.5 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4A607A] ${
+                                  selected
+                                    ? 'border-[#D8C39E] bg-[#0B0E15] text-[#EDE0C8] shadow-sm'
+                                    : 'border-slate-200 bg-white text-slate-800 hover:border-[#D8C39E]/70 hover:bg-slate-50'
+                                }`}
+                              >
+                                <span className="flex items-center gap-1 text-[11px] font-semibold leading-tight">
+                                  {selected && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
+                                  {p.name}
+                                </span>
+                                <span className={`text-[10px] tabular-nums ${selected ? 'text-[#D8C39E]' : 'text-slate-500'}`}>
+                                  {p.price_clp === 0 ? '$0' : formatCLP(p.price_clp)}
+                                </span>
+                              </button>
+                            );
+                          })}
+                      </div>
                     </div>
-                    <div className="space-y-1">
-                      <label
-                        htmlFor="guide-demo-industry-select"
+                    <div className="space-y-1.5">
+                      <span
+                        id="guide-demo-industry-label"
                         className="text-[10px] font-semibold uppercase tracking-wider text-slate-600 block"
                       >
                         Rubro en Chile
-                      </label>
-                      <Select
-                        id="guide-demo-industry-select"
-                        aria-label="Seleccionar rubro demo"
-                        value={industry.id}
-                        onChange={(e) =>
-                          switchLocalDemoIndustry(e.target.value as IndustryType)
-                        }
-                        options={INDUSTRY_LIST.map((ind) => ({
-                          value: ind.id,
-                          label: ind.shortName,
-                        }))}
-                        className="h-8 text-xs font-medium bg-white"
-                      />
+                      </span>
+                      <div
+                        role="radiogroup"
+                        aria-labelledby="guide-demo-industry-label"
+                        className="flex flex-wrap gap-1.5"
+                      >
+                        {INDUSTRY_LIST.map((ind) => {
+                          const selected = ind.id === industry.id;
+                          return (
+                            <button
+                              key={ind.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              data-testid={`guide-industry-pill-${ind.id}`}
+                              onClick={() => handleIndustryPick(ind.id as IndustryType)}
+                              className={`tactile-press inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4A607A] ${
+                                selected
+                                  ? 'border-[#D8C39E] bg-[#0B0E15] text-[#EDE0C8] shadow-sm'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:border-[#D8C39E]/70 hover:bg-slate-50'
+                              }`}
+                            >
+                              {selected && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
+                              {ind.shortName}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                     <p className="text-[11px] text-slate-600 leading-snug">
                       <strong>{activePlanDef.name}:</strong> {activePlanDef.tagline}

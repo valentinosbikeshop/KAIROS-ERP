@@ -2,6 +2,7 @@ import { createBrowserClient } from '@supabase/ssr';
 import type { Database } from '@/types/database';
 import {
   createLocalDemoSupabaseClient,
+  disableLocalDemoMode,
   isLocalDemoModeClient,
 } from './local-demo-client';
 
@@ -118,13 +119,34 @@ function createOfflineNoopSupabaseClient(): SupabaseBrowserClient {
   return noopClient as SupabaseBrowserClient;
 }
 
-export function createClient(): SupabaseBrowserClient {
-  if (isLocalDemoModeClient()) {
-    if (!cachedLocalDemoClient) {
-      cachedLocalDemoClient = createLocalDemoSupabaseClient() as SupabaseBrowserClient;
-    }
-    return cachedLocalDemoClient;
-  }
+const AUTH_ISOLATED_PATH_PREFIXES = [
+  '/login',
+  '/register',
+  '/reset-password',
+  '/mfa-challenge',
+  '/onboarding',
+  '/governance',
+  '/billing',
+  '/security',
+];
+
+function isAuthIsolatedRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const pathname = window.location.pathname;
+  return AUTH_ISOLATED_PATH_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
+
+function hasRealSupabaseAuthCookie(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.cookie
+    .split(';')
+    .some((part) => /^\s*sb-[^=]+-auth-token(\.\d+)?=/.test(part));
+}
+
+/** Siempre devuelve el cliente real de Supabase (navegador), nunca el sandbox demo. */
+export function createRealClient(): SupabaseBrowserClient {
   if (!isSupabaseBrowserConfigured()) {
     if (!cachedOfflineClient) {
       cachedOfflineClient = createOfflineNoopSupabaseClient();
@@ -138,4 +160,22 @@ export function createClient(): SupabaseBrowserClient {
     );
   }
   return cachedRealClient;
+}
+
+export function createClient(): SupabaseBrowserClient {
+  if (isLocalDemoModeClient()) {
+    // Una sesión real o una ruta de autenticación/privada nunca pueden usar el sandbox.
+    if (hasRealSupabaseAuthCookie()) {
+      disableLocalDemoMode();
+      return createRealClient();
+    }
+    if (isAuthIsolatedRoute()) {
+      return createRealClient();
+    }
+    if (!cachedLocalDemoClient) {
+      cachedLocalDemoClient = createLocalDemoSupabaseClient() as SupabaseBrowserClient;
+    }
+    return cachedLocalDemoClient;
+  }
+  return createRealClient();
 }

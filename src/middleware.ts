@@ -12,9 +12,31 @@ function isPublicPagePath(pathname: string): boolean {
     pathname === '/demo' ||
     pathname === '/terms' ||
     pathname === '/privacy' ||
+    pathname === '/rubros' ||
+    pathname === '/plataforma' ||
+    pathname === '/planes' ||
+    pathname === '/empresa' ||
     pathname === '/q' ||
     pathname.startsWith('/q/')
   );
+}
+
+const DEMO_COOKIE_NAMES = [
+  'figura_local_demo_mode',
+  'figura_demo_industry',
+  'figura_demo_plan',
+] as const;
+
+function clearDemoCookies(response: NextResponse) {
+  for (const name of DEMO_COOKIE_NAMES) {
+    response.cookies.set(name, '', { path: '/', maxAge: 0, sameSite: 'lax' });
+  }
+}
+
+function redirectWithCookies(url: URL, source: NextResponse): NextResponse {
+  const redirect = NextResponse.redirect(url);
+  source.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+  return redirect;
 }
 
 export async function middleware(request: NextRequest) {
@@ -22,7 +44,17 @@ export async function middleware(request: NextRequest) {
 
   try {
     const { supabaseResponse, user, supabase } = await updateSession(request);
-    const isLocalDemoCookie = request.cookies.get('figura_local_demo_mode')?.value === '1';
+    let isLocalDemoCookie = request.cookies.get('figura_local_demo_mode')?.value === '1';
+    const isAuthEntryPath = pathname === '/login' || pathname === '/register';
+
+    // Aislamiento Auth vs Demo: una sesión real o las pantallas de acceso siempre limpian el modo demo.
+    if (
+      (isLocalDemoCookie && pathname !== '/demo' && user !== null) ||
+      isAuthEntryPath
+    ) {
+      clearDemoCookies(supabaseResponse);
+      isLocalDemoCookie = false;
+    }
 
     const isPublicRoute = isPublicPagePath(pathname);
     const isMfaRoute = pathname === '/mfa-challenge';
@@ -53,7 +85,7 @@ export async function middleware(request: NextRequest) {
         pathname.startsWith('/billing') ||
         pathname.startsWith('/security')
       ) {
-        return NextResponse.redirect(new URL('/dashboard', request.url));
+        return redirectWithCookies(new URL('/dashboard', request.url), supabaseResponse);
       }
       return supabaseResponse;
     }
@@ -92,22 +124,22 @@ export async function middleware(request: NextRequest) {
       if (isPublicRoute) {
         return supabaseResponse;
       }
-      return NextResponse.redirect(new URL('/login', request.url));
+      return redirectWithCookies(new URL('/login', request.url), supabaseResponse);
     }
 
     if (requiresMfaVerification) {
       if (!isMfaRoute) {
-        return NextResponse.redirect(new URL('/mfa-challenge', request.url));
+        return redirectWithCookies(new URL('/mfa-challenge', request.url), supabaseResponse);
       }
       return supabaseResponse;
     }
 
     if (isMfaRoute) {
-      return NextResponse.redirect(new URL('/dashboard', request.url));
+      return redirectWithCookies(new URL('/dashboard', request.url), supabaseResponse);
     }
 
     if (pathname === '/login' || pathname === '/register') {
-      return NextResponse.redirect(new URL('/dashboard', request.url));
+      return redirectWithCookies(new URL('/dashboard', request.url), supabaseResponse);
     }
 
     if (supabase) {
@@ -128,11 +160,11 @@ export async function middleware(request: NextRequest) {
           (!isSuperAdmin && org && org.is_active === false);
 
         if (isPendingOrUnassigned && !isPendingRoute) {
-          return NextResponse.redirect(new URL('/pending', request.url));
+          return redirectWithCookies(new URL('/pending', request.url), supabaseResponse);
         }
 
         if (!isPendingOrUnassigned && isPendingRoute) {
-          return NextResponse.redirect(new URL('/dashboard', request.url));
+          return redirectWithCookies(new URL('/dashboard', request.url), supabaseResponse);
         }
 
         // Onboarding check (EXEMPT: DUO Producciones, Demo Sandbox, and SuperAdmin)
@@ -145,7 +177,7 @@ export async function middleware(request: NextRequest) {
 
         if (!isPendingOrUnassigned && !isDuo && !isDemo && !isSuperAdmin && !onboardingCompleted) {
           if (!isOnboardingRoute && (profile.role === 'owner' || profile.role === 'admin')) {
-            return NextResponse.redirect(new URL('/onboarding', request.url));
+            return redirectWithCookies(new URL('/onboarding', request.url), supabaseResponse);
           }
         }
 
@@ -153,7 +185,7 @@ export async function middleware(request: NextRequest) {
           const isNonDemoCompanyAdmin =
             (profile.role === 'owner' || profile.role === 'admin') && !isDemo;
           if (!isSuperAdmin && !isNonDemoCompanyAdmin) {
-            return NextResponse.redirect(new URL('/dashboard', request.url));
+            return redirectWithCookies(new URL('/dashboard', request.url), supabaseResponse);
           }
         }
       }

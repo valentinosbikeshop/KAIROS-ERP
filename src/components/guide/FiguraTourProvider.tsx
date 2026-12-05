@@ -252,8 +252,37 @@ export function FiguraTourProvider({
       };
     }
 
-    if (pathname.startsWith('/account')) {
+    if (pathname.startsWith('/especialidad')) {
       return {
+        sectionLabel: 'Sección de Especialidad',
+        nextSection: { href: '/dashboard', label: 'Volver al Dashboard' },
+        steps: [
+          {
+            id: 'especialidad-header',
+            targetSelector: '[data-tour-id="especialidad-header"]',
+            title: `Su Módulo Exclusivo de ${indName}`,
+            message: `La sexta sección de FIGURA se adapta a su rubro: herramientas operativas propias de ${indName} que complementan Dashboard, Tarifas, ${projPlural}, Tesorería y Consolidación.`,
+            placement: 'bottom',
+          },
+          {
+            id: 'especialidad-workspace',
+            targetSelector: '[data-tour-id="especialidad-workspace"]',
+            title: 'Calculadoras y Planillas en Vivo',
+            message: 'Modifique cantidades, jornadas o porcentajes: el módulo recalcula costos y márgenes al instante y guarda su espacio de trabajo por rubro.',
+            placement: 'top',
+          },
+          {
+            id: 'especialidad-push',
+            targetSelector: '[data-tour-id="especialidad-push"]',
+            title: `Envíe Partidas a su ${projSingular}`,
+            message: `Con un clic, traspase las partidas calculadas a un ${projSingular.toLowerCase()} existente o nuevo y continúe hacia la cotización oficial.`,
+            placement: 'top',
+          },
+        ],
+      };
+    }
+
+    if (pathname.startsWith('/account')) {      return {
         sectionLabel: 'Administración de Cuenta',
         nextSection: { href: '/dashboard', label: 'Volver al Dashboard' },
         steps: [
@@ -277,7 +306,7 @@ export function FiguraTourProvider({
         isDemo
           ? {
               id: 'welcome-ebitda',
-              targetSelector: '[data-tour-id="demo-plan-switcher"]',
+              targetSelector: '[data-tour-id="demo-banner"]',
               title: `Paso 1 · Elija Plan y Rubro (${indName})`,
               message:
                 'Seleccione el plan que desea evaluar (Semilla, Esencial, Crecimiento IA o Escala) y su rubro en Chile para probar límites y módulos reales en vivo.',
@@ -422,29 +451,38 @@ export function FiguraTourProvider({
     });
   }, [currentStep]);
 
+  // Mantener siempre la última versión de centerCurrentTarget sin re-disparar el scroll
+  // cuando el memo de pasos se recalcula (cambio de rubro/plan/entitlements en demo).
+  const centerCurrentTargetRef = useRef(centerCurrentTarget);
   useEffect(() => {
-    if (!isActive || !currentStep || isCelebrating) return;
-    const timer = window.setTimeout(() => {
-      centerCurrentTarget();
-    }, 80);
+    centerCurrentTargetRef.current = centerCurrentTarget;
+  }, [centerCurrentTarget]);
 
-    if (!currentStep.requireAction) {
-      return () => window.clearTimeout(timer);
-    }
+  const currentStepId = currentStep?.id ?? null;
+
+  // Centrar SOLO cuando cambia: tour activo, ruta o paso actual.
+  useEffect(() => {
+    if (!isActive || !currentStepId || isCelebrating) return;
+    const timer = window.setTimeout(() => {
+      centerCurrentTargetRef.current();
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [isActive, pathname, currentStepId, isCelebrating]);
+
+  useEffect(() => {
+    if (!isActive || !currentStep || isCelebrating || !currentStep.requireAction) return;
 
     const target = document.querySelector<HTMLElement>(currentStep.targetSelector);
-    if (!target) return () => window.clearTimeout(timer);
+    if (!target) return;
 
     const handleTargetInteraction = () => {
       window.setTimeout(() => nextStep(), 150);
     };
     target.addEventListener('click', handleTargetInteraction, { once: true });
     return () => {
-      window.clearTimeout(timer);
       target.removeEventListener('click', handleTargetInteraction);
     };
-  }, [isActive, currentStep, isCelebrating, nextStep, centerCurrentTarget]);
-
+  }, [isActive, currentStep, isCelebrating, nextStep]);
   const value = useMemo<FiguraTourContextValue>(
     () => ({
       isActive,
