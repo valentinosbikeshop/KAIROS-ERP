@@ -9,18 +9,16 @@ import { Badge } from '@/components/ui/badge'
 import { RevenueChart } from '@/components/analytics/revenue-chart'
 import { formatCLP, getMonthName } from '@/lib/utils'
 import { computePortfolioFinancials } from '@/lib/finance-core'
-import { canUseAnalytics } from '@/lib/plan-guards'
+import { getVerticalModuleIcon, getVerticalModuleMeta } from '@/lib/vertical-modules'
 import { can } from '@/lib/rbac'
 import type { MonthlyData } from '@/types'
 import {
-  Calendar,
   DollarSign,
   CheckCircle,
   Clock,
   Users,
   Loader2,
   Plus,
-  BarChart,
   List,
   FlaskConical,
   ArrowRight,
@@ -204,6 +202,9 @@ export default function DashboardPage() {
 
   const orgName = organization?.name || 'FIGURA'
   const activeModulesCount = Object.values(entitlements.modules).filter(Boolean).length
+  const activeIndustryId = isDuoExempt ? 'eventos_banqueteria' : industry.id
+  const verticalMeta = getVerticalModuleMeta(activeIndustryId)
+  const VerticalIcon = getVerticalModuleIcon(activeIndustryId)
 
   return (
     <div className="p-4 sm:p-6 space-y-7 max-w-7xl mx-auto">
@@ -212,7 +213,7 @@ export default function DashboardPage() {
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <Badge className="bg-[#4A607A]/12 text-[#3B4F66] border border-[#4A607A]/25 text-[10px] tracking-wider uppercase font-semibold">
-                {industry.shortName} · Meta {industry.targetMarginPct}%
+                {industry.shortName}
               </Badge>
               {entitlements.modules.mod_ai_suite && (
                 <Badge variant="outline" className="border-[#467366]/35 text-[#2E5248] bg-[#467366]/10 text-[10px]">
@@ -243,7 +244,7 @@ export default function DashboardPage() {
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <Badge className="bg-[#1261E0]/10 text-[#0F4FB8] border border-[#1261E0]/20 text-[10px] tracking-wider uppercase font-semibold">
-                {industry.shortName} · Meta {industry.targetMarginPct}%
+                {industry.shortName}
               </Badge>
               {data.momChangePct !== null && (
                 <Badge
@@ -522,29 +523,56 @@ export default function DashboardPage() {
         </Card>
       )}
 
-      <div className="space-y-4 pt-2" data-tour-id="dashboard-quick-actions">
-        <h2 className="text-xl font-semibold tracking-tight">Acciones Rápidas</h2>
-        <div className="flex flex-wrap gap-4">
-          <Link href="/events/new">
-            <Button className="tactile-press">
-              <Plus className="mr-2 h-4 w-4" />
-              {terms.newProjectCta}
-            </Button>
-          </Link>
-          <Link href="/costs">
-            <Button variant="outline" className="tactile-press">
-              <List className="mr-2 h-4 w-4" />
-              Ver {terms.catalogLabel}
-            </Button>
-          </Link>
-          <Link href={canUseAnalytics(entitlements) || isDemo ? '/analytics' : '/billing'}>
-            <Button variant="outline" className="tactile-press">
-              <BarChart className="mr-2 h-4 w-4" />
-              {terms.analyticsLabel}
-            </Button>
-          </Link>
-        </div>
-      </div>
+      {/* Acceso Directo Ejecutivo a la Estación Especialista del Rubro */}
+      <Card
+        data-tour-id="dashboard-quick-actions"
+        className="glass-card border-[#1261E0]/25 bg-gradient-to-r from-[#1261E0]/[0.05] via-white/95 to-[#0D8A72]/[0.04]"
+      >
+        <CardContent className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div className="h-11 w-11 rounded-2xl bg-[#1261E0]/10 border border-[#1261E0]/20 flex items-center justify-center shrink-0 text-[#0F4FB8]">
+              <VerticalIcon className="h-5 w-5" />
+            </div>
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge className={verticalMeta.accentBadgeClass}>
+                  Módulo Especialista · {industry.shortName}
+                </Badge>
+                {verticalMeta.featurePills.map((pill) => (
+                  <Badge
+                    key={pill}
+                    variant="outline"
+                    className="text-[10px] bg-white/85 border-slate-200 text-slate-700"
+                  >
+                    {pill}
+                  </Badge>
+                ))}
+              </div>
+              <h2 className="text-base sm:text-lg font-bold tracking-tight text-foreground">
+                {verticalMeta.navLabel}
+              </h2>
+              <p className="text-xs text-muted-foreground leading-relaxed max-w-3xl">
+                {verticalMeta.executiveSummary}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link href="/costs">
+              <Button variant="outline" size="sm" className="tactile-press text-xs bg-white/90">
+                <List className="mr-1.5 h-3.5 w-3.5" />
+                {terms.catalogLabel}
+              </Button>
+            </Link>
+            <Link href="/especialidad">
+              <Button size="sm" className="tactile-press font-semibold gap-1.5 text-xs">
+                Abrir {verticalMeta.navLabel}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            </Link>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   )
 }
