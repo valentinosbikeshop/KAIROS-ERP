@@ -46,7 +46,7 @@ const SECTIONS = [
     id: 'demo-cookies',
     title: '5. Entorno Demo Sandbox, Cookies y Almacenamiento Local',
     content: [
-      'FIGURA utiliza exclusivamente cookies técnicas necesarias de sesión/preferencia y almacenamiento local del navegador (localStorage para el modo /demo y preferencias visuales en /welcome, además de cookies técnicas como figura_local_demo_mode y figura_demo_plan).',
+      'FIGURA utiliza exclusivamente cookies técnicas necesarias de sesión/preferencia y almacenamiento local del navegador (localStorage para el modo /demo y preferencias visuales del sitio público, además de cookies técnicas como figura_local_demo_mode y figura_demo_plan).',
       'No utilizamos cookies de rastreo publicitario ni vendemos perfiles de navegación a redes de anuncios de terceros.',
     ],
   },
@@ -74,12 +74,12 @@ export default function PrivacyPage() {
 
       <header className="sticky top-0 z-40 border-b border-white/85 bg-white/80 backdrop-blur-2xl">
         <div className="max-w-5xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
-          <Link href="/welcome" aria-label="Volver a inicio de FIGURA ERP">
+          <Link href="/" aria-label="Volver a inicio de FIGURA ERP">
             <FiguraLogo size="md" surface="light" subtitle="Privacidad & Resguardo" />
           </Link>
           <nav className="flex items-center gap-2 sm:gap-3 text-xs font-medium">
             <Link
-              href="/welcome"
+              href="/"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white/75 text-slate-700 hover:text-slate-950 hover:bg-white transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
@@ -180,7 +180,7 @@ export default function PrivacyPage() {
         <div className="max-w-5xl mx-auto px-4 sm:px-8 py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-600">
           <span>© 2026 FIGURA · Arquitectura Financiera Multi-Rubro · Chile</span>
           <div className="flex flex-wrap items-center gap-4">
-            <Link href="/welcome" className="hover:text-slate-950 transition-colors">
+            <Link href="/" className="hover:text-slate-950 transition-colors">
               Landing
             </Link>
             <Link href="/demo" className="hover:text-slate-950 transition-colors">

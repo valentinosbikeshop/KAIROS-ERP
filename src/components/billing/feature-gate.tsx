@@ -100,7 +100,7 @@ export function FeatureLockCard({
               <Sparkles className="h-3.5 w-3.5 text-amber-400" />
               Probar en Plan {targetPlanName}
             </Button>
-            <Link href="/welcome#planes">
+            <Link href="/planes">
               <Button type="button" size="sm" variant="outline" className="gap-1 text-xs">
                 Planes
                 <ArrowUpRight className="h-3.5 w-3.5" />

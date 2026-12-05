@@ -47,101 +47,18 @@ export function FiguraLogo({
   className,
   wordmarkClassName,
 }: FiguraLogoProps) {
-  const uid = React.useId().replace(/:/g, '');
   const dims = SIZE_MAP[size];
   const isObsidian = surface === 'obsidian';
 
   return (
     <div className={cn('group inline-flex items-center gap-2.5 sm:gap-3 select-none', className)}>
-      <svg
-        viewBox="0 0 44 44"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
+      <FiguraEmblem
+        surface={isObsidian ? 'obsidian' : 'light'}
         className={cn(
-          'shrink-0 transition-transform duration-500 ease-out group-hover:scale-[1.04]',
+          'shrink-0',
           responsive ? dims.iconCls : size === 'sm' ? 'w-7 h-7' : size === 'lg' ? 'w-11 h-11' : 'w-9 h-9'
         )}
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id={`figuraBg-${uid}`} x1="2" y1="2" x2="42" y2="42" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#161C2A" />
-            <stop offset="55%" stopColor="#0B0E15" />
-            <stop offset="100%" stopColor="#06070A" />
-          </linearGradient>
-          <linearGradient id={`figuraRim-${uid}`} x1="2" y1="2" x2="42" y2="42" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#EDE0C8" stopOpacity="0.62" />
-            <stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.14" />
-            <stop offset="100%" stopColor="#D8C39E" stopOpacity="0.4" />
-          </linearGradient>
-          <linearGradient id={`figuraChampagne-${uid}`} x1="15" y1="12.5" x2="29.5" y2="12.5" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#EDE0C8" />
-            <stop offset="100%" stopColor="#C7AB7B" />
-          </linearGradient>
-        </defs>
-
-        <rect
-          x="2"
-          y="2"
-          width="40"
-          height="40"
-          rx="11"
-          fill={`url(#figuraBg-${uid})`}
-          stroke={`url(#figuraRim-${uid})`}
-          strokeWidth="1"
-        />
-
-        {/* Drafting grid bracket */}
-        <path
-          d="M22.5 31.5H30.5V25.5"
-          stroke="#D8C39E"
-          strokeOpacity="0.42"
-          strokeWidth="1.15"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <line
-          x1="26.5"
-          y1="31.5"
-          x2="26.5"
-          y2="29.5"
-          stroke="#D8C39E"
-          strokeOpacity="0.35"
-          strokeWidth="1"
-          strokeLinecap="round"
-        />
-
-        {/* Architectural F Monogram */}
-        <path
-          d="M15 12.5V31.5"
-          stroke="#EEF1F6"
-          strokeWidth="2.6"
-          strokeLinecap="round"
-        />
-        <path
-          d="M15 12.5H29.5"
-          stroke={`url(#figuraChampagne-${uid})`}
-          strokeWidth="2.6"
-          strokeLinecap="round"
-          className="transition-all duration-500 ease-out group-hover:translate-x-[0.5px]"
-        />
-        <path
-          d="M15 21.5H25"
-          stroke="#EEF1F6"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-        />
-
-        {/* Calibration node */}
-        <circle
-          cx="25.5"
-          cy="21.5"
-          r="2.15"
-          fill="#D8C39E"
-          className="transition-transform duration-500 ease-out origin-center group-hover:scale-110"
-        />
-        <circle cx="25.5" cy="21.5" r="0.75" fill="#0B0E15" />
-      </svg>
+      />
 
       {showWordmark && (
         <div className={cn('flex flex-col leading-none', compactOnMobile && 'hidden sm:flex')}>
@@ -190,6 +107,82 @@ export function FiguraLogo({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * FIGURA Emblem — Interlocking 3-Facet Isometric Architectural Möbius Prism.
+ * Frameless 120° rotational geometry weaving three folded isometric ribbons
+ * (Champagne Gold crown, Obsidian/Platinum right flank, Satin Slate left flank)
+ * around a hollow hexagonal calibration core. Zero outer box, zero literal 'F'.
+ */
+interface FiguraEmblemProps {
+  surface?: 'light' | 'obsidian';
+  className?: string;
+  animated?: boolean;
+}
+
+export function FiguraEmblem({ surface = 'light', className, animated = true }: FiguraEmblemProps) {
+  const uid = React.useId().replace(/:/g, '');
+  const isObsidian = surface === 'obsidian';
+  const facetMotion = animated
+    ? 'transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none'
+    : '';
+
+  return (
+    <svg
+      viewBox="0 0 44 44"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={cn('overflow-visible', className)}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <defs>
+        <linearGradient id={`fgCrown-${uid}`} x1="12" y1="3.4" x2="38.1" y2="23.8" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#EDE0C8" />
+          <stop offset="52%" stopColor="#D8C39E" />
+          <stop offset="100%" stopColor={isObsidian ? '#B89968' : '#9A7B49'} />
+        </linearGradient>
+        <linearGradient id={`fgRight-${uid}`} x1="22" y1="11.4" x2="38.1" y2="40.6" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={isObsidian ? '#F2F5FA' : '#0F172A'} />
+          <stop offset="100%" stopColor={isObsidian ? '#B8C3D4' : '#223049'} />
+        </linearGradient>
+        <linearGradient id={`fgLeft-${uid}`} x1="5.9" y1="9.9" x2="30.8" y2="36.9" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={isObsidian ? '#93A0B4' : '#334155'} />
+          <stop offset="100%" stopColor={isObsidian ? '#596579' : '#4E5E74'} />
+        </linearGradient>
+      </defs>
+
+      {/* Facet 1 — Champagne Gold interlocking crown ribbon */}
+      <path
+        d="M17.24 23.8L12.38 26.6L12.38 8.95L22 3.4L38.11 12.7L38.11 18.3L21.18 8.53L21.18 16.97L17.24 19.25Z"
+        fill={`url(#fgCrown-${uid})`}
+        stroke={isObsidian ? '#EDE0C8' : '#8C6F42'}
+        strokeOpacity={isObsidian ? 0.28 : 0.35}
+        strokeWidth="0.45"
+        strokeLinejoin="round"
+        className={cn(facetMotion, animated && 'group-hover:-translate-y-[0.55px]')}
+      />
+
+      {/* Facet 2 — Adaptive Obsidian / Platinum right interlocking ribbon */}
+      <path
+        d="M22.82 16.98L22.83 11.37L38.11 20.19L38.11 31.3L22 40.6L17.15 37.8L34.08 28.02L26.77 23.8L26.76 19.25Z"
+        fill={`url(#fgRight-${uid})`}
+        className={cn(facetMotion, animated && 'group-hover:translate-x-[0.5px] group-hover:translate-y-[0.35px]')}
+      />
+
+      {/* Facet 3 — Sculpted Mineral Slate left interlocking ribbon */}
+      <path
+        d="M25.94 25.22L30.79 28.03L15.51 36.86L5.89 31.3L5.89 12.7L10.74 9.9L10.74 29.45L18.05 25.23L22 27.5Z"
+        fill={`url(#fgLeft-${uid})`}
+        stroke="#D8C39E"
+        strokeOpacity={isObsidian ? 0.32 : 0.22}
+        strokeWidth="0.45"
+        strokeLinejoin="round"
+        className={cn(facetMotion, animated && 'group-hover:-translate-x-[0.5px] group-hover:translate-y-[0.35px]')}
+      />
+    </svg>
   );
 }
 

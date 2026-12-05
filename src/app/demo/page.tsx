@@ -9,6 +9,14 @@ import { FiguraLogo } from '@/components/ui/figura-logo';
 import type { IndustryType } from '@/types/database';
 
 const VALID_DEMO_PLANS = new Set<DemoPlanTier>(['free', 'essential', 'growth', 'scale']);
+const SAFE_DEMO_DESTINATIONS = new Set([
+  '/dashboard',
+  '/especialidad',
+  '/events',
+  '/costs',
+  '/treasury',
+  '/analytics',
+]);
 
 function DemoEntryContent() {
   const router = useRouter();
@@ -25,8 +33,11 @@ function DemoEntryContent() {
       rawPlan && VALID_DEMO_PLANS.has(rawPlan as DemoPlanTier)
         ? (rawPlan as DemoPlanTier)
         : undefined;
+    const rawNext = searchParams.get('next');
+    const destination =
+      rawNext && SAFE_DEMO_DESTINATIONS.has(rawNext) ? rawNext : '/dashboard';
     enableLocalDemoMode(validIndustry, validPlan);
-    router.replace('/dashboard');
+    router.replace(destination);
   }, [router, searchParams]);
 
   return (

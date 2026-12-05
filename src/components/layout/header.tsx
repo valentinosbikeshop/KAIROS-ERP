@@ -35,7 +35,7 @@ export function Header({ onToggleSidebar, onSignOut }: HeaderProps) {
     try {
       if (isDemo) {
         disableLocalDemoMode();
-        window.location.href = '/welcome';
+        window.location.href = '/';
         return;
       }
       if (onSignOut) {

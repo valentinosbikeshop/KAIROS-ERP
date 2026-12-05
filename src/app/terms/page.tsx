@@ -84,12 +84,12 @@ export default function TermsPage() {
 
       <header className="sticky top-0 z-40 border-b border-white/85 bg-white/80 backdrop-blur-2xl">
         <div className="max-w-5xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
-          <Link href="/welcome" aria-label="Volver a inicio de FIGURA ERP">
+          <Link href="/" aria-label="Volver a inicio de FIGURA ERP">
             <FiguraLogo size="md" surface="light" subtitle="Marco Legal & Contractual" />
           </Link>
           <nav className="flex items-center gap-2 sm:gap-3 text-xs font-medium">
             <Link
-              href="/welcome"
+              href="/"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white/75 text-slate-700 hover:text-slate-950 hover:bg-white transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
@@ -190,7 +190,7 @@ export default function TermsPage() {
         <div className="max-w-5xl mx-auto px-4 sm:px-8 py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-600">
           <span>© 2026 FIGURA · Arquitectura Financiera Multi-Rubro · Chile</span>
           <div className="flex flex-wrap items-center gap-4">
-            <Link href="/welcome" className="hover:text-slate-950 transition-colors">
+            <Link href="/" className="hover:text-slate-950 transition-colors">
               Landing
             </Link>
             <Link href="/demo" className="hover:text-slate-950 transition-colors">

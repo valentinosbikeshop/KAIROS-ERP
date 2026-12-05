@@ -262,7 +262,7 @@ export function LoginForm() {
               {loading ? 'Cargando...' : 'Iniciar sesión'}
             </Button>
             <div className="flex items-center justify-between w-full text-xs text-slate-500">
-              <Link href="/welcome" className="inline-flex items-center gap-1 hover:text-slate-900 transition-colors">
+              <Link href="/" className="inline-flex items-center gap-1 hover:text-slate-900 transition-colors">
                 <ArrowLeft className="h-3 w-3" />
                 Volver a Landing
               </Link>

@@ -197,9 +197,9 @@ export function PlansAdminTab({ companies, onRefreshCompanies }: PlansAdminTabPr
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2.5">
-          <a href="/welcome" target="_blank" rel="noreferrer">
+          <a href="/" target="_blank" rel="noreferrer">
             <Button size="sm" className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs">
-              Abrir Landing Page (/welcome)
+              Abrir Sitio Público (/)
             </Button>
           </a>
           <a href="/demo" target="_blank" rel="noreferrer">

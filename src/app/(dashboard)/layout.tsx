@@ -77,7 +77,7 @@ export default function DashboardLayout({
   const handleSignOut = async () => {
     if (isDemo) {
       disableLocalDemoMode();
-      window.location.href = '/welcome';
+      window.location.href = '/';
       return;
     }
     try {

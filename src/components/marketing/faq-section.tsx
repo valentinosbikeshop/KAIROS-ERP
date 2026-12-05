@@ -4,21 +4,21 @@ import { useState } from 'react';
 import { ChevronDown, ShieldCheck } from 'lucide-react';
 import { Reveal } from '@/components/ui/motion-primitives';
 import { cn } from '@/lib/utils';
-import { LANDING_FAQS } from './industry-data';
+import { PUBLIC_FAQS } from './marketing-data';
 
 interface FaqSectionProps {
   isDark: boolean;
 }
 
 export function FaqSection({ isDark }: FaqSectionProps) {
-  const [openId, setOpenId] = useState<string>(LANDING_FAQS[0].id);
+  const [openId, setOpenId] = useState<string>(PUBLIC_FAQS[0].id);
 
   return (
     <section
       id="faq"
       className={cn(
         'scroll-mt-20 py-14 px-4 sm:px-8 border-t transition-colors duration-300',
-        isDark ? 'border-white/[0.08] bg-[#0B0D13]/50' : 'border-slate-200/70 bg-white/45'
+        isDark ? 'border-white/[0.08] bg-[#0B0D13]/45' : 'border-slate-200/70 bg-white/45'
       )}
     >
       <div className="max-w-4xl mx-auto space-y-7">
@@ -31,7 +31,7 @@ export function FaqSection({ isDark }: FaqSectionProps) {
               )}
             >
               <ShieldCheck className="h-3.5 w-3.5" />
-              Preguntas Frecuentes en Chile
+              Preguntas Frecuentes
             </span>
             <h2
               className={cn(
@@ -39,16 +39,16 @@ export function FaqSection({ isDark }: FaqSectionProps) {
                 isDark ? 'text-[#EEF1F6]' : 'text-slate-950'
               )}
             >
-              Respuestas claras antes de{' '}
-              <span className={cn('editorial-italic', isDark ? 'text-[#D8C39E]' : 'text-[#7A5F36]')}>
-                decidir
+              Criterios claros antes de{' '}
+              <span className={cn('editorial-italic font-normal', isDark ? 'text-[#D8C39E]' : 'text-[#7A5F36]')}>
+                implementar
               </span>
             </h2>
           </div>
         </Reveal>
 
         <div className="space-y-3">
-          {LANDING_FAQS.map((item) => {
+          {PUBLIC_FAQS.map((item) => {
             const isOpen = openId === item.id;
             return (
               <div
@@ -74,9 +74,7 @@ export function FaqSection({ isDark }: FaqSectionProps) {
                     isDark ? 'text-[#EEF1F6]' : 'text-slate-900'
                   )}
                 >
-                  <span className="text-sm sm:text-base font-semibold leading-snug">
-                    {item.question}
-                  </span>
+                  <span className="text-sm sm:text-base font-semibold leading-snug">{item.question}</span>
                   <ChevronDown
                     className={cn(
                       'h-4 w-4 shrink-0 transition-transform duration-200',

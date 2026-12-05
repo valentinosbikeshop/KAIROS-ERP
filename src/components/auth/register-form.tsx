@@ -215,7 +215,7 @@ export function RegisterForm() {
                   {urlPlan ? PLAN_LABELS[urlPlan] || urlPlan : 'Elige un plan antes o durante el onboarding'}
                 </span>
               </div>
-              <Link href="/welcome#planes">
+              <Link href="/planes">
                 <Badge className="bg-[#467366]/15 hover:bg-[#467366]/25 text-[#2E5248] border border-[#467366]/30 cursor-pointer">
                   {urlPlan ? 'Cambiar' : 'Ver Planes'}
                 </Badge>
@@ -353,7 +353,7 @@ export function RegisterForm() {
             .
           </p>
           <div className="flex items-center justify-between w-full text-xs text-slate-500">
-            <Link href="/welcome" className="inline-flex items-center gap-1 hover:text-slate-900 transition-colors">
+            <Link href="/" className="inline-flex items-center gap-1 hover:text-slate-900 transition-colors">
               <ArrowLeft className="h-3 w-3" />
               Volver a Landing
             </Link>
