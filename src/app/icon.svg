@@ -1,24 +1,20 @@
 <svg width="44" height="44" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="figuraIconBg" x1="2" y1="2" x2="42" y2="42" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#141925" />
-      <stop offset="100%" stop-color="#06070A" />
-    </linearGradient>
-    <linearGradient id="figuraIconRim" x1="2" y1="2" x2="42" y2="42" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#EDE0C8" stop-opacity="0.6" />
-      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.12" />
-      <stop offset="100%" stop-color="#D8C39E" stop-opacity="0.4" />
-    </linearGradient>
-    <linearGradient id="figuraIconGold" x1="15" y1="12.5" x2="29.5" y2="12.5" gradientUnits="userSpaceOnUse">
+    <linearGradient id="fgIconCrown" x1="12" y1="3.4" x2="38.1" y2="23.8" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#EDE0C8" />
-      <stop offset="100%" stop-color="#C7AB7B" />
+      <stop offset="52%" stop-color="#D8C39E" />
+      <stop offset="100%" stop-color="#A68652" />
+    </linearGradient>
+    <linearGradient id="fgIconRight" x1="22" y1="11.4" x2="38.1" y2="40.6" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#243247" />
+      <stop offset="100%" stop-color="#0B0E15" />
+    </linearGradient>
+    <linearGradient id="fgIconLeft" x1="5.9" y1="9.9" x2="30.8" y2="36.9" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#75849B" />
+      <stop offset="100%" stop-color="#415066" />
     </linearGradient>
   </defs>
-  <rect x="2" y="2" width="40" height="40" rx="11" fill="url(#figuraIconBg)" stroke="url(#figuraIconRim)" stroke-width="1" />
-  <path d="M22.5 31.5H30.5V25.5" stroke="#D8C39E" stroke-opacity="0.45" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" />
-  <path d="M15 12.5V31.5" stroke="#EEF1F6" stroke-width="2.6" stroke-linecap="round" />
-  <path d="M15 12.5H29.5" stroke="url(#figuraIconGold)" stroke-width="2.6" stroke-linecap="round" />
-  <path d="M15 21.5H25" stroke="#EEF1F6" stroke-width="2.4" stroke-linecap="round" />
-  <circle cx="25.5" cy="21.5" r="2.1" fill="#D8C39E" />
-  <circle cx="25.5" cy="21.5" r="0.75" fill="#0B0E15" />
+  <path d="M17.24 23.8L12.38 26.6L12.38 8.95L22 3.4L38.11 12.7L38.11 18.3L21.18 8.53L21.18 16.97L17.24 19.25Z" fill="url(#fgIconCrown)" />
+  <path d="M22.82 16.98L22.83 11.37L38.11 20.19L38.11 31.3L22 40.6L17.15 37.8L34.08 28.02L26.77 23.8L26.76 19.25Z" fill="url(#fgIconRight)" stroke="#CBD5E1" stroke-opacity="0.5" stroke-width="0.6" stroke-linejoin="round" />
+  <path d="M25.94 25.22L30.79 28.03L15.51 36.86L5.89 31.3L5.89 12.7L10.74 9.9L10.74 29.45L18.05 25.23L22 27.5Z" fill="url(#fgIconLeft)" stroke="#D8C39E" stroke-opacity="0.4" stroke-width="0.55" stroke-linejoin="round" />
 </svg>

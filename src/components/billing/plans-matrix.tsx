@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Check,
@@ -128,7 +128,7 @@ export function PlansMatrix({
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [visibleCount, setVisibleCount] = useState(3);
   const isObsidian = surface === 'obsidian';
-  const useGridLayout = plans.length <= 4;
+  const touchStartX = useRef<number | null>(null);
 
   useEffect(() => {
     const updateVisible = () => {
@@ -213,6 +213,59 @@ export function PlansMatrix({
       customTotalClp >= essentialPlan.price_clp - 500
   );
 
+  const goPrev = () => setCarouselIndex((prev) => Math.max(0, Math.min(prev, maxCarouselIndex) - 1));
+  const goNext = () => setCarouselIndex((prev) => Math.min(maxCarouselIndex, prev + 1));
+
+  useEffect(() => {
+    if (maxCarouselIndex <= 0 || detailPlan) return;
+    const onWindowKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          target.closest('[role="tablist"], [role="dialog"]'))
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        setCarouselIndex((prev) => Math.max(0, Math.min(prev, maxCarouselIndex) - 1));
+      } else if (e.key === 'ArrowRight') {
+        setCarouselIndex((prev) => Math.min(maxCarouselIndex, prev + 1));
+      }
+    };
+    window.addEventListener('keydown', onWindowKey);
+    return () => window.removeEventListener('keydown', onWindowKey);
+  }, [maxCarouselIndex, detailPlan]);
+
+  const handleCarouselKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      e.stopPropagation();
+      goPrev();
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      e.stopPropagation();
+      goNext();
+    }
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    touchStartX.current = e.touches[0]?.clientX ?? null;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (touchStartX.current === null) return;
+    const delta = (e.changedTouches[0]?.clientX ?? touchStartX.current) - touchStartX.current;
+    touchStartX.current = null;
+    if (Math.abs(delta) < 48) return;
+    if (delta < 0) goNext();
+    else goPrev();
+  };
+
   const toggleModule = (modId: ModuleKey) => {
     setSelectedModules((prev) =>
       prev.includes(modId) ? prev.filter((m) => m !== modId) : [...prev, modId]
@@ -221,9 +274,16 @@ export function PlansMatrix({
 
   return (
     <div className="space-y-10">
-      {/* Grilla 4 columnas para planes estándar (sin ocultar Escala en desktop) o carrusel si > 4 */}
-      <div className="space-y-4">
-        {!useGridLayout && (
+      {/* Carrusel animado de planes: 1 (móvil) · 2 (tablet) · 3 (desktop) tarjetas visibles */}
+      <div
+        className="space-y-4 rounded-3xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C6F42]/60"
+        role="region"
+        aria-roledescription="carrusel"
+        aria-label="Planes de suscripción (use las flechas izquierda y derecha del teclado)"
+        tabIndex={0}
+        onKeyDown={handleCarouselKeyDown}
+      >
+        {(
           <div className="flex items-center justify-between gap-3 px-1">
             <div className="flex items-center gap-2">
               <span
@@ -247,6 +307,7 @@ export function PlansMatrix({
                         key={dotIdx}
                         type="button"
                         aria-label={`Ver vista ${dotIdx + 1} de planes`}
+                        aria-current={activeDot ? 'true' : undefined}
                         onClick={() => setCarouselIndex(dotIdx)}
                         className={cn(
                           'h-2 rounded-full transition-all duration-300',
@@ -267,7 +328,7 @@ export function PlansMatrix({
             {maxCarouselIndex > 0 && clampedIndex < maxCarouselIndex && (
               <button
                 type="button"
-                onClick={() => setCarouselIndex((prev) => Math.min(maxCarouselIndex, prev + 1))}
+                onClick={goNext}
                 className={cn(
                   'hidden sm:inline-flex items-center gap-1 text-xs font-semibold transition-colors',
                   isObsidian ? 'text-[#D8C39E] hover:text-[#EDE0C8]' : 'text-[#8C6F42] hover:text-slate-900'
@@ -281,13 +342,13 @@ export function PlansMatrix({
         )}
 
         <div className="relative">
-          {!useGridLayout && maxCarouselIndex > 0 && clampedIndex > 0 && (
+          {maxCarouselIndex > 0 && clampedIndex > 0 && (
             <Button
               type="button"
               variant="outline"
               size="icon"
               aria-label="Planes anteriores"
-              onClick={() => setCarouselIndex((prev) => Math.max(0, prev - 1))}
+              onClick={goPrev}
               className={cn(
                 'absolute left-1.5 md:-left-5 top-1/2 -translate-y-1/2 z-20 h-12 w-12 rounded-full tactile-press transition-all duration-200 backdrop-blur-xl shadow-xl hover:scale-105',
                 isObsidian
@@ -299,13 +360,13 @@ export function PlansMatrix({
             </Button>
           )}
 
-          {!useGridLayout && maxCarouselIndex > 0 && clampedIndex < maxCarouselIndex && (
+          {maxCarouselIndex > 0 && clampedIndex < maxCarouselIndex && (
             <Button
               type="button"
               variant="outline"
               size="icon"
               aria-label="Siguientes planes"
-              onClick={() => setCarouselIndex((prev) => Math.min(maxCarouselIndex, prev + 1))}
+              onClick={goNext}
               className={cn(
                 'absolute right-1.5 md:-right-5 top-1/2 -translate-y-1/2 z-20 h-12 w-12 rounded-full tactile-press transition-all duration-200 backdrop-blur-xl shadow-xl hover:scale-105',
                 isObsidian
@@ -317,23 +378,19 @@ export function PlansMatrix({
             </Button>
           )}
 
-          <div className={cn(useGridLayout ? 'py-2' : 'overflow-hidden py-3 px-1 -mx-1')}>
           <div
-            className={cn(
-              useGridLayout
-                ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch'
-                : 'flex gap-5 transition-transform duration-500 will-change-transform'
-            )}
-            style={
-              useGridLayout
-                ? undefined
-                : {
-                    transitionTimingFunction: 'cubic-bezier(0.16, 1, 0.3, 1)',
-                    transform: `translate3d(calc(-${clampedIndex} * (${100 / visibleCount}% + ${20 / visibleCount}px)), 0, 0)`,
-                  }
-            }
+            className="overflow-hidden py-3 px-1 -mx-1 touch-pan-y"
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
           >
-            {plans.map((plan) => {
+          <div
+            className="flex gap-5 transition-transform duration-500 will-change-transform motion-reduce:transition-none"
+            style={{
+              transitionTimingFunction: 'cubic-bezier(0.16, 1, 0.3, 1)',
+              transform: `translate3d(calc(-${clampedIndex} * (${100 / visibleCount}% + ${20 / visibleCount}px)), 0, 0)`,
+            }}
+          >
+            {plans.map((plan, planIdx) => {
               const isCurrent = Boolean(currentTier && currentTier === plan.id && !isOnboarding);
               const isPreselected = Boolean(preselectedTier && preselectedTier === plan.id && !isCurrent);
               const isRec = Boolean(plan.is_recommended);
@@ -345,13 +402,16 @@ export function PlansMatrix({
                 <div
                   key={plan.id}
                   onClick={() => setDetailPlan(plan)}
-                  style={
-                    useGridLayout
-                      ? undefined
-                      : {
-                          flex: `0 0 calc((100% - ${(visibleCount - 1) * 20}px) / ${visibleCount})`,
-                        }
-                  }
+                  onFocusCapture={() => {
+                    if (planIdx < clampedIndex) {
+                      setCarouselIndex(planIdx);
+                    } else if (planIdx >= clampedIndex + visibleCount) {
+                      setCarouselIndex(Math.min(maxCarouselIndex, planIdx - visibleCount + 1));
+                    }
+                  }}
+                  style={{
+                    flex: `0 0 calc((100% - ${(visibleCount - 1) * 20}px) / ${visibleCount})`,
+                  }}
                   className={cn(
                     'group relative rounded-3xl p-5 flex flex-col justify-between transition-all duration-300 cursor-pointer text-left',
                     isObsidian
