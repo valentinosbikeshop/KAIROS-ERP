@@ -3,7 +3,8 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { createClient, isSupabaseBrowserConfigured } from '@/lib/supabase/client';
+import { createRealClient, isSupabaseBrowserConfigured } from '@/lib/supabase/client';
+import { disableLocalDemoMode } from '@/lib/supabase/local-demo-client';
 import {
   Card,
   CardContent,
@@ -46,12 +47,13 @@ function ResetPasswordContent() {
   const handledCodeRef = useRef(false);
 
   useEffect(() => {
+    disableLocalDemoMode();
     if (!supabaseConfigured) {
       setCheckingLink(false);
       return;
     }
 
-    const supabase = createClient();
+    const supabase = createRealClient();
     let active = true;
 
     const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
@@ -189,7 +191,7 @@ function ResetPasswordContent() {
 
     setSubmitting(true);
     try {
-      const supabase = createClient();
+      const supabase = createRealClient();
       const { error: updateErr } = await supabase.auth.updateUser({
         password,
       });
@@ -217,7 +219,7 @@ function ResetPasswordContent() {
 
     setSubmitting(true);
     try {
-      const supabase = createClient();
+      const supabase = createRealClient();
       const { error: resetErr } = await supabase.auth.resetPasswordForEmail(
         recoveryEmail.trim(),
         {

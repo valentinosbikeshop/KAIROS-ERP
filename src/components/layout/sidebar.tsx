@@ -9,6 +9,7 @@ import { Building2, CreditCard, Lock, LogOut } from 'lucide-react';
 import { navLinks, adminLinks } from './nav-links';
 import { canUseAnalytics, canUseTreasury } from '@/lib/plan-guards';
 import { can } from '@/lib/rbac';
+import { getVerticalModuleIcon, getVerticalModuleMeta } from '@/lib/vertical-modules';
 import type { IndustryTerminology } from '@/lib/industries';
 import type { Profile } from '@/types/database';
 import type { ResolvedEntitlements } from '@/types';
@@ -49,7 +50,14 @@ export function Sidebar({
     return true;
   });
 
+  const activeIndustryType = isDuoExempt
+    ? 'eventos_banqueteria'
+    : entitlements?.industryType || 'eventos_banqueteria';
+  const verticalMeta = getVerticalModuleMeta(activeIndustryType);
+  const VerticalIcon = getVerticalModuleIcon(activeIndustryType);
+
   const resolveNavLabel = (href: string, defaultLabel: string) => {
+    if (href === '/especialidad') return verticalMeta.navLabel;
     if (!terms || isDuoExempt) return defaultLabel;
     if (href === '/costs') return terms.catalogLabel;
     if (href === '/events') return terms.projectPlural;
@@ -86,7 +94,8 @@ export function Sidebar({
       <div className="flex-1 overflow-y-auto py-4 custom-scrollbar">
         <nav className="px-3.5 space-y-1" data-tour-id="sidebar-nav">
           {navLinks.map((link) => {
-            const Icon = link.icon;
+            const isSpecialty = link.href === '/especialidad';
+            const Icon = isSpecialty ? VerticalIcon : link.icon;
             const isActive =
               pathname === link.href ||
               (link.href !== '/dashboard' && link.href !== '/' && pathname.startsWith(link.href));
@@ -107,10 +116,13 @@ export function Sidebar({
               <Link
                 key={link.href}
                 href={link.href}
+                data-tour-id={isSpecialty ? 'nav-especialidad' : undefined}
                 className={cn(
                   'relative flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 tactile-press',
                   isActive
                     ? 'bg-white/90 text-foreground font-semibold shadow-2xs border border-slate-200/80'
+                    : isSpecialty
+                    ? 'text-foreground/90 bg-[#1261E0]/[0.04] border border-[#1261E0]/15 hover:bg-[#1261E0]/[0.08] hover:text-foreground'
                     : 'text-muted-foreground hover:bg-white/60 hover:text-foreground'
                 )}
               >
@@ -124,12 +136,18 @@ export function Sidebar({
                   <Icon
                     className={cn(
                       'h-4 w-4 shrink-0 transition-colors',
-                      isActive && 'text-[#4A607A]'
+                      isActive ? 'text-[#4A607A]' : isSpecialty && 'text-[#1261E0]'
                     )}
                   />
                   <span className="truncate">{label}</span>
                 </span>
-                {isLocked && <Lock className="h-3 w-3 opacity-60 shrink-0" />}
+                {isLocked ? (
+                  <Lock className="h-3 w-3 opacity-60 shrink-0" />
+                ) : isSpecialty ? (
+                  <span className="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded-md bg-[#1261E0]/10 text-[#0F4FB8] shrink-0">
+                    Rubro
+                  </span>
+                ) : null}
               </Link>
             );
           })}

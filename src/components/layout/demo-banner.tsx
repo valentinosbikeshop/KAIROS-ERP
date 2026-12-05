@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Select } from '@/components/ui/select';
@@ -26,6 +27,8 @@ import {
 } from 'lucide-react';
 import { INDUSTRY_LIST } from '@/lib/industries';
 import { DEFAULT_PLANS } from '@/lib/entitlements';
+import { canCreateProject, countProjectsForQuota } from '@/lib/plan-guards';
+import { createClient } from '@/lib/supabase/client';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import {
   LOCAL_DEMO_CONSENT_KEY,
@@ -38,6 +41,14 @@ import {
 } from '@/lib/supabase/local-demo-client';
 import type { IndustryType } from '@/types/database';
 
+/** /events/[id] (y subrutas) donde [id] no es 
+ew ni 	rash: vista atada a un registro del rubro anterior. */
+export function isEventDetailRoute(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  const match = /^\/events\/([^/]+)/.exec(pathname);
+  return Boolean(match && match[1] !== 'new' && match[1] !== 'trash');
+}
+
 export function DemoBanner({
   onSignOut,
 }: {
@@ -45,6 +56,9 @@ export function DemoBanner({
   onSignOut?: () => Promise<void> | void;
 }) {
   const { terms, plans, entitlements } = useWorkspaceConfig();
+  const router = useRouter();
+  const pathname = usePathname();
+  const [quotaUsage, setQuotaUsage] = useState<{ current: number; limit: number | null } | null>(null);
   const [mounted, setMounted] = useState(false);
   const [cacheAccepted, setCacheAccepted] = useState(true);
   const [stats, setStats] = useState(() => getLocalDemoStats());
@@ -60,6 +74,29 @@ export function DemoBanner({
   const refreshStats = useCallback(() => {
     setStats(getLocalDemoStats());
   }, []);
+
+  // Cupo de proyectos alineado con countProjectsForQuota / canCreateProject (misma fuente que /events).
+  useEffect(() => {
+    let active = true;
+    const loadQuota = async () => {
+      try {
+        const { data } = await createClient().from('events').select('*');
+        if (!active) return;
+        const guard = canCreateProject(entitlements, countProjectsForQuota((data as any[]) || []));
+        setQuotaUsage({ current: guard.current, limit: guard.limit });
+      } catch {
+        if (active) setQuotaUsage(null);
+      }
+    };
+    void loadQuota();
+    window.addEventListener('figura:local-db-changed', loadQuota);
+    window.addEventListener('figura:org-updated', loadQuota);
+    return () => {
+      active = false;
+      window.removeEventListener('figura:local-db-changed', loadQuota);
+      window.removeEventListener('figura:org-updated', loadQuota);
+    };
+  }, [entitlements]);
 
   useEffect(() => {
     setMounted(true);
@@ -90,6 +127,10 @@ export function DemoBanner({
   const handleIndustryChange = (nextIndustry: IndustryType) => {
     switchLocalDemoIndustry(nextIndustry);
     refreshStats();
+    // Un detalle /events/[id] pertenece al rubro anterior: volver al listado limpio.
+    if (isEventDetailRoute(pathname)) {
+      router.replace('/events');
+    }
   };
 
   const handlePlanChange = (nextPlan: DemoPlanTier) => {
@@ -109,13 +150,14 @@ export function DemoBanner({
 
   const handleExitDemo = async () => {
     disableLocalDemoMode();
-    window.location.href = '/welcome';
+    window.location.href = '/';
   };
 
   return (
     <>
       <div
         role="region"
+        data-tour-id="demo-banner"
         aria-label="Barra de sesión de prueba en caché local"
         className="bg-white/80 backdrop-blur-2xl text-foreground border-b border-slate-200/80 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-2xs"
       >
@@ -155,7 +197,7 @@ export function DemoBanner({
 
           <span className="hidden xl:inline-flex items-center gap-2 rounded-lg bg-slate-100/80 border border-slate-200/80 px-2.5 py-1 text-[11px] font-medium text-muted-foreground tabular-nums">
             <span>
-              {terms.projectPlural}: {stats.userEventsCount}/{entitlements.maxProjects ?? stats.maxEvents}
+              {terms.projectPlural}: {quotaUsage ? quotaUsage.current : stats.userEventsCount}/{quotaUsage ? (quotaUsage.limit ?? '∞') : (entitlements.maxProjects ?? stats.maxEvents)}
             </span>
             <span>•</span>
             <span>
@@ -193,7 +235,7 @@ export function DemoBanner({
             <span className="hidden sm:inline">Restaurar Demo</span>
           </Button>
 
-          <Link href="/welcome#planes">
+          <Link href="/planes">
             <Button
               type="button"
               size="sm"
