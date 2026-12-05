@@ -5,10 +5,12 @@ import Link from 'next/link';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
   ArrowRight,
+  Bot,
   CheckCircle2,
   FileText,
   FlaskConical,
   Layers,
+  ListTree,
   Receipt,
   ShieldCheck,
   Sparkles,
@@ -134,33 +136,33 @@ const PLATFORM_TABS: PlatformCapabilityTab[] = [
   },
   {
     id: 'suite-ia-ocr',
-    shortLabel: 'Suite IA + OCR',
-    eyebrow: '04 · Automatización de Back-Office',
-    title: 'Suite IA + OCR Documental y Conciliación RCV',
-    availability: '30 consultas/mes en Esencial · 250 consultas/mes + Excel F29 en Crecimiento IA · 800 en Escala',
+    shortLabel: 'Copilotos IA & OCR',
+    eyebrow: '04 · Copilotos Conversacionales & Back-Office IA',
+    title: 'Chatbots Asesor CFO + Borradores IA, OCR Documental y RCV',
+    availability: '30 consultas/mes en Esencial · 250 consultas/mes + Prioridad CFO en Crecimiento IA ($79.990/mes) · 800 en Escala',
     summary:
-      'Acelera la carga de presupuestos y respaldos contables leyendo cotizaciones PDF, planillas Excel e imágenes de facturas de proveedores calibradas al contexto de su industria.',
+      'Integra dos chatbots especializados directamente dentro de cada proyecto —un Analista CFO para auditar márgenes e impacto F29 y un Asistente de Borradores para estructurar partidas—, junto con lectura OCR multimodal de proveedores y conciliación RCV.',
     bullets: [
-      'Extracción OCR estructurada de ítems, cantidades, valores netos y tipo de documento desde archivos de proveedores.',
-      'Asistente financiero contextualizado por rubro para sugerir partidas omitidas (consumibles, fletes, mermas o montaje) y proteger márgenes.',
-      'Conciliador de cartola bancaria y Registro de Compras y Ventas (RCV SII) junto a exportación de reportes P&L y libro F29 en Excel.',
+      'Chatbot Asesor Financiero IA (Analista CFO) en Presupuesto Oficial: evalúa utilidad neta ex-IVA, exposición F29 (IVA / 1,19 y retención 15,25%) y alerta partidas con margen débil u omisiones del rubro.',
+      'Chatbot Asistente de Borradores IA en Borrador de Costos: consolida/desagrupa jerarquías padre-hijo, reordena costos, ajusta tarifas por instrucción escrita e ingesta PDF, Excel o fotos.',
+      'Desglose automático de costos por industria, conciliador de cartola bancaria / RCV SII y exportación de reportes P&L y libro F29 en Excel.',
     ],
-    schematicTitle: 'Pipeline de Ingesta y Control Financiero',
+    schematicTitle: 'Arquitectura Dual de Copilotos + OCR',
     schematicRows: [
       {
-        label: '1. Ingesta Multimodal',
-        spec: 'PDF · XLSX · Imagen de factura',
-        detail: 'Lectura asistida sin digitación línea por línea de listas de proveedores.',
+        label: '1. Asistente de Borradores IA',
+        spec: 'Pestaña Borrador · Acciones en vivo',
+        detail: 'Agrupa partidas padre/hijo, reordena costos y extrae facturas PDF/XLSX/Fotos conversando.',
       },
       {
-        label: '2. Calibración de Dominio',
-        spec: 'Clasificación afecto / exento / boleta',
-        detail: 'Asignación inmediata a categorías del rubro con sugerencia de margen.',
+        label: '2. Asesor Financiero IA (CFO)',
+        spec: 'Pestaña Presupuesto Oficial · SII',
+        detail: 'Audita rentabilidad ex-IVA, IVA Crédito/Débito, honorarios 15,25% y riesgos de margen.',
       },
       {
-        label: '3. Cierre Contable',
-        spec: 'Cruce RCV SII + Exportación Excel',
-        detail: 'Respaldo ordenado para contabilidad externa y declaración mensual F29.',
+        label: '3. Cierre RCV & Excel F29',
+        spec: '250 créditos/mes en Crecimiento IA',
+        detail: 'Cruce con Registro de Compras y Ventas SII y respaldo contable listo para declaración.',
       },
     ],
     icon: Sparkles,
@@ -460,6 +462,102 @@ function PlataformaContent() {
               </SpotlightCard>
             </motion.div>
           </AnimatePresence>
+        </section>
+
+        {/* Always-Visible Dual AI Chatbots Architecture Strip */}
+        <section
+          className={cn(
+            'rounded-3xl border p-6 sm:p-8 space-y-6',
+            isDark
+              ? 'bg-gradient-to-br from-[#D8C39E]/[0.08] via-[#0D1119]/90 to-[#0B0E15]/95 border-[#D8C39E]/30'
+              : 'bg-gradient-to-br from-[#FBF7EF] via-white to-[#F6EFE2]/75 border-[#8C6F42]/30 shadow-xs'
+          )}
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5 max-w-2xl">
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.15em] font-bold',
+                  isDark ? 'text-[#D8C39E]' : 'text-[#6A522D]'
+                )}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Copilotos Conversacionales Activos por Proyecto
+              </span>
+              <h2 className={cn('text-xl sm:text-2xl font-semibold tracking-tight', isDark ? 'text-[#EEF1F6]' : 'text-slate-950')}>
+                ¿Dónde operan los chatbots IA dentro del flujo operativo?
+              </h2>
+              <p className={cn('text-xs sm:text-sm leading-relaxed', isDark ? 'text-[#A3AFC2]' : 'text-slate-600')}>
+                Al abrir cualquier proyecto en FIGURA, dispone de dos asistentes flotantes especializados según la etapa presupuestaria, potenciados al máximo en{' '}
+                <strong className={isDark ? 'text-[#EEF1F6]' : 'text-slate-900'}>Crecimiento Inteligente IA ($79.990/mes)</strong>.
+              </p>
+            </div>
+            <Link href="/demo?plan=growth&next=/events" className="shrink-0">
+              <Button
+                className={cn(
+                  'font-semibold gap-2 tactile-press',
+                  isDark
+                    ? 'bg-[#D8C39E] text-[#06070A] hover:bg-[#EDE0C8]'
+                    : 'bg-[#0F172A] text-[#EDE0C8] hover:bg-[#1E293B]'
+                )}
+              >
+                <FlaskConical className="h-3.5 w-3.5" />
+                Abrir Proyecto Demo con Chatbots IA
+              </Button>
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div
+              className={cn(
+                'rounded-2xl border p-5 space-y-2.5',
+                isDark ? 'border-white/10 bg-[#06070A]/75' : 'border-slate-200/90 bg-white/95'
+              )}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-sm font-semibold">
+                  <ListTree className={cn('h-4 w-4', isDark ? 'text-[#D8C39E]' : 'text-[#7A5F36]')} />
+                  <span className={isDark ? 'text-[#EEF1F6]' : 'text-slate-950'}>1. Asistente de Borradores IA</span>
+                </span>
+                <code
+                  className={cn(
+                    'text-[10px] font-mono px-2 py-0.5 rounded-md',
+                    isDark ? 'bg-white/[0.06] text-[#EDE0C8]' : 'bg-slate-100 text-slate-700'
+                  )}
+                >
+                  Pestaña Borrador de Costos
+                </code>
+              </div>
+              <p className={cn('text-xs leading-relaxed', isDark ? 'text-[#A3AFC2]' : 'text-slate-600')}>
+                Ejecuta acciones directas sobre la planilla preliminar: agrupa sub-partidas en ítems madre padre/hijo, desarma grupos, ordena costos, modifica montos y extrae ítems desde PDF, Excel o fotos de proveedores.
+              </p>
+            </div>
+
+            <div
+              className={cn(
+                'rounded-2xl border p-5 space-y-2.5',
+                isDark ? 'border-white/10 bg-[#06070A]/75' : 'border-slate-200/90 bg-white/95'
+              )}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-sm font-semibold">
+                  <Bot className={cn('h-4 w-4', isDark ? 'text-[#D8C39E]' : 'text-[#7A5F36]')} />
+                  <span className={isDark ? 'text-[#EEF1F6]' : 'text-slate-950'}>2. Asesor Financiero IA (Analista CFO)</span>
+                </span>
+                <code
+                  className={cn(
+                    'text-[10px] font-mono px-2 py-0.5 rounded-md',
+                    isDark ? 'bg-white/[0.06] text-[#EDE0C8]' : 'bg-slate-100 text-slate-700'
+                  )}
+                >
+                  Pestaña Presupuesto Oficial
+                </code>
+              </div>
+              <p className={cn('text-xs leading-relaxed', isDark ? 'text-[#A3AFC2]' : 'text-slate-600')}>
+                Revisa las partidas aprobadas con criterio CFO chileno: calcula utilidad neta real ex-IVA, saldo estimado en F29 (IVA Débito vs Crédito / 1,19 y retención 15,25%) y sugiere ajustes sobre márgenes débiles.
+              </p>
+            </div>
+          </div>
         </section>
 
         {/* Bottom Navigation Bridge */}

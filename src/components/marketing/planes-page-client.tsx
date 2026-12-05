@@ -153,30 +153,39 @@ function PlanesContent({
           {/* Clean Industry Context Selector (Zero Percentages) */}
           <div
             className={cn(
-              'rounded-2xl border p-3 sm:p-4 space-y-2.5',
-              isDark ? 'obsidian-glass border-white/[0.08]' : 'bg-white/80 border-slate-200/85'
+              'rounded-2xl border p-4 sm:p-5 space-y-3 transition-colors duration-300',
+              isDark
+                ? 'bg-gradient-to-br from-[#D8C39E]/[0.10] via-[#0D1119]/90 to-[#0B0E15]/95 border-[#D8C39E]/35 shadow-[0_16px_38px_-18px_rgba(216,195,158,0.28)] ring-1 ring-[#D8C39E]/15'
+                : 'bg-gradient-to-br from-[#FBF7EF] via-white to-[#F6EFE2]/80 border-[#8C6F42]/35 shadow-[0_12px_32px_-16px_rgba(140,111,66,0.28)] ring-1 ring-[#8C6F42]/12'
             )}
           >
             <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <span
                 className={cn(
-                  'text-[11px] uppercase tracking-[0.14em] font-semibold',
-                  isDark ? 'text-[#D8C39E]' : 'text-[#7A5F36]'
+                  'inline-flex items-center gap-2 text-xs uppercase tracking-[0.14em] font-bold',
+                  isDark ? 'text-[#EDE0C8]' : 'text-[#6A522D]'
                 )}
               >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'h-2 w-2 rounded-full animate-pulse',
+                    isDark ? 'bg-[#D8C39E]' : 'bg-[#8C6F42]'
+                  )}
+                />
                 Personalizar diferenciales por rubro
               </span>
               <Link
                 href={`/rubros?industry=${blueprint.id}`}
                 className={cn(
-                  'text-xs font-medium underline underline-offset-4',
-                  isDark ? 'text-[#A3AFC2] hover:text-[#EDE0C8]' : 'text-slate-600 hover:text-slate-950'
+                  'text-xs font-semibold underline underline-offset-4 transition-colors',
+                  isDark ? 'text-[#D8C39E] hover:text-[#EDE0C8]' : 'text-[#6A522D] hover:text-slate-950'
                 )}
               >
                 Ver detalle técnico de {blueprint.shortName}
               </Link>
             </div>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Rubro para comparar planes">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Rubro para comparar planes">
               {INDUSTRY_LIST.map((ind) => {
                 const active = ind.id === blueprint.id;
                 return (
@@ -186,16 +195,25 @@ function PlanesContent({
                     aria-pressed={active}
                     onClick={() => setSelectedIndustry(ind.id)}
                     className={cn(
-                      'px-3 py-1.5 rounded-full text-xs font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C6F42]',
+                      'inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs sm:text-[13px] font-medium border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C6F42] cursor-pointer',
                       isDark
                         ? active
-                          ? 'bg-[#D8C39E] text-[#06070A] border-[#EDE0C8] font-semibold'
-                          : 'bg-white/[0.03] text-[#A3AFC2] border-white/10 hover:text-[#EEF1F6] hover:border-[#D8C39E]/35'
+                          ? 'bg-[#D8C39E] text-[#06070A] border-[#EDE0C8] font-semibold animate-rubro-pulse-dark'
+                          : 'bg-white/[0.04] text-[#A3AFC2] border-white/12 hover:text-[#EEF1F6] hover:border-[#D8C39E]/45 hover:bg-white/[0.08]'
                         : active
-                        ? 'bg-[#0F172A] text-[#EDE0C8] border-[#0F172A] font-semibold'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-[#8C7148]/50 hover:text-slate-950'
+                        ? 'bg-[#0F172A] text-[#EDE0C8] border-[#0F172A] font-semibold animate-rubro-pulse'
+                        : 'bg-white/95 text-slate-700 border-slate-300/80 hover:border-[#8C7148]/60 hover:text-slate-950 hover:bg-white'
                     )}
                   >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'h-1.5 w-1.5 rounded-full animate-pulse',
+                          isDark ? 'bg-[#06070A]' : 'bg-[#D8C39E]'
+                        )}
+                      />
+                    )}
                     {ind.shortName}
                   </button>
                 );

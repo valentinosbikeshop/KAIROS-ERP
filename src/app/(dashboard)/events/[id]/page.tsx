@@ -29,6 +29,7 @@ import { FileUpload } from '@/components/events/file-upload';
 import { AiSuggestionsGrid } from '@/components/events/ai-suggestions-grid';
 import { EventItemsTable } from '@/components/events/event-items-table';
 import { FloatingFinancialAdvisor } from '@/components/events/floating-financial-advisor';
+import { DemoAiChatbotUpsell } from '@/components/events/demo-ai-chatbot-upsell';
 import { EditEventDialog } from '@/components/events/edit-event-dialog';
 import { TransactionDialog } from '@/components/events/transaction-dialog';
 import { ClientQuotePdfDialog } from '@/components/reports/client-quote-pdf-dialog';
@@ -36,6 +37,8 @@ import { EVENT_STATUS_LABELS, EVENT_STATUS_COLORS } from '@/lib/constants';
 import { formatDateCL, formatCLP, formatPercentage } from '@/lib/utils';
 import {
   Sparkles,
+  Bot,
+  ListTree,
   FileText,
   CheckCircle,
   Loader2,
@@ -106,6 +109,7 @@ export default function EventDetailPage() {
   const [customQuoteLocation, setCustomQuoteLocation] = useState<string>('');
   const [aiTargetMargin, setAiTargetMargin] = useState<number>(industry.targetMarginPct || 35);
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState('info');
   const [aiLoading, setAiLoading] = useState(false);
   const [customAiLoading, setCustomAiLoading] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
@@ -837,7 +841,7 @@ export default function EventDetailPage() {
         </div>
       )}
 
-      <Tabs defaultValue="info" className="space-y-6 mt-6">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6 mt-6">
         <TabsList data-tour-id="event-tabs" className="inline-flex h-11 items-center justify-center rounded-lg bg-muted/60 p-1 text-muted-foreground w-full md:w-auto overflow-x-auto shadow-sm">
           <TabsTrigger value="info" className="flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm">
             <Building2 className="h-4 w-4" />
@@ -954,16 +958,85 @@ export default function EventDetailPage() {
           </div>
         </TabsContent>
 
+      {isDemo && (
+        <div className="rounded-2xl border border-[#8C6F42]/30 bg-gradient-to-r from-[#FBF7EF] via-white to-[#F6EFE2]/70 px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-2xs">
+          <div className="flex items-start sm:items-center gap-2.5 text-xs">
+            <div className="h-8 w-8 rounded-xl bg-[#0F172A] text-[#D8C39E] flex items-center justify-center shrink-0">
+              {canUseAiFlag ? <Bot className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+            </div>
+            <div>
+              {canUseAiFlag ? (
+                <>
+                  <p className="font-semibold text-slate-900">
+                    Copilotos Conversacionales IA activos en este proyecto
+                  </p>
+                  <p className="text-slate-600">
+                    Use el <strong>Asistente de Borradores IA</strong> en <em>Borrador de Costos</em> y el <strong>Asesor CFO IA</strong> en <em>Presupuesto Oficial</em> (esquina inferior derecha).
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="font-semibold text-slate-900">
+                    Plan Semilla ($0) en Demo: los 2 Chatbots IA están desactivados en este nivel
+                  </p>
+                  <p className="text-slate-600">
+                    El <strong>Asistente de Borradores IA</strong> (Borrador de Costos) y el <strong>Asesor Financiero CFO IA</strong> (Presupuesto Oficial) se habilitan desde Operación Esencial y Crecimiento Inteligente IA.
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {canUseAiFlag ? (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={activeTab === 'draft' ? 'default' : 'outline'}
+                  onClick={() => setActiveTab('draft')}
+                  className="h-8 gap-1.5 text-xs font-semibold"
+                >
+                  <ListTree className="h-3.5 w-3.5" />
+                  Borrador + Asistente IA
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={activeTab === 'items' ? 'default' : 'outline'}
+                  onClick={() => setActiveTab('items')}
+                  className="h-8 gap-1.5 text-xs font-semibold"
+                >
+                  <Bot className="h-3.5 w-3.5" />
+                  Presupuesto + Asesor CFO
+                </Button>
+              </>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => switchLocalDemoPlan('growth')}
+                className="h-8 gap-1.5 text-xs font-semibold bg-[#0F172A] hover:bg-[#1E293B] text-[#EDE0C8] tactile-press"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#D8C39E]" />
+                Probar Chatbots IA (Crecimiento IA)
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
         {/* Tab 2: Borrador de Costos */}
         <TabsContent value="draft" className="space-y-6">
           {!canUseAiFlag ? (
             <FeatureLockCard
               compact
               isExpiredLock={entitlements.isExpiredLock}
-              title="Suite IA + OCR Documental"
+              requiredTier="growth"
+              title="Suite IA + Chatbots (Borradores & CFO) + OCR Documental"
               description={
                 aiGuard.reason ||
-                'Genere presupuestos automáticamente, desglose insumos desde PDF/Excel/Fotos y optimice márgenes con IA. Su grilla manual de borrador sigue 100% operativa.'
+                'Active el Asistente de Borradores IA, el Asesor Financiero CFO IA y la lectura OCR de PDF/Excel/Fotos. Su grilla manual de borrador sigue 100% operativa.'
               }
               requiredPlanLabel={aiPlan.name}
             />
@@ -1226,9 +1299,26 @@ export default function EventDetailPage() {
               />
             </CardContent>
           </Card>
-          {canUseAiFlag && canViewMargins && (
-            <FloatingFinancialAdvisor event={event} items={items} />
+          {!canUseAiFlag && canViewMargins && (
+            <FeatureLockCard
+              compact
+              isExpiredLock={entitlements.isExpiredLock}
+              requiredTier="growth"
+              title="Chatbot Asesor Financiero IA (Analista CFO)"
+              description={
+                isDemo
+                  ? 'En el Plan Semilla ($0) el chatbot experto en finanzas está bloqueado. Cambie la Demo a Crecimiento Inteligente IA para auditar márgenes ex-IVA, IVA Crédito (/ 1,19) y exposición F29 en vivo.'
+                  : aiGuard.reason ||
+                    'Active la Suite IA para conversar con el Analista CFO sobre rentabilidad ex-IVA, IVA Crédito (/ 1,19), retención 15,25% y riesgos de margen de este presupuesto.'
+              }
+              requiredPlanLabel={aiPlan.name}
+            />
           )}
+          {canUseAiFlag && canViewMargins ? (
+            <FloatingFinancialAdvisor event={event} items={items} />
+          ) : isDemo && canViewMargins ? (
+            <DemoAiChatbotUpsell variant="financial" />
+          ) : null}
         </TabsContent>
 
         {/* Tab 4: Finanzas */}

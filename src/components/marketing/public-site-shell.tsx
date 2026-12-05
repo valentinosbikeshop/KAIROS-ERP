@@ -286,42 +286,45 @@ export function PublicSiteShell({ children }: { children: ReactNode }) {
 }
 
 function ThemeToggle({ isDark, onChange }: { isDark: boolean; onChange: (mode: ThemeMode) => void }) {
+  const nextLabel = isDark
+    ? 'Cambiar a modo claro (Alabaster)'
+    : 'Cambiar a modo oscuro (Obsidian)';
+
   return (
-    <div
-      role="group"
-      aria-label="Selector de apariencia"
+    <button
+      type="button"
+      role="switch"
+      aria-checked={isDark}
+      aria-label={nextLabel}
+      title={nextLabel}
+      onClick={() => onChange(isDark ? 'light' : 'dark')}
       className={cn(
-        'inline-flex items-center rounded-full p-0.5 border transition-colors',
-        isDark ? 'bg-white/[0.05] border-white/12' : 'bg-slate-200/70 border-slate-300/70'
+        'inline-flex items-center rounded-full p-0.5 border transition-colors cursor-pointer tactile-press',
+        FOCUS_RING,
+        isDark
+          ? 'bg-white/[0.05] border-white/12 hover:border-[#D8C39E]/45 hover:bg-white/[0.08]'
+          : 'bg-slate-200/70 border-slate-300/70 hover:border-[#8C6F42]/55 hover:bg-slate-200'
       )}
     >
-      <button
-        type="button"
-        aria-pressed={!isDark}
-        aria-label="Activar modo claro (Alabaster)"
-        onClick={() => onChange('light')}
+      <span
+        aria-hidden="true"
         className={cn(
           'inline-flex h-7 w-7 items-center justify-center rounded-full transition-all',
-          FOCUS_RING,
-          !isDark ? 'bg-white text-[#7A5F36] shadow-xs' : 'text-[#A3AFC2] hover:text-[#EEF1F6]'
+          !isDark ? 'bg-white text-[#7A5F36] shadow-xs' : 'text-[#A3AFC2]'
         )}
       >
         <Sun className="h-3.5 w-3.5" />
-      </button>
-      <button
-        type="button"
-        aria-pressed={isDark}
-        aria-label="Activar modo oscuro (Obsidian)"
-        onClick={() => onChange('dark')}
+      </span>
+      <span
+        aria-hidden="true"
         className={cn(
           'inline-flex h-7 w-7 items-center justify-center rounded-full transition-all',
-          FOCUS_RING,
-          isDark ? 'bg-[#D8C39E] text-[#06070A] shadow-xs' : 'text-slate-600 hover:text-slate-950'
+          isDark ? 'bg-[#D8C39E] text-[#06070A] shadow-xs' : 'text-slate-600'
         )}
       >
         <Moon className="h-3.5 w-3.5" />
-      </button>
-    </div>
+      </span>
+    </button>
   );
 }
 

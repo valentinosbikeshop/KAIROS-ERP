@@ -3,13 +3,16 @@
 import Link from 'next/link';
 import {
   ArrowRight,
+  Bot,
   Building2,
   FlaskConical,
   KeyRound,
   Layers,
+  ListTree,
   Lock,
   Receipt,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import { PublicSiteShell, useSiteTheme } from './public-site-shell';
 import { ArchitecturalFlowCanvas } from './architectural-flow-canvas';
@@ -21,9 +24,9 @@ const THREE_PILLARS = [
   {
     num: '01',
     eyebrow: 'Arquitectura Operativa',
-    title: 'Plataforma & Motor SII',
+    title: 'Plataforma, Motor SII & Copilotos IA',
     description:
-      'Cotizador PDF y Portal /q con aprobación por RUT, consolidación padre/hijo, extracción exacta de IVA Crédito (/ 1,19), retención 15,25%, IA OCR y gobernanza RBAC.',
+      'Cotizador PDF y Portal /q con aprobación por RUT, consolidación padre/hijo, motor F29 (/ 1,19 y 15,25%), chatbots Asesor CFO + Borradores IA y gobernanza RBAC.',
     href: '/plataforma',
     cta: 'Explorar Plataforma',
     icon: Layers,
@@ -47,6 +50,25 @@ const THREE_PILLARS = [
     href: '/planes',
     cta: 'Revisar Planes y Precios',
     icon: Receipt,
+  },
+] as const;
+
+const AI_COPILOTS = [
+  {
+    badge: 'Pestaña Presupuesto Oficial',
+    role: 'Analista Financiero Senior · SII Chile',
+    title: 'Chatbot Asesor Financiero IA (CFO)',
+    body: 'Audita en tiempo real la utilidad neta ex-IVA del proyecto, proyecta el impacto en Formulario 29 (IVA Débito vs IVA Crédito / 1,19 y retención 15,25%), detecta partidas con margen débil y advierte costos hundidos u omisiones típicas de su rubro.',
+    promptExample: '«¿Qué partida debilita mi margen ex-IVA y cuánto IVA neto proyecta este presupuesto en el F29?»',
+    icon: Bot,
+  },
+  {
+    badge: 'Pestaña Borrador de Costos',
+    role: 'Estructuración & OCR Multimodal',
+    title: 'Chatbot Asistente de Borradores IA',
+    body: 'Organiza presupuestos complejos mediante instrucciones directas: consolida insumos bajo partidas madre padre/hijo, desagrupa ítems, reordena de mayor a menor costo, ajusta tarifas e ingesta facturas PDF, Excel o fotografías de proveedores.',
+    promptExample: '«Agrupa los insumos técnicos bajo una partida madre comercial y ordena el borrador por costo»',
+    icon: ListTree,
   },
 ] as const;
 
@@ -291,6 +313,163 @@ function HomeContent() {
                       {pillar.cta}
                       <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover/cta:translate-x-1" />
                     </Link>
+                  </SpotlightCard>
+                </Reveal>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Dual AI Copilots Spotlight (CRO -> Crecimiento Inteligente IA) */}
+      <section
+        className={cn(
+          'py-16 px-4 sm:px-8 border-t transition-colors duration-300',
+          isDark ? 'border-white/[0.07]' : 'border-slate-200/75'
+        )}
+      >
+        <div className="max-w-7xl mx-auto space-y-10">
+          <Reveal>
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+              <div className="max-w-2xl space-y-2.5">
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-2 text-[11px] uppercase tracking-[0.16em] font-semibold',
+                    isDark ? 'text-[#D8C39E]' : 'text-[#7A5F36]'
+                  )}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Copilotos Conversacionales IA · Suite Pro
+                </span>
+                <h2
+                  className={cn(
+                    'text-2xl sm:text-4xl font-semibold tracking-tight',
+                    isDark ? 'text-[#EEF1F6]' : 'text-slate-950'
+                  )}
+                >
+                  Dos chatbots expertos integrados{' '}
+                  <span className={cn('editorial-italic font-normal', isDark ? 'text-[#D8C39E]' : 'text-[#7A5F36]')}>
+                    dentro de cada proyecto
+                  </span>
+                </h2>
+                <p className={cn('text-sm sm:text-base leading-relaxed', isDark ? 'text-[#A3AFC2]' : 'text-slate-600')}>
+                  Calibrados para los 9 rubros y la tributación chilena. Disponibles desde Operación Esencial (30 consultas/mes) y desplegados a máxima capacidad en{' '}
+                  <strong className={isDark ? 'text-[#EEF1F6]' : 'text-slate-900'}>
+                    Crecimiento Inteligente IA (250 consultas/mes + OCR + Excel F29)
+                  </strong>.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <Link href="/demo?plan=growth&next=/events">
+                  <Button
+                    className={cn(
+                      'font-semibold gap-2 tactile-press',
+                      isDark
+                        ? 'bg-[#D8C39E] text-[#06070A] hover:bg-[#EDE0C8]'
+                        : 'bg-[#0F172A] text-[#EDE0C8] hover:bg-[#1E293B]'
+                    )}
+                  >
+                    <FlaskConical className="h-3.5 w-3.5" />
+                    Probar Chatbots IA en Demo
+                  </Button>
+                </Link>
+                <Link href="/planes">
+                  <Button
+                    variant="outline"
+                    className={cn(
+                      'font-semibold gap-1.5 tactile-press',
+                      isDark
+                        ? 'border-white/15 bg-white/[0.04] text-[#EEF1F6] hover:bg-white/[0.09]'
+                        : 'border-slate-300 bg-white/85 text-slate-900 hover:bg-white'
+                    )}
+                  >
+                    Ver Crecimiento IA
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Button>
+                </Link>
+              </div>
+            </div>
+          </Reveal>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {AI_COPILOTS.map((bot, idx) => {
+              const BotIcon = bot.icon;
+              return (
+                <Reveal key={bot.title} delay={idx * 70}>
+                  <SpotlightCard
+                    variant={isDark ? 'obsidian-luxury' : 'light'}
+                    className={cn(
+                      'rounded-3xl p-6 sm:p-7 h-full flex flex-col justify-between gap-5',
+                      !isDark && 'glass-luxury ring-1 ring-[#8C7148]/20'
+                    )}
+                  >
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span
+                          className={cn(
+                            'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold',
+                            isDark
+                              ? 'border-[#D8C39E]/30 bg-[#D8C39E]/10 text-[#EDE0C8]'
+                              : 'border-[#8C7148]/30 bg-[#FBF7EF] text-[#6A522D]'
+                          )}
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          {bot.badge}
+                        </span>
+                        <span
+                          className={cn(
+                            'h-10 w-10 rounded-2xl border flex items-center justify-center',
+                            isDark
+                              ? 'border-white/12 bg-white/[0.04] text-[#EDE0C8]'
+                              : 'border-slate-200/90 bg-slate-900/[0.03] text-slate-900'
+                          )}
+                        >
+                          <BotIcon className="h-4 w-4" />
+                        </span>
+                      </div>
+
+                      <div className="space-y-1">
+                        <p
+                          className={cn(
+                            'text-[11px] uppercase tracking-[0.14em] font-medium',
+                            isDark ? 'text-[#96A1B5]' : 'text-slate-500'
+                          )}
+                        >
+                          {bot.role}
+                        </p>
+                        <h3
+                          className={cn(
+                            'text-xl font-semibold tracking-tight',
+                            isDark ? 'text-[#EEF1F6]' : 'text-slate-950'
+                          )}
+                        >
+                          {bot.title}
+                        </h3>
+                      </div>
+
+                      <p className={cn('text-sm leading-relaxed', isDark ? 'text-[#A3AFC2]' : 'text-slate-600')}>
+                        {bot.body}
+                      </p>
+                    </div>
+
+                    <div
+                      className={cn(
+                        'rounded-2xl border px-4 py-3 text-xs leading-relaxed font-medium',
+                        isDark
+                          ? 'border-white/10 bg-[#06070A]/70 text-[#EDE0C8]'
+                          : 'border-slate-200/90 bg-slate-50/90 text-slate-800'
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'block text-[10px] uppercase tracking-[0.14em] mb-1 font-semibold',
+                          isDark ? 'text-[#96A1B5]' : 'text-slate-500'
+                        )}
+                      >
+                        Consulta de ejemplo en vivo
+                      </span>
+                      {bot.promptExample}
+                    </div>
                   </SpotlightCard>
                 </Reveal>
               );

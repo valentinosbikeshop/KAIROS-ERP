@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Bot, Send, X, FileUp, Sparkles, AlertCircle, ChevronDown, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Event, EventItem } from '@/types';
@@ -25,6 +26,7 @@ export function FloatingFinancialAdvisor({ event, items }: FloatingFinancialAdvi
   const { industry } = useWorkspaceConfig();
   const orgName = organization?.name || 'FIGURA';
   const [isOpen, setIsOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const [messages, setMessages] = useState<Message[]>([
     {
       role: 'assistant',
@@ -41,6 +43,10 @@ export function FloatingFinancialAdvisor({ event, items }: FloatingFinancialAdvi
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -144,21 +150,25 @@ export function FloatingFinancialAdvisor({ event, items }: FloatingFinancialAdvi
     setParsedText('');
   };
 
-  return (
+  if (!mounted) return null;
+
+  return createPortal(
     <>
       <div className="fixed bottom-6 right-6 z-40">
         <Button
           onClick={() => setIsOpen(!isOpen)}
-          aria-label="Abrir Asesor Financiero"
+          aria-label="Abrir Asesor Financiero CFO IA"
           aria-expanded={isOpen}
+          title="Asesor Financiero IA (Analista CFO)"
           className={cn(
-            'h-14 w-14 rounded-full shadow-lg transition-all duration-300 relative',
-            isOpen ? 'scale-0 opacity-0 pointer-events-none' : 'scale-100 opacity-100 hover:scale-105',
-            'bg-[#4A607A] hover:bg-[#3F536B] text-white border border-white/40'
+            'h-12 px-4 rounded-full shadow-xl transition-all duration-300 relative gap-2 tactile-press',
+            isOpen ? 'scale-0 opacity-0 pointer-events-none' : 'scale-100 opacity-100 hover:scale-[1.03]',
+            'bg-[#0F172A] hover:bg-[#1E293B] text-[#EDE0C8] border border-[#D8C39E]/45'
           )}
         >
-          <Sparkles className="h-5 w-5 text-white/90 absolute top-3 right-3 opacity-80" />
-          <Bot className="h-6 w-6 text-white" />
+          <Bot className="h-4.5 w-4.5 text-[#D8C39E] shrink-0" />
+          <span className="text-xs font-semibold whitespace-nowrap">Asesor CFO IA</span>
+          <Sparkles className="h-3.5 w-3.5 text-[#D8C39E] shrink-0" />
         </Button>
       </div>
 
@@ -365,6 +375,7 @@ export function FloatingFinancialAdvisor({ event, items }: FloatingFinancialAdvi
           </div>
         </div>
       </div>
-    </>
+    </>,
+    document.body
   );
 }

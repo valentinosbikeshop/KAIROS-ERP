@@ -36,6 +36,7 @@ import type { QuoteCurrency, TaxRegime } from '@/types/database';
 import { ConsolidateDialog } from './consolidate-dialog';
 import { DistributeInsumoDialog } from './distribute-insumo-dialog';
 import { FloatingDraftAssistant } from './floating-draft-assistant';
+import { DemoAiChatbotUpsell } from './demo-ai-chatbot-upsell';
 
 interface AiSuggestionsGridProps {
   draftItems?: EventItem[];
@@ -3259,12 +3260,14 @@ export function AiSuggestionsGrid({
         </div>
       )}
 
-      {canUseAiFlag && canEditDraft && (
+      {canUseAiFlag && canEditDraft ? (
         <FloatingDraftAssistant 
           draftItems={editableSuggestions} 
           onApplyActions={handleAssistantActions} 
         />
-      )}
+      ) : isDemo && canEditDraft ? (
+        <DemoAiChatbotUpsell variant="draft" />
+      ) : null}
     </div>
   );
 }

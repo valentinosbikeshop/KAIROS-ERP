@@ -156,17 +156,18 @@ export function FloatingDraftAssistant({ draftItems, onApplyActions }: FloatingD
       <div className="fixed bottom-6 right-6 z-40">
         <Button
           onClick={() => setIsOpen(!isOpen)}
-          aria-label="Abrir Asistente de Borradores"
+          aria-label="Abrir Asistente de Borradores IA"
           aria-expanded={isOpen}
           className={cn(
-            'h-14 w-14 rounded-full shadow-2xl transition-all duration-300 relative',
-            isOpen ? 'scale-0 opacity-0 pointer-events-none' : 'scale-100 opacity-100 hover:scale-105',
-            'bg-gradient-to-br from-violet-600 via-violet-500 to-indigo-500 hover:from-violet-600 hover:to-violet-500 border border-violet-400/30'
+            'h-12 px-4 rounded-full shadow-xl transition-all duration-300 relative gap-2 tactile-press',
+            isOpen ? 'scale-0 opacity-0 pointer-events-none' : 'scale-100 opacity-100 hover:scale-[1.03]',
+            'bg-gradient-to-br from-violet-600 via-violet-500 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white border border-violet-300/40'
           )}
-          title="Asistente de Borradores"
+          title="Asistente de Borradores IA"
         >
-          <Sparkles className="h-5 w-5 text-white absolute top-3 right-3 opacity-80" />
-          <ListTree className="h-7 w-7 text-white" />
+          <ListTree className="h-4.5 w-4.5 text-white shrink-0" />
+          <span className="text-xs font-semibold whitespace-nowrap">Asistente Borradores IA</span>
+          <Sparkles className="h-3.5 w-3.5 text-violet-100 shrink-0" />
         </Button>
       </div>
 
