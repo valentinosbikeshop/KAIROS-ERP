@@ -34,19 +34,30 @@ export default function NewEventPage() {
 
   useEffect(() => {
     let active = true;
-    const supabase = createClient();
-    supabase
-      .from('events')
-      .select('id, status, created_at, deleted_at')
-      .then(({ data }) => {
-        if (!active) return;
-        setAllEvents((data as any[]) || []);
-        setQuotaLoading(false);
-      });
+    const loadQuota = () => {
+      const supabase = createClient();
+      supabase
+        .from('events')
+        .select('id, status, created_at, deleted_at')
+        .then(({ data }) => {
+          if (!active) return;
+          setAllEvents((data as any[]) || []);
+          setQuotaLoading(false);
+        });
+    };
+    loadQuota();
+    window.addEventListener('figura:org-updated', loadQuota);
+    window.addEventListener('figura:local-db-changed', loadQuota);
     return () => {
       active = false;
+      window.removeEventListener('figura:org-updated', loadQuota);
+      window.removeEventListener('figura:local-db-changed', loadQuota);
     };
-  }, []);
+  }, [entitlements.effectiveTier, industry.id]);
+
+  useEffect(() => {
+    setExpressError(null);
+  }, [entitlements.effectiveTier, industry.id]);
 
   const counts = countProjectsForQuota(allEvents);
   const projectGuard = canCreateProject(entitlements, counts);

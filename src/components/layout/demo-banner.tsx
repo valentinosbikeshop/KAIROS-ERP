@@ -59,6 +59,7 @@ export function DemoBanner({
   const router = useRouter();
   const pathname = usePathname();
   const [quotaUsage, setQuotaUsage] = useState<{ current: number; limit: number | null } | null>(null);
+  const [costQuotaUsage, setCostQuotaUsage] = useState<{ current: number; limit: number | null } | null>(null);
   const [mounted, setMounted] = useState(false);
   const [cacheAccepted, setCacheAccepted] = useState(true);
   const [stats, setStats] = useState(() => getLocalDemoStats());
@@ -66,26 +67,43 @@ export function DemoBanner({
   const [resetMessage, setResetMessage] = useState<string | null>(null);
 
   const planCatalog = plans.length > 0 ? plans : DEFAULT_PLANS;
-  const activePlan =
-    planCatalog.find((p) => p.id === stats.planTier) ||
-    DEFAULT_PLANS.find((p) => p.id === stats.planTier) ||
-    DEFAULT_PLANS[2];
+  const activeTier: DemoPlanTier =
+    entitlements.effectiveTier === 'free' ||
+    entitlements.effectiveTier === 'essential' ||
+    entitlements.effectiveTier === 'growth' ||
+    entitlements.effectiveTier === 'scale'
+      ? entitlements.effectiveTier
+      : stats.planTier;
 
   const refreshStats = useCallback(() => {
     setStats(getLocalDemoStats());
   }, []);
 
-  // Cupo de proyectos alineado con countProjectsForQuota / canCreateProject (misma fuente que /events).
+  // Cupo de proyectos y catálogo alineado con /events y /costs usando entitlements en vivo.
   useEffect(() => {
     let active = true;
     const loadQuota = async () => {
       try {
-        const { data } = await createClient().from('events').select('*');
+        const supabase = createClient();
+        const [{ data: eventsData }, { data: costsData }] = await Promise.all([
+          supabase.from('events').select('id, status, created_at, deleted_at'),
+          supabase.from('master_costs').select('id, servicio'),
+        ]);
         if (!active) return;
-        const guard = canCreateProject(entitlements, countProjectsForQuota((data as any[]) || []));
+        const guard = canCreateProject(entitlements, countProjectsForQuota((eventsData as any[]) || []));
         setQuotaUsage({ current: guard.current, limit: guard.limit });
+        const visibleCostsCount = ((costsData as any[]) || []).filter(
+          (c) => typeof c?.servicio === 'string' && !c.servicio.startsWith('__SYSTEM_')
+        ).length;
+        setCostQuotaUsage({
+          current: visibleCostsCount,
+          limit: entitlements.maxCosts,
+        });
       } catch {
-        if (active) setQuotaUsage(null);
+        if (active) {
+          setQuotaUsage(null);
+          setCostQuotaUsage(null);
+        }
       }
     };
     void loadQuota();
@@ -164,13 +182,13 @@ export function DemoBanner({
         <div className="flex flex-wrap items-center gap-2.5 text-xs">
           <Badge className="bg-[#467366]/15 text-[#2E5248] border border-[#467366]/30 font-semibold tracking-wide uppercase px-2.5 py-0.5 flex items-center gap-1.5">
             <FlaskConical className="h-3.5 w-3.5 text-[#467366]" />
-            Sesión de Prueba · Plan {activePlan.name}
+            Modo Demo
           </Badge>
 
           <div className="w-44 sm:w-52" data-tour-id="demo-plan-switcher">
             <Select
               aria-label="Cambiar plan en modo demo"
-              value={stats.planTier}
+              value={activeTier}
               onChange={(e) => handlePlanChange(e.target.value as DemoPlanTier)}
               options={planCatalog
                 .filter((p) => (p.id as string) !== 'custom')
@@ -185,7 +203,7 @@ export function DemoBanner({
           <div className="w-48 sm:w-56" data-tour-id="demo-industry-switcher">
             <Select
               aria-label="Cambiar rubro en modo demo"
-              value={stats.industryType}
+              value={entitlements.industryType || stats.industryType}
               onChange={(e) => handleIndustryChange(e.target.value as IndustryType)}
               options={INDUSTRY_LIST.map((ind) => ({
                 value: ind.id,
@@ -201,7 +219,7 @@ export function DemoBanner({
             </span>
             <span>•</span>
             <span>
-              {terms.catalogLabel}: {stats.userCostsCount}/{entitlements.maxCosts ?? stats.maxCosts}
+              {terms.catalogLabel}: {costQuotaUsage ? costQuotaUsage.current : stats.userCostsCount}/{costQuotaUsage ? (costQuotaUsage.limit ?? '∞') : (entitlements.maxCosts ?? stats.maxCosts)}
             </span>
           </span>
         </div>

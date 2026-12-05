@@ -124,6 +124,19 @@ export default function TreasuryPage() {
     } else {
       setLoading(false);
     }
+  }, [fetchTreasuryData, treasuryLocked, workspaceLoading, entitlements.effectiveTier]);
+
+  useEffect(() => {
+    if (workspaceLoading || treasuryLocked) return;
+    const onRefresh = () => {
+      void fetchTreasuryData(true);
+    };
+    window.addEventListener('figura:local-db-changed', onRefresh);
+    window.addEventListener('figura:org-updated', onRefresh);
+    return () => {
+      window.removeEventListener('figura:local-db-changed', onRefresh);
+      window.removeEventListener('figura:org-updated', onRefresh);
+    };
   }, [fetchTreasuryData, treasuryLocked, workspaceLoading]);
 
   const summaries: EventTreasurySummary[] = useMemo(() => {

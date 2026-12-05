@@ -444,7 +444,7 @@ export function resolveOrgEntitlements(
   }
 
   // 2. Entorno Demo Sandbox: respeta el plan seleccionado para evaluar ('free' | 'essential' | 'growth' | 'scale')
-  //    preservando topes seguros de sandbox (max_demo_events, max_demo_costs, 1 usuario y tope de IA demo).
+  //    preservando topes seguros de sandbox (proyectos, catálogo progresivo por plan, 1 usuario y tope de IA demo).
   if (org?.is_demo) {
     const requestedTier = org.subscription_tier || saas?.subscription_tier;
     const validDemoTiers = ['free', 'essential', 'growth', 'scale'] as const;
@@ -454,14 +454,34 @@ export function resolveOrgEntitlements(
       ? (requestedTier as Exclude<SubscriptionTier, 'custom'>)
       : 'growth';
 
-    const demoPlan =
-      plans.find((p) => p.id === demoTier) ||
-      DEFAULT_PLANS.find((p) => p.id === demoTier) ||
-      DEFAULT_PLANS[2];
+    const defaultDemoPlan =
+      DEFAULT_PLANS.find((p) => p.id === demoTier) || DEFAULT_PLANS[2];
+    const dbDemoPlan = plans.find((p) => p.id === demoTier);
+    const demoPlan = dbDemoPlan || defaultDemoPlan;
+    const demoModules =
+      demoTier === 'free'
+        ? dbDemoPlan?.included_modules || defaultDemoPlan.included_modules
+        : Array.from(
+            new Set([
+              ...(dbDemoPlan?.included_modules || []),
+              ...defaultDemoPlan.included_modules,
+            ])
+          );
 
     const sandboxMaxProjects = org.max_demo_events ?? 10;
-    const sandboxMaxCosts = org.max_demo_costs ?? 25;
-    const demoAiCap = Math.min(demoPlan.ai_calls_limit, 30);
+    const baseSandboxCosts = org.max_demo_costs ?? 25;
+    // Asegura progresión real de catálogo al subir de Semilla (25) a Esencial (60) o Crecimiento/Escala (120)
+    const sandboxMaxCosts =
+      demoTier === 'free'
+        ? baseSandboxCosts
+        : demoTier === 'essential'
+        ? Math.max(baseSandboxCosts, 60)
+        : Math.max(baseSandboxCosts, 120);
+    const effectiveAiLimit =
+      demoTier === 'free'
+        ? 0
+        : Math.max(demoPlan.ai_calls_limit || 0, defaultDemoPlan.ai_calls_limit);
+    const demoAiCap = Math.min(effectiveAiLimit, 30);
 
     return {
       tier: demoTier,
@@ -482,7 +502,7 @@ export function resolveOrgEntitlements(
       aiCallsLimit: demoAiCap,
       aiCallsUsed,
       aiCallsRemaining: Math.max(0, demoAiCap - aiCallsUsed),
-      modules: buildModulesRecord(demoPlan.included_modules || []),
+      modules: buildModulesRecord(demoModules),
       currentPeriodEnd: null,
       industryType,
       themePreset,
@@ -534,8 +554,24 @@ export function resolveOrgEntitlements(
     };
   }
 
-  const plan = plans.find((p) => p.id === effectiveTier) || DEFAULT_PLANS[0];
-  const mods = buildModulesRecord(plan.included_modules || []);
+  const defaultPlan =
+    DEFAULT_PLANS.find((p) => p.id === effectiveTier) || DEFAULT_PLANS[0];
+  const dbPlan = plans.find((p) => p.id === effectiveTier);
+  const plan = dbPlan || defaultPlan;
+  const resolvedModules =
+    effectiveTier === 'free'
+      ? dbPlan?.included_modules || defaultPlan.included_modules
+      : Array.from(
+          new Set([
+            ...(dbPlan?.included_modules || []),
+            ...defaultPlan.included_modules,
+          ])
+        );
+  const resolvedAiLimit =
+    effectiveTier === 'free'
+      ? plan.ai_calls_limit
+      : Math.max(plan.ai_calls_limit || 0, defaultPlan.ai_calls_limit);
+  const mods = buildModulesRecord(resolvedModules);
 
   return {
     tier,
@@ -547,9 +583,9 @@ export function resolveOrgEntitlements(
     maxProjects: plan.max_projects,
     maxCosts: plan.max_costs,
     maxUsers: plan.max_users,
-    aiCallsLimit: plan.ai_calls_limit,
+    aiCallsLimit: resolvedAiLimit,
     aiCallsUsed,
-    aiCallsRemaining: Math.max(0, plan.ai_calls_limit - aiCallsUsed),
+    aiCallsRemaining: Math.max(0, resolvedAiLimit - aiCallsUsed),
     modules: mods,
     currentPeriodEnd,
     industryType,

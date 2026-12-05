@@ -396,11 +396,46 @@ export function switchLocalDemoPlan(planTier: DemoPlanTier): LocalDemoDatabase {
   const db = loadDb();
   syncDatabasePlanFields(db, validTier);
   setDemoPlanCookie(validTier);
-  saveDb(db);
+  try {
+    localStorage.setItem(LOCAL_DEMO_STORAGE_KEY, JSON.stringify(db));
+  } catch {
+    // Ignore quota errors
+  }
   if (typeof window !== 'undefined') {
+    // Emitir org-updated primero para que useUser()/entitlements se actualicen síncronamente
+    // antes de que los listeners de local-db-changed re-evalúen cuotas y límites.
     window.dispatchEvent(new Event('figura:org-updated'));
+    window.dispatchEvent(new CustomEvent('figura:local-db-changed'));
   }
   return db;
+}
+
+export function getLocalDemoSessionSnapshot(): {
+  profile: Profile;
+  organization: Organization;
+  authUser: { id: string; email: string; factors: any[] };
+} {
+  const db = loadDb();
+  return {
+    profile: { ...db.profile },
+    organization: {
+      ...db.organization,
+      selected_modules: [...(db.organization.selected_modules || [])],
+      bank_info: db.organization.bank_info
+        ? {
+            ...db.organization.bank_info,
+            ...(db.organization.bank_info.__saas_config
+              ? { __saas_config: { ...db.organization.bank_info.__saas_config } }
+              : {}),
+          }
+        : null,
+    },
+    authUser: {
+      id: LOCAL_DEMO_USER_ID,
+      email: LOCAL_DEMO_EMAIL,
+      factors: [],
+    },
+  };
 }
 
 export function getLocalDemoConfig(): { industryType: IndustryType; planTier: DemoPlanTier } {

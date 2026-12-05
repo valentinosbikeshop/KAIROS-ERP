@@ -67,7 +67,7 @@ export default function CostsPage() {
   const canUseMassPricing =
     canEditCatalog &&
     !entitlements.isExpiredLock &&
-    (isDuoExempt || isDemo || entitlements.effectiveTier !== 'free')
+    (isDuoExempt || entitlements.effectiveTier !== 'free')
 
   const fetchCosts = async () => {
     setLoading(true)

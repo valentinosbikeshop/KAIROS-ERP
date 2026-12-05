@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useId, useState } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 
 export interface SpotlightRect {
   /** Viewport-space CSS coordinates (compensated for root html zoom) */
@@ -37,6 +38,7 @@ export function SpotlightOverlay({
   onRectChange,
 }: SpotlightOverlayProps) {
   const maskId = useId();
+  const shouldReduceMotion = useReducedMotion();
   const [rect, setRect] = useState<SpotlightRect | null>(null);
 
   useEffect(() => {
@@ -48,6 +50,8 @@ export function SpotlightOverlay({
 
     let rafId = 0;
     let resizeObserver: ResizeObserver | null = null;
+    let mutationObserver: MutationObserver | null = null;
+    let observedTarget: HTMLElement | null = null;
 
     const updateRect = () => {
       const el = document.querySelector<HTMLElement>(targetSelector);
@@ -55,6 +59,14 @@ export function SpotlightOverlay({
         setRect(null);
         onRectChange?.(null);
         return;
+      }
+
+      if (observedTarget !== el && typeof ResizeObserver !== 'undefined') {
+        resizeObserver?.disconnect();
+        resizeObserver = new ResizeObserver(scheduleUpdate);
+        resizeObserver.observe(el);
+        resizeObserver.observe(document.body);
+        observedTarget = el;
       }
 
       const z = getRootZoom();
@@ -77,7 +89,19 @@ export function SpotlightOverlay({
         isInViewport,
       };
 
-      setRect(nextRect);
+      setRect((prev) => {
+        if (
+          prev &&
+          Math.abs(prev.top - nextRect.top) < 0.5 &&
+          Math.abs(prev.left - nextRect.left) < 0.5 &&
+          Math.abs(prev.width - nextRect.width) < 0.5 &&
+          Math.abs(prev.height - nextRect.height) < 0.5 &&
+          prev.isInViewport === nextRect.isInViewport
+        ) {
+          return prev;
+        }
+        return nextRect;
+      });
       onRectChange?.(nextRect);
     };
 
@@ -87,15 +111,12 @@ export function SpotlightOverlay({
     };
 
     updateRect();
-    const t1 = window.setTimeout(updateRect, 120);
-    const t2 = window.setTimeout(updateRect, 380);
-    const t3 = window.setTimeout(updateRect, 720);
+    const t1 = window.setTimeout(updateRect, 140);
+    const t2 = window.setTimeout(updateRect, 420);
 
-    const targetEl = document.querySelector<HTMLElement>(targetSelector);
-    if (targetEl && typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(scheduleUpdate);
-      resizeObserver.observe(targetEl);
-      resizeObserver.observe(document.body);
+    if (typeof MutationObserver !== 'undefined') {
+      mutationObserver = new MutationObserver(scheduleUpdate);
+      mutationObserver.observe(document.body, { childList: true, subtree: true });
     }
 
     window.addEventListener('scroll', scheduleUpdate, true);
@@ -104,60 +125,77 @@ export function SpotlightOverlay({
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
-      window.clearTimeout(t3);
       if (rafId) cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
       window.removeEventListener('scroll', scheduleUpdate, true);
       window.removeEventListener('resize', scheduleUpdate);
     };
   }, [isActive, targetSelector, padding, onRectChange]);
 
-  if (!isActive) return null;
+  const springTransition = shouldReduceMotion
+    ? { duration: 0 }
+    : { type: 'spring' as const, stiffness: 360, damping: 34, mass: 0.7 };
 
   return (
-    <div
-      className="fixed inset-0 z-[90] pointer-events-none"
-      aria-hidden="true"
-    >
-      <svg className="w-full h-full" xmlns="http://www.w3.org/2000/svg">
-        <defs>
-          <mask id={maskId}>
-            <rect x="0" y="0" width="100%" height="100%" fill="white" />
-            {rect && rect.isInViewport && (
-              <rect
-                x={rect.left}
-                y={rect.top}
-                width={rect.width}
-                height={rect.height}
-                rx={borderRadius}
-                ry={borderRadius}
-                fill="black"
-              />
-            )}
-          </mask>
-        </defs>
-        <rect
-          x="0"
-          y="0"
-          width="100%"
-          height="100%"
-          className="fill-slate-950/65"
-          mask={`url(#${maskId})`}
-        />
-      </svg>
+    <AnimatePresence>
+      {isActive && (
+        <motion.div
+          key="spotlight-overlay"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: shouldReduceMotion ? 0 : 0.18 }}
+          className="fixed inset-0 z-[90] pointer-events-none"
+          aria-hidden="true"
+        >
+          <svg className="w-full h-full" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <mask id={maskId}>
+                <rect x="0" y="0" width="100%" height="100%" fill="white" />
+                {rect && rect.isInViewport && (
+                  <motion.rect
+                    initial={false}
+                    animate={{
+                      x: rect.left,
+                      y: rect.top,
+                      width: rect.width,
+                      height: rect.height,
+                    }}
+                    transition={springTransition}
+                    rx={borderRadius}
+                    ry={borderRadius}
+                    fill="black"
+                  />
+                )}
+              </mask>
+            </defs>
+            <rect
+              x="0"
+              y="0"
+              width="100%"
+              height="100%"
+              className="fill-slate-950/60"
+              mask={`url(#${maskId})`}
+            />
+          </svg>
 
-      {rect && rect.isInViewport && (
-        <div
-          className="fixed border-2 border-[#1261E0] shadow-[0_0_0_4px_rgba(18,97,224,0.22)] transition-[top,left,width,height] duration-75 ease-out pointer-events-none"
-          style={{
-            top: rect.top,
-            left: rect.left,
-            width: rect.width,
-            height: rect.height,
-            borderRadius,
-          }}
-        />
+          {rect && rect.isInViewport && (
+            <motion.div
+              initial={false}
+              animate={{
+                x: rect.left,
+                y: rect.top,
+                width: rect.width,
+                height: rect.height,
+              }}
+              transition={springTransition}
+              className="fixed top-0 left-0 border-2 border-[#D8C39E] shadow-[0_0_0_4px_rgba(216,195,158,0.28)] pointer-events-none will-change-transform"
+              style={{ borderRadius }}
+            />
+          )}
+        </motion.div>
       )}
-    </div>
+    </AnimatePresence>
   );
 }

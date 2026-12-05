@@ -80,6 +80,12 @@ export default function EventsPage() {
   const canUseConsolidation =
     isDuoExempt || canUseModule(entitlements, 'mod_consolidation_retail');
 
+  useEffect(() => {
+    if (projectGuard.allowed) {
+      setErrorMsg(null);
+    }
+  }, [projectGuard.allowed, entitlements.effectiveTier]);
+
   const requiredUpgradePlanName =
     plans.find((p) => p.id === projectGuard.requiredPlan)?.name ||
     requiredPlanForModule('mod_unlimited_projects', plans).name;

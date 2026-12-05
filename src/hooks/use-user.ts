@@ -2,6 +2,10 @@
 
 import { useSyncExternalStore } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import {
+  getLocalDemoSessionSnapshot,
+  isLocalDemoModeClient,
+} from '@/lib/supabase/local-demo-client';
 import type { Organization, Profile, ProfileRole } from '@/types';
 import { hydrateOrganizationSaas } from '@/lib/saas-storage-client';
 
@@ -33,12 +37,54 @@ let subscribedClient: unknown = null;
 
 const BUS_EVENTS = ['figura:org-updated'] as const;
 
+const AUTH_ISOLATED_PREFIXES = [
+  '/login',
+  '/register',
+  '/reset-password',
+  '/mfa-challenge',
+  '/onboarding',
+  '/governance',
+  '/billing',
+  '/security',
+];
+
+function canUseFastLocalDemoSync(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (!isLocalDemoModeClient()) return false;
+  const pathname = window.location.pathname;
+  if (AUTH_ISOLATED_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+    return false;
+  }
+  const hasRealCookie = document.cookie
+    .split(';')
+    .some((part) => /^\s*sb-[^=]+-auth-token(\.\d+)?=/.test(part));
+  return !hasRealCookie;
+}
+
+function syncLocalDemoImmediate(): boolean {
+  if (!canUseFastLocalDemoSync()) return false;
+  try {
+    const local = getLocalDemoSessionSnapshot();
+    requestSeq++;
+    emit({
+      profile: local.profile,
+      organization: hydrateOrganizationSaas(local.organization),
+      authUser: local.authUser,
+      loading: false,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function emit(next: UserSnapshot) {
   snapshot = next;
   listeners.forEach((listener) => listener());
 }
 
 async function refreshUser() {
+  if (syncLocalDemoImmediate()) return;
   const seq = ++requestSeq;
   const supabase = createClient();
   ensureAuthSubscription(supabase);
@@ -100,10 +146,17 @@ function handleBusEvent() {
   void refreshUser();
 }
 
+function handleStorageEvent(e: StorageEvent) {
+  if (!e.key || e.key.startsWith('figura_')) {
+    void refreshUser();
+  }
+}
+
 function start() {
   if (started || typeof window === 'undefined') return;
   started = true;
   BUS_EVENTS.forEach((name) => window.addEventListener(name, handleBusEvent));
+  window.addEventListener('storage', handleStorageEvent);
   void refreshUser();
 }
 
@@ -111,6 +164,7 @@ function stop() {
   if (!started || typeof window === 'undefined') return;
   started = false;
   BUS_EVENTS.forEach((name) => window.removeEventListener(name, handleBusEvent));
+  window.removeEventListener('storage', handleStorageEvent);
   authUnsubscribe?.();
   authUnsubscribe = null;
   subscribedClient = null;

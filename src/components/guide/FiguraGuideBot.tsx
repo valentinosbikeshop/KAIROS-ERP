@@ -236,7 +236,8 @@ export function FiguraGuideBot() {
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
         if (entry.contentRect.height > 0) {
-          setCardHeight(entry.contentRect.height + 34);
+          const nextHeight = Math.round(entry.contentRect.height + 34);
+          setCardHeight((prev) => (Math.abs(nextHeight - prev) > 4 ? nextHeight : prev));
         }
       }
     });
@@ -323,49 +324,7 @@ export function FiguraGuideBot() {
     );
   }, [isActive, isCelebrating, upsellSummary]);
 
-  if (!isActive) {
-    if (!isDemo) return null;
-    if (pillCollapsed) {
-      return (
-        <button
-          type="button"
-          onClick={() => setPillCollapsed(false)}
-          title={`Expandir Guía Demo (${sectionLabel})`}
-          aria-label={`Expandir Guía Demo (${sectionLabel})`}
-          className={`fixed right-3 z-30 inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#0B0E15]/90 text-[#D8C39E] shadow-md border border-[#D8C39E]/35 hover:border-[#D8C39E]/75 transition-all tactile-press ${
-            hasFloatingAiBot ? 'bottom-20' : 'bottom-3'
-          }`}
-        >
-          <Compass className="h-4 w-4" />
-        </button>
-      );
-    }
-    return (
-      <div
-        className={`fixed right-4 z-30 inline-flex items-center rounded-full bg-[#0B0E15]/95 text-[#EEF1F6] shadow-lg border border-[#D8C39E]/35 transition-all ${
-          hasFloatingAiBot ? 'bottom-24' : 'bottom-4'
-        }`}
-      >
-        <button
-          type="button"
-          onClick={restartTour}
-          className="inline-flex items-center gap-1.5 pl-3.5 pr-2 py-2 text-xs font-semibold hover:text-[#EDE0C8] transition-colors tactile-press"
-        >
-          <Compass className="h-3.5 w-3.5 text-[#D8C39E]" />
-          <span>Guía Demo</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setPillCollapsed(true)}
-          aria-label="Minimizar guía demo"
-          title="Minimizar"
-          className="pr-2.5 pl-1 py-2 text-[#96A1B5] hover:text-white transition-colors"
-        >
-          <X className="h-3 w-3" />
-        </button>
-      </div>
-    );
-  }
+  if (!isActive && !isDemo) return null;
 
   return (
     <>
@@ -381,24 +340,95 @@ export function FiguraGuideBot() {
         onRectChange={handleRectChange}
       />
 
-      <AnimatePresence>
-        <motion.aside
-          ref={cardRef}
-          key="figura-guide-card"
-          role="dialog"
-          aria-modal="false"
-          aria-label={
-            isCelebrating
-              ? 'Recorrido completado en FIGURA'
-              : currentStep?.title || 'Guía Interactiva FIGURA'
-          }
-          initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
-          transition={{ duration: 0.14 }}
-          style={{ top: position.top, left: position.left }}
-          className="fixed z-[100] w-[calc(100vw-2rem)] max-w-[368px] max-h-[82vh] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200/95 bg-white/95 text-slate-900 shadow-[0_22px_55px_rgba(15,23,42,0.22)] backdrop-blur-xl p-4 transition-[top,left] duration-150 ease-out"
-        >
+      <AnimatePresence mode="wait">
+        {!isActive && isDemo ? (
+          pillCollapsed ? (
+            <motion.button
+              key="guide-pill-collapsed"
+              type="button"
+              initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.9 }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.16 }}
+              onClick={() => setPillCollapsed(false)}
+              title={`Expandir Guía Demo (${sectionLabel})`}
+              aria-label={`Expandir Guía Demo (${sectionLabel})`}
+              className={`fixed right-3 z-30 inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#0B0E15]/90 text-[#D8C39E] shadow-md border border-[#D8C39E]/35 hover:border-[#D8C39E]/75 transition-colors tactile-press ${
+                hasFloatingAiBot ? 'bottom-20' : 'bottom-3'
+              }`}
+            >
+              <Compass className="h-4 w-4" />
+            </motion.button>
+          ) : (
+            <motion.div
+              key="guide-pill-expanded"
+              initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.96 }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.18 }}
+              className={`fixed right-4 z-30 inline-flex items-center rounded-full bg-[#0B0E15]/95 text-[#EEF1F6] shadow-lg border border-[#D8C39E]/35 ${
+                hasFloatingAiBot ? 'bottom-24' : 'bottom-4'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={restartTour}
+                className="inline-flex items-center gap-1.5 pl-3.5 pr-2 py-2 text-xs font-semibold hover:text-[#EDE0C8] transition-colors tactile-press"
+              >
+                <Compass className="h-3.5 w-3.5 text-[#D8C39E]" />
+                <span>Guía Demo</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPillCollapsed(true)}
+                aria-label="Minimizar guía demo"
+                title="Minimizar"
+                className="pr-2.5 pl-1 py-2 text-[#96A1B5] hover:text-white transition-colors"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </motion.div>
+          )
+        ) : (
+          <motion.aside
+            ref={cardRef}
+            key="figura-guide-card"
+            role="dialog"
+            aria-modal="false"
+            aria-label={
+              isCelebrating
+                ? 'Recorrido completado en FIGURA'
+                : currentStep?.title || 'Guía Interactiva FIGURA'
+            }
+            initial={
+              shouldReduceMotion
+                ? { opacity: 0, x: position.left, y: position.top }
+                : { opacity: 0, scale: 0.96, x: position.left, y: position.top }
+            }
+            animate={{
+              opacity: 1,
+              scale: 1,
+              x: position.left,
+              y: position.top,
+            }}
+            exit={
+              shouldReduceMotion
+                ? { opacity: 0 }
+                : { opacity: 0, scale: 0.96, x: position.left, y: position.top }
+            }
+            transition={
+              shouldReduceMotion
+                ? { duration: 0 }
+                : {
+                    type: 'spring',
+                    stiffness: 340,
+                    damping: 32,
+                    mass: 0.75,
+                    opacity: { duration: 0.16 },
+                  }
+            }
+            className="fixed top-0 left-0 z-[100] w-[calc(100vw-2rem)] max-w-[368px] max-h-[82vh] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200/95 bg-white/95 text-slate-900 shadow-[0_22px_55px_rgba(15,23,42,0.22)] backdrop-blur-xl p-4 will-change-transform"
+          >
           <div className="flex items-center justify-between gap-2 mb-3">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="inline-flex items-center gap-1 rounded-full bg-[#0B0E15]/8 px-2.5 py-0.5 text-[11px] font-semibold text-[#1E293B] border border-[#D8C39E]/45">
@@ -690,6 +720,7 @@ export function FiguraGuideBot() {
             )
           )}
         </motion.aside>
+        )}
       </AnimatePresence>
     </>
   );
