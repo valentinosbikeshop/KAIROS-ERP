@@ -25,6 +25,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { INDUSTRY_LIST } from '@/lib/industries';
+import { DEFAULT_PLANS } from '@/lib/entitlements';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import {
   LOCAL_DEMO_CONSENT_KEY,
@@ -32,6 +33,8 @@ import {
   getLocalDemoStats,
   resetLocalDemoData,
   switchLocalDemoIndustry,
+  switchLocalDemoPlan,
+  type DemoPlanTier,
 } from '@/lib/supabase/local-demo-client';
 import type { IndustryType } from '@/types/database';
 
@@ -41,12 +44,18 @@ export function DemoBanner({
   isSuperAdmin?: boolean;
   onSignOut?: () => Promise<void> | void;
 }) {
-  const { terms } = useWorkspaceConfig();
+  const { terms, plans, entitlements } = useWorkspaceConfig();
   const [mounted, setMounted] = useState(false);
   const [cacheAccepted, setCacheAccepted] = useState(true);
   const [stats, setStats] = useState(() => getLocalDemoStats());
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [resetMessage, setResetMessage] = useState<string | null>(null);
+
+  const planCatalog = plans.length > 0 ? plans : DEFAULT_PLANS;
+  const activePlan =
+    planCatalog.find((p) => p.id === stats.planTier) ||
+    DEFAULT_PLANS.find((p) => p.id === stats.planTier) ||
+    DEFAULT_PLANS[2];
 
   const refreshStats = useCallback(() => {
     setStats(getLocalDemoStats());
@@ -83,6 +92,11 @@ export function DemoBanner({
     refreshStats();
   };
 
+  const handlePlanChange = (nextPlan: DemoPlanTier) => {
+    switchLocalDemoPlan(nextPlan);
+    refreshStats();
+  };
+
   const handleReset = () => {
     resetLocalDemoData();
     refreshStats();
@@ -108,11 +122,27 @@ export function DemoBanner({
         <div className="flex flex-wrap items-center gap-2.5 text-xs">
           <Badge className="bg-[#467366]/15 text-[#2E5248] border border-[#467366]/30 font-semibold tracking-wide uppercase px-2.5 py-0.5 flex items-center gap-1.5">
             <FlaskConical className="h-3.5 w-3.5 text-[#467366]" />
-            Sesión de Prueba · Plan Crecimiento IA
+            Sesión de Prueba · Plan {activePlan.name}
           </Badge>
+
+          <div className="w-44 sm:w-52" data-tour-id="demo-plan-switcher">
+            <Select
+              aria-label="Cambiar plan en modo demo"
+              value={stats.planTier}
+              onChange={(e) => handlePlanChange(e.target.value as DemoPlanTier)}
+              options={planCatalog
+                .filter((p) => (p.id as string) !== 'custom')
+                .map((p) => ({
+                  value: p.id,
+                  label: `Plan: ${p.name}`,
+                }))}
+              className="h-8 text-xs font-medium bg-white/90"
+            />
+          </div>
 
           <div className="w-48 sm:w-56" data-tour-id="demo-industry-switcher">
             <Select
+              aria-label="Cambiar rubro en modo demo"
               value={stats.industryType}
               onChange={(e) => handleIndustryChange(e.target.value as IndustryType)}
               options={INDUSTRY_LIST.map((ind) => ({
@@ -124,9 +154,13 @@ export function DemoBanner({
           </div>
 
           <span className="hidden xl:inline-flex items-center gap-2 rounded-lg bg-slate-100/80 border border-slate-200/80 px-2.5 py-1 text-[11px] font-medium text-muted-foreground tabular-nums">
-            <span>{terms.projectPlural} propios: {stats.userEventsCount}/{stats.maxEvents}</span>
+            <span>
+              {terms.projectPlural}: {stats.userEventsCount}/{entitlements.maxProjects ?? stats.maxEvents}
+            </span>
             <span>•</span>
-            <span>{terms.catalogLabel} propios: {stats.userCostsCount}/{stats.maxCosts}</span>
+            <span>
+              {terms.catalogLabel}: {stats.userCostsCount}/{entitlements.maxCosts ?? stats.maxCosts}
+            </span>
           </span>
         </div>
 

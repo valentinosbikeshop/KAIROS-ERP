@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
+import { useFxRates } from '@/hooks/use-fx-rates';
 import {
   canCreateProject,
   canUseModule,
@@ -11,17 +12,17 @@ import {
   requiredPlanForModule,
   type ProjectUsageCounts,
 } from '@/lib/plan-guards';
-import { DEFAULT_UF_RATE_CLP, DEFAULT_USD_RATE_CLP } from '@/lib/finance-core';
 import {
   getBaseQuantityConfig,
   getProjectTypeOptions,
   TAX_REGIME_OPTIONS,
 } from '@/components/events/project-helpers';
 import { Input } from '@/components/ui/input';
+import { ChileanNumberInput } from '@/components/ui/chilean-number-input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { formatDateCL, parseDateSafe } from '@/lib/utils';
-import { AlertTriangle, Coins, Store, Sparkles, Hash, Tag, Receipt } from 'lucide-react';
+import { AlertTriangle, Coins, Store, Sparkles, Hash, Tag, Receipt, RefreshCw, Landmark } from 'lucide-react';
 import type { QuoteCurrency, TaxRegime } from '@/types/database';
 
 interface EventFormProps {
@@ -44,15 +45,29 @@ export function EventForm({ disabled = false }: EventFormProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasRetailSales, setHasRetailSales] = useState(false);
+  const [includeCompanyBankDetails, setIncludeCompanyBankDetails] = useState(false);
   const [eventDate, setEventDate] = useState('');
-  const [baseQuantity, setBaseQuantity] = useState('');
+  const [baseQuantity, setBaseQuantity] = useState<number | null>(null);
   const [projectType, setProjectType] = useState(projectTypeOptions[0] || '');
   const [taxRegime, setTaxRegime] = useState<TaxRegime>(
     organization?.tax_regime || 'afecto_iva'
   );
   const [sameDateConflicts, setSameDateConflicts] = useState<{ id: string; name: string }[]>([]);
   const [currency, setCurrency] = useState<QuoteCurrency>('CLP');
-  const [exchangeRate, setExchangeRate] = useState('1');
+  const [exchangeRate, setExchangeRate] = useState<number>(1);
+  const rateTouchedRef = useRef(false);
+
+  const fx = useFxRates({
+    fallbackUf: organization?.uf_rate_clp,
+    fallbackUsd: organization?.usd_rate_clp,
+  });
+
+  useEffect(() => {
+    if (!rateTouchedRef.current) {
+      if (currency === 'UF') setExchangeRate(fx.ufClp);
+      else if (currency === 'USD') setExchangeRate(fx.usdClp);
+    }
+  }, [currency, fx.ufClp, fx.usdClp]);
 
   useEffect(() => {
     setProjectType(projectTypeOptions[0] || '');
@@ -89,13 +104,23 @@ export function EventForm({ disabled = false }: EventFormProps) {
 
   const handleCurrencyChange = (next: QuoteCurrency) => {
     setCurrency(next);
+    rateTouchedRef.current = false;
     if (next === 'UF') {
-      setExchangeRate(String(organization?.uf_rate_clp ?? DEFAULT_UF_RATE_CLP));
+      setExchangeRate(fx.ufClp);
     } else if (next === 'USD') {
-      setExchangeRate(String(organization?.usd_rate_clp ?? DEFAULT_USD_RATE_CLP));
+      setExchangeRate(fx.usdClp);
     } else {
-      setExchangeRate('1');
+      setExchangeRate(1);
     }
+  };
+
+  const handleRefreshDailyRate = async () => {
+    const latest = await fx.refresh();
+    const ufVal = latest?.ufClp ?? fx.ufClp;
+    const usdVal = latest?.usdClp ?? fx.usdClp;
+    rateTouchedRef.current = false;
+    if (currency === 'UF') setExchangeRate(ufVal);
+    else if (currency === 'USD') setExchangeRate(usdVal);
   };
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -110,8 +135,9 @@ export function EventForm({ disabled = false }: EventFormProps) {
     const location = String(formData.get('location') || '').trim();
     const event_date = eventDate || (formData.get('event_date') as string);
     const description = String(formData.get('description') || '').trim();
-    const parsedRate = currency === 'CLP' ? 1 : Math.max(1, Number(exchangeRate) || 1);
-    const parsedBaseQty = baseQuantity.trim() !== '' ? Math.max(1, Number(baseQuantity) || 0) : null;
+    const parsedRate = currency === 'CLP' ? 1 : Math.max(1, exchangeRate || 1);
+    const parsedBaseQty =
+      baseQuantity !== null && baseQuantity >= 1 ? Math.round(baseQuantity) : null;
 
     try {
       const {
@@ -160,6 +186,7 @@ export function EventForm({ disabled = false }: EventFormProps) {
         month,
         year,
         has_retail_sales: canUseConsolidation ? hasRetailSales : false,
+        include_company_bank_details: includeCompanyBankDetails,
         currency,
         exchange_rate: parsedRate,
         base_quantity: parsedBaseQty,
@@ -175,6 +202,7 @@ export function EventForm({ disabled = false }: EventFormProps) {
       if (
         insertError &&
         (insertError.message?.includes('has_retail_sales') ||
+          insertError.message?.includes('include_company_bank_details') ||
           insertError.message?.includes('currency') ||
           insertError.message?.includes('exchange_rate') ||
           insertError.message?.includes('base_quantity') ||
@@ -310,13 +338,13 @@ export function EventForm({ disabled = false }: EventFormProps) {
             {baseQtyCfg.label}
           </Label>
           <div className="relative">
-            <Input
+            <ChileanNumberInput
               id="base_quantity"
-              type="number"
+              decimals={0}
               min={1}
               disabled={disabled}
               value={baseQuantity}
-              onChange={(e) => setBaseQuantity(e.target.value)}
+              onValueChange={setBaseQuantity}
               placeholder={baseQtyCfg.placeholder}
               className="pr-16"
             />
@@ -347,18 +375,48 @@ export function EventForm({ disabled = false }: EventFormProps) {
           </select>
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="exchange_rate" className="text-xs font-medium">
-            {currency === 'CLP' ? 'Tipo de Cambio (Base CLP)' : `Valor 1 ${currency} (CLP)`}
-          </Label>
-          <Input
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="exchange_rate" className="text-xs font-medium">
+              {currency === 'CLP' ? 'Tipo de Cambio (Base CLP)' : `Valor 1 ${currency} (CLP)`}
+            </Label>
+            {currency !== 'CLP' && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={handleRefreshDailyRate}
+                disabled={disabled || fx.refreshing}
+                className="h-6 px-1.5 text-[11px] font-medium gap-1 text-primary hover:text-primary"
+              >
+                <RefreshCw className={`h-3 w-3 ${fx.refreshing ? 'animate-spin' : ''}`} />
+                <span>Actualizar tasa del día</span>
+              </Button>
+            )}
+          </div>
+          <ChileanNumberInput
             id="exchange_rate"
-            type="number"
+            decimals={2}
             min={1}
-            step={1}
+            step={0.01}
             disabled={disabled || currency === 'CLP'}
             value={exchangeRate}
-            onChange={(e) => setExchangeRate(e.target.value)}
+            onValueChange={(val) => {
+              if (val === null) {
+                rateTouchedRef.current = false;
+                setExchangeRate(
+                  currency === 'UF' ? fx.ufClp : currency === 'USD' ? fx.usdClp : 1
+                );
+                return;
+              }
+              rateTouchedRef.current = true;
+              setExchangeRate(val);
+            }}
           />
+          {currency !== 'CLP' && (
+            <p className="text-[11px] text-muted-foreground">
+              {fx.date} · {fx.stale ? 'Valor referencial offline' : 'Valor del día'}
+            </p>
+          )}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="tax_regime" className="text-xs font-medium flex items-center gap-1.5">
@@ -433,6 +491,33 @@ export function EventForm({ disabled = false }: EventFormProps) {
             </span>
           </div>
         )}
+      </div>
+
+      {/* Integración opcional de datos de empresa, facturación y cuenta bancaria (desmarcada por defecto) */}
+      <div className="rounded-xl border border-border/80 bg-card/60 p-4.5 space-y-2 transition-all">
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <Label
+              htmlFor="include_company_bank_details"
+              className="text-sm font-semibold flex items-center gap-2 cursor-pointer"
+            >
+              <Landmark className="h-4 w-4 text-primary" />
+              Incluir datos de empresa, facturación y cuenta bancaria en cotizaciones
+            </Label>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Desmarcado por defecto. Si lo marca, la Razón Social, RUT y cuenta bancaria configurados en Mi Cuenta se integrarán en el PDF y Portal /q.
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            id="include_company_bank_details"
+            data-testid="include-company-bank-details-checkbox"
+            checked={includeCompanyBankDetails}
+            disabled={disabled}
+            onChange={(e) => setIncludeCompanyBankDetails(e.target.checked)}
+            className="h-5 w-5 mt-0.5 rounded border-gray-300 text-primary focus:ring-primary cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+          />
+        </div>
       </div>
 
       <Button type="submit" disabled={loading || disabled} className="w-full tactile-press">

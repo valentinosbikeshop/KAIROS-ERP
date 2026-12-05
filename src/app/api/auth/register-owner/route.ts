@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkSlidingWindowLimit, extractClientIp } from '@/lib/ai-optimizer';
+import { getNextSantiagoMonthStartIso } from '@/lib/santiago-date';
 import { updateOrganizationSaasConfig } from '@/lib/saas-storage';
 
 export const runtime = 'nodejs';
@@ -112,11 +113,7 @@ export async function POST(req: NextRequest) {
       current_period_start: null,
       current_period_end: null,
       ai_calls_used: 0,
-      ai_calls_reset_at: new Date(
-        new Date().getFullYear(),
-        new Date().getMonth() + 1,
-        1
-      ).toISOString(),
+      ai_calls_reset_at: getNextSantiagoMonthStartIso(),
     });
 
     // 3. Crear usuario autenticado en Supabase Auth con email confirmado para onboarding fluido
@@ -137,7 +134,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 4. Vincular perfil como administrador activo de su nueva empresa
+    // 4. Vincular perfil como propietario activo de su nueva empresa
     const { error: profileError } = await admin
       .from('profiles')
       .upsert(
@@ -145,7 +142,7 @@ export async function POST(req: NextRequest) {
           id: authData.user.id,
           email: email.toLowerCase(),
           full_name: fullName || null,
-          role: 'admin',
+          role: 'owner',
           status: 'active',
           organization_id: newOrg.id,
           is_super_admin: false,

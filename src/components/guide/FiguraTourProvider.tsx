@@ -11,6 +11,7 @@ import React, {
 } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
+import { canUseAnalytics, canUseTreasury } from '@/lib/plan-guards';
 
 export type TourPlacement = 'top' | 'bottom' | 'left' | 'right';
 
@@ -22,6 +23,7 @@ export interface TourStep {
   placement: TourPlacement;
   requireAction?: boolean;
   actionLabel?: string;
+  isDemoSetupStep?: boolean;
 }
 
 export interface NextSectionLink {
@@ -58,7 +60,7 @@ export function FiguraTourProvider({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { industry, terms } = useWorkspaceConfig();
+  const { industry, terms, entitlements, isDemo } = useWorkspaceConfig();
 
   const [isActive, setIsActive] = useState(false);
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
@@ -75,6 +77,8 @@ export function FiguraTourProvider({
     const projPlural = terms.projectPlural;
     const projSingular = terms.projectSingular;
     const catalogLabel = terms.catalogLabel;
+    const treasuryLocked = !canUseTreasury(entitlements);
+    const analyticsLocked = !canUseAnalytics(entitlements);
 
     if (pathname.startsWith('/costs')) {
       return {
@@ -106,10 +110,14 @@ export function FiguraTourProvider({
       };
     }
 
-    if (pathname.startsWith('/events/')) {
+    if (
+      pathname.startsWith('/events/') &&
+      !pathname.startsWith('/events/new') &&
+      !pathname.startsWith('/events/trash')
+    ) {
       return {
         sectionLabel: `Ficha de ${projSingular}`,
-        nextSection: { href: '/analytics', label: `Ver ${terms.analyticsLabel}` },
+        nextSection: { href: '/treasury', label: 'Explorar Tesorería & F29' },
         steps: [
           {
             id: 'event-tabs',
@@ -121,8 +129,8 @@ export function FiguraTourProvider({
           {
             id: 'event-pdf-actions',
             targetSelector: '[data-tour-id="event-pdf-actions"]',
-            title: 'Cotización PDF y Cierre Ejecutivo',
-            message: 'Genere propuestas comerciales en PDF listas para su cliente con un clic, protegiendo su rentabilidad desde el primer contacto.',
+            title: 'Cotización PDF, Portal /q y Cierre Ejecutivo',
+            message: 'Genere propuestas comerciales en PDF y enlaces interactivos /q para su cliente, protegiendo su rentabilidad desde el primer contacto.',
             placement: 'bottom',
           },
         ],
@@ -132,7 +140,7 @@ export function FiguraTourProvider({
     if (pathname.startsWith('/events')) {
       return {
         sectionLabel: projPlural,
-        nextSection: { href: '/analytics', label: `Ver ${terms.analyticsLabel}` },
+        nextSection: { href: '/treasury', label: 'Explorar Tesorería & F29' },
         steps: [
           {
             id: 'events-new-btn',
@@ -159,30 +167,102 @@ export function FiguraTourProvider({
       };
     }
 
+    if (pathname.startsWith('/treasury')) {
+      return {
+        sectionLabel: 'Tesorería & F29',
+        nextSection: { href: '/analytics', label: `Ver ${terms.analyticsLabel}` },
+        steps: treasuryLocked
+          ? [
+              {
+                id: 'treasury-locked',
+                targetSelector: '[data-tour-id="feature-lock-card"]',
+                title: 'Tesorería, Flujo 30/60/90d y F29',
+                message:
+                  'Este módulo se desbloquea desde Operación Esencial. Puede cambiar de plan aquí mismo para probarlo en vivo o avanzar al siguiente módulo.',
+                placement: 'bottom',
+              },
+            ]
+          : [
+              {
+                id: 'treasury-kpis',
+                targetSelector: '[data-tour-id="treasury-kpis"]',
+                title: 'Cuentas por Cobrar, Caja Real y F29',
+                message:
+                  'Monitoree saldo confirmado por cobrar, caja neta realizada y proyección mensual del Formulario 29 del SII en un solo vistazo.',
+                placement: 'bottom',
+              },
+              {
+                id: 'treasury-tabs',
+                targetSelector: '[data-tour-id="treasury-tabs"]',
+                title: 'Flujo 30/60/90d, Cartola RCV y Agenda',
+                message:
+                  'Alterne entre flujo de caja proyectado, conciliación de cartola bancaria / RCV SII y detector de topes de fecha.',
+                placement: 'bottom',
+              },
+              {
+                id: 'treasury-f29',
+                targetSelector: '[data-tour-id="treasury-f29"]',
+                title: 'Consolidado SII F29 Global',
+                message:
+                  'Revise IVA Débito, IVA Crédito y retención 15,25% de honorarios por mes; desde Crecimiento IA descargue el Excel F29 listo para su contador.',
+                placement: 'top',
+              },
+            ],
+      };
+    }
+
     if (pathname.startsWith('/analytics')) {
       return {
         sectionLabel: terms.analyticsLabel,
         nextSection: { href: '/dashboard', label: 'Volver al Dashboard' },
+        steps: analyticsLocked
+          ? [
+              {
+                id: 'analytics-locked',
+                targetSelector: '[data-tour-id="feature-lock-card"]',
+                title: `${terms.analyticsLabel} & Excel F29`,
+                message:
+                  'La analítica P&L consolidada y el libro contable en Excel se desbloquean desde el Plan Crecimiento Inteligente IA. Pruebe el plan para verla en acción.',
+                placement: 'bottom',
+              },
+            ]
+          : [
+              {
+                id: 'analytics-controls',
+                targetSelector: '[data-tour-id="analytics-controls"]',
+                title: 'Filtros de Período y Excel Contable',
+                message: 'Filtre por año o mes y descargue el libro contable en Excel con desglose de ventas, costos e IVA Débito para su contador.',
+                placement: 'bottom',
+              },
+              {
+                id: 'analytics-kpis',
+                targetSelector: '[data-tour-id="analytics-kpis"]',
+                title: 'Indicadores P&L Consolidados',
+                message: `Monitoree ingresos brutos, facturación neta, utilidad real y margen promedio frente a la meta de ${industry.targetMarginPct}% de ${indName}.`,
+                placement: 'bottom',
+              },
+              {
+                id: 'analytics-charts',
+                targetSelector: '[data-tour-id="analytics-charts"]',
+                title: 'Crecimiento, Caídas y Centros de Costo',
+                message: 'Detecte meses peak, bajas estacionales y qué categorías consumen mayor presupuesto en su empresa.',
+                placement: 'top',
+              },
+            ],
+      };
+    }
+
+    if (pathname.startsWith('/account')) {
+      return {
+        sectionLabel: 'Administración de Cuenta',
+        nextSection: { href: '/dashboard', label: 'Volver al Dashboard' },
         steps: [
           {
-            id: 'analytics-controls',
-            targetSelector: '[data-tour-id="analytics-controls"]',
-            title: 'Filtros de Período y Excel Contable',
-            message: 'Filtre por año o mes y descargue el libro contable en Excel con desglose de ventas, costos e IVA Débito para su contador.',
-            placement: 'bottom',
-          },
-          {
-            id: 'analytics-kpis',
-            targetSelector: '[data-tour-id="analytics-kpis"]',
-            title: 'Indicadores P&L Consolidados',
-            message: `Monitoree ingresos brutos, facturación neta, utilidad real y margen promedio frente a la meta de ${industry.targetMarginPct}% de ${indName}.`,
-            placement: 'bottom',
-          },
-          {
-            id: 'analytics-charts',
-            targetSelector: '[data-tour-id="analytics-charts"]',
-            title: 'Crecimiento, Caídas y Centros de Costo',
-            message: 'Detecte meses peak, bajas estacionales y qué categorías consumen mayor presupuesto en su empresa.',
+            id: 'account-overview',
+            targetSelector: 'main',
+            title: 'Identidad, Datos Bancarios y Estilo IA',
+            message:
+              'Configure su logo corporativo, datos de facturación y ejemplos de cotizaciones previas para que la IA respete su tono y estructura habitual.',
             placement: 'top',
           },
         ],
@@ -194,13 +274,23 @@ export function FiguraTourProvider({
       sectionLabel: 'Dashboard Ejecutivo',
       nextSection: { href: '/costs', label: `Explorar ${catalogLabel}` },
       steps: [
-        {
-          id: 'welcome-ebitda',
-          targetSelector: '[data-tour-id="kpi-ebitda"]',
-          title: `Bienvenido a FIGURA · ${indName}`,
-          message: `Aquí monitorea ingresos cerrados, utilidad neta y margen real de su empresa de ${indName} en tiempo real, sin sorpresas de IVA a fin de mes.`,
-          placement: 'bottom',
-        },
+        isDemo
+          ? {
+              id: 'welcome-ebitda',
+              targetSelector: '[data-tour-id="demo-plan-switcher"]',
+              title: `Paso 1 · Elija Plan y Rubro (${indName})`,
+              message:
+                'Seleccione el plan que desea evaluar (Semilla, Esencial, Crecimiento IA o Escala) y su rubro en Chile para probar límites y módulos reales en vivo.',
+              placement: 'bottom',
+              isDemoSetupStep: true,
+            }
+          : {
+              id: 'welcome-ebitda',
+              targetSelector: '[data-tour-id="kpi-ebitda"]',
+              title: `Bienvenido a FIGURA · ${indName}`,
+              message: `Aquí monitorea ingresos cerrados, utilidad neta y margen real de su empresa de ${indName} en tiempo real, sin sorpresas de IVA a fin de mes.`,
+              placement: 'bottom',
+            },
         {
           id: 'dashboard-trend',
           targetSelector: '[data-tour-id="dashboard-trend"]',
@@ -219,12 +309,12 @@ export function FiguraTourProvider({
           id: 'demo-industry-switcher',
           targetSelector: '[data-tour-id="demo-industry-switcher"]',
           title: 'Adapte el ERP a su Rubro en Vivo',
-          message: 'Puede cambiar de rubro aquí en cualquier momento para ver cómo FIGURA transforma terminología, tarifas y proyectos al instante.',
+          message: 'Puede cambiar de rubro o plan en cualquier momento para ver cómo FIGURA transforma terminología, tarifas y permisos al instante.',
           placement: 'bottom',
         },
       ],
     };
-  }, [pathname, industry, terms]);
+  }, [pathname, industry, terms, entitlements, isDemo]);
 
   // Hydrate completion state from localStorage on client mount
   useEffect(() => {

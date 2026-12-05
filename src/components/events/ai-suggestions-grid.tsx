@@ -4,12 +4,15 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { EventItem, AiSuggestion } from '@/types';
 import { formatCLP, formatPercentage, calculateFinancials, calculateGananciaFromTotal, calculateFinancialsFromMargin } from '@/lib/utils';
+import { parseChileanNumberOrZero } from '@/lib/chilean-number';
 import { computeItemFinancials, computeProjectFinancials, formatMoney } from '@/lib/finance-core';
 import { canUseAi, canUseModule, requiredPlanForModule } from '@/lib/plan-guards';
 import { can } from '@/lib/rbac';
 import { createClient } from '@/lib/supabase/client';
+import { switchLocalDemoPlan } from '@/lib/supabase/local-demo-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ChileanNumberInput } from '@/components/ui/chilean-number-input';
 import { Badge } from '@/components/ui/badge';
 import {
   Table,
@@ -82,7 +85,7 @@ export function AiSuggestionsGrid({
   readOnly = false,
 }: AiSuggestionsGridProps) {
   const { entitlements, isDuoExempt, plans, industry, terms, organization } = useWorkspaceConfig();
-  const { profile } = useUser();
+  const { profile, isDemo } = useUser();
   const aiGuard = canUseAi(entitlements);
   const canUseAiFlag = isDuoExempt || aiGuard.allowed;
   const aiPlan = requiredPlanForModule('mod_ai_suite', plans);
@@ -100,8 +103,32 @@ export function AiSuggestionsGrid({
   const fxRates =
     currency === 'UF' ? { uf: exchangeRate } : currency === 'USD' ? { usd: exchangeRate } : undefined;
 
-  const [editableSuggestions, setEditableSuggestions] = useState<EventItem[]>(draftItems);
-  const [manualItem, setManualItem] = useState<AiSuggestion>({ ...emptySuggestion, id: 'manual' });
+  const [editableSuggestions, _setEditableSuggestions] = useState<EventItem[]>(draftItems);
+  const editableSuggestionsRef = useRef<EventItem[]>(draftItems);
+  const setEditableSuggestions = useCallback(
+    (updater: EventItem[] | ((prev: EventItem[]) => EventItem[])) => {
+      const next =
+        typeof updater === 'function'
+          ? (updater as (prev: EventItem[]) => EventItem[])(editableSuggestionsRef.current)
+          : updater;
+      editableSuggestionsRef.current = next;
+      _setEditableSuggestions(next);
+    },
+    []
+  );
+  const [manualItem, _setManualItem] = useState<AiSuggestion>({ ...emptySuggestion, id: 'manual' });
+  const manualItemRef = useRef<AiSuggestion>(manualItem);
+  const setManualItem = useCallback(
+    (updater: AiSuggestion | ((prev: AiSuggestion) => AiSuggestion)) => {
+      const next =
+        typeof updater === 'function'
+          ? (updater as (prev: AiSuggestion) => AiSuggestion)(manualItemRef.current)
+          : updater;
+      manualItemRef.current = next;
+      _setManualItem(next);
+    },
+    []
+  );
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [approvingAll, setApprovingAll] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -130,14 +157,17 @@ export function AiSuggestionsGrid({
   const viaticoMenuRef = useRef<HTMLDivElement>(null);
   const [undoStack, setUndoStack] = useState<GridAction[]>([]);
   const [redoStack, setRedoStack] = useState<GridAction[]>([]);
-  const [focusedItemState, setFocusedItemState] = useState<EventItem | null>(null);
+  const focusedItemRef = useRef<EventItem | null>(null);
+  const setFocusedItemState = useCallback((next: EventItem | null) => {
+    focusedItemRef.current = next;
+  }, []);
   const supabase = createClient();
 
   useDragAutoScroll({ isDragging: !!draggedItemId });
 
   useEffect(() => {
     setEditableSuggestions(draftItems);
-  }, [draftItems]);
+  }, [draftItems, setEditableSuggestions]);
 
   useEffect(() => {
     setMermas(initialMermasPct || 0);
@@ -257,7 +287,7 @@ export function AiSuggestionsGrid({
 
   const handleFocus = (id: string) => {
     if (id === 'manual') return;
-    const item = editableSuggestions.find(s => s.id === id);
+    const item = editableSuggestionsRef.current.find(s => s.id === id);
     if (item) setFocusedItemState({ ...item });
   };
 
@@ -301,12 +331,17 @@ export function AiSuggestionsGrid({
 
   const handleInputChange = (id: string, field: string, value: any, saveImmediately: boolean = false) => {
     const isManual = id === 'manual';
-    const targetItem = isManual ? manualItem : editableSuggestions.find(s => s.id === id);
+    const targetItem = isManual ? manualItemRef.current : editableSuggestionsRef.current.find(s => s.id === id);
     if (!targetItem) return;
 
     let newValue = value;
     if (['costo', 'costo_total', 'ganancia', 'cantidad', 'valor_total', 'margen'].includes(field)) {
-      newValue = parseFloat(value) || 0;
+      newValue =
+        typeof value === 'number'
+          ? Number.isFinite(value)
+            ? value
+            : 0
+          : parseChileanNumberOrZero(value);
     }
 
     const updatedItem = { ...targetItem, [field]: newValue } as any;
@@ -411,7 +446,7 @@ export function AiSuggestionsGrid({
     if (isManual) {
       setManualItem(updatedItem as AiSuggestion);
     } else {
-      let newSuggestions = editableSuggestions.map((item) => (item.id === id ? updatedItem : item));
+      let newSuggestions = editableSuggestionsRef.current.map((item) => (item.id === id ? updatedItem : item));
       
       // If a child is updated, recalculate parent's unit cost (total children cost / parent quantity)
       if (updatedItem.parent_id && ['costo', 'cantidad', 'tipo_doc_costo'].includes(field)) {
@@ -467,34 +502,64 @@ export function AiSuggestionsGrid({
     }
   };
 
-  const handleBlur = (id: string, e?: React.FocusEvent<HTMLInputElement>) => {
-    if (e && e.target.type === 'number') {
-      e.target.value = e.target.value === '' ? '' : Number(e.target.value).toString();
-    }
+  const handleBlur = (id: string) => {
     if (id === 'manual') {
-      if (!manualItem.cantidad || manualItem.cantidad < 1) {
+      if (!manualItemRef.current.cantidad || manualItemRef.current.cantidad < 1) {
         setManualItem(prev => ({ ...prev, cantidad: 1 }));
       } else {
         setManualItem(prev => ({ ...prev }));
       }
       return;
     }
-    const item = editableSuggestions.find(s => s.id === id);
+    const item = editableSuggestionsRef.current.find(s => s.id === id);
     if (item) {
       if (!item.cantidad || item.cantidad < 1) {
         handleInputChange(id, 'cantidad', 1, true);
         return;
       }
-      if (focusedItemState && JSON.stringify(focusedItemState) !== JSON.stringify(item)) {
-        pushUndoAction({ type: 'UPDATE', oldItem: focusedItemState, newItem: { ...item } });
+      const initialFocusItem = focusedItemRef.current;
+      if (initialFocusItem && JSON.stringify(initialFocusItem) !== JSON.stringify(item)) {
+        pushUndoAction({ type: 'UPDATE', oldItem: initialFocusItem, newItem: { ...item } });
       }
       updateSupabase(item);
       if (item.parent_id) {
-         const parent = editableSuggestions.find(s => s.id === item.parent_id);
+         const parent = editableSuggestionsRef.current.find(s => s.id === item.parent_id);
          if (parent) updateSupabase(parent);
       }
     }
     setFocusedItemState(null);
+  };
+
+  const handleCommitField = (id: string, field: string, committedVal: number | null) => {
+    if (id === 'manual') {
+      if (committedVal !== null && field !== 'costo_total' && field !== 'valor_total') {
+        const currentVal = (manualItemRef.current as any)[field];
+        if (currentVal !== committedVal) {
+          handleInputChange('manual', field, committedVal);
+        }
+      }
+      handleBlur('manual');
+      return;
+    }
+    if (committedVal !== null && field !== 'costo_total' && field !== 'valor_total') {
+      const currentItem = editableSuggestionsRef.current.find(s => s.id === id);
+      if (currentItem) {
+        const displayedVal =
+          field === 'margen'
+            ? currentItem.margen
+              ? Number(currentItem.margen.toFixed(1))
+              : 0
+            : field === 'costo'
+            ? currentItem.costo
+              ? Math.round(currentItem.costo)
+              : 0
+            : (currentItem as any)[field];
+        if (displayedVal !== committedVal) {
+          handleInputChange(id, field, committedVal);
+        }
+      }
+    }
+    handleBlur(id);
   };
 
   const handleAddManualToDraft = async () => {
@@ -586,7 +651,7 @@ export function AiSuggestionsGrid({
     if (!zoneLabel || !zoneLabel.trim()) return;
     const costoStr = window.prompt(`Costo estimado de traslado / viático para ${zoneLabel.trim()} (CLP):`, '45000');
     if (costoStr === null) return;
-    const costo = Math.max(0, parseInt(costoStr.replace(/\D/g, ''), 10) || 0);
+    const costo = Math.max(0, Math.round(parseChileanNumberOrZero(costoStr)));
     const ganancia = Math.round(costo * 0.25);
     await handleAddViatico({
       id: 'custom',
@@ -627,7 +692,7 @@ export function AiSuggestionsGrid({
     if (!canUseAiFlag) {
       alert(
         aiGuard.reason ||
-          `La optimización con IA requiere ${aiPlan.name} ($${aiPlan.price_clp.toLocaleString('es-CL')}/mes).`
+          `La optimización con IA requiere ${aiPlan.name} (${formatCLP(aiPlan.price_clp)}/mes).`
       );
       return;
     }
@@ -1182,7 +1247,7 @@ export function AiSuggestionsGrid({
       Math.floor(item.cantidad / 2).toString()
     );
     if (!promptVal) return;
-    const splitQty = parseInt(promptVal);
+    const splitQty = Math.round(parseChileanNumberOrZero(promptVal));
     if (isNaN(splitQty) || splitQty < 1 || splitQty >= item.cantidad) {
       alert(`La cantidad a separar debe ser entre 1 y ${item.cantidad - 1}.`);
       return;
@@ -1388,11 +1453,8 @@ export function AiSuggestionsGrid({
     }
   };
 
-  const parseNumber = (val: any): number => {
-    if (typeof val === 'number') return val;
-    if (!val) return 0;
-    const str = String(val).replace(/[^0-9,-]+/g, '').replace(',', '.');
-    return Number(str) || 0;
+  const parseNumber = (val: unknown): number => {
+    return parseChileanNumberOrZero(val as string | number | null | undefined);
   };
 
   const handleAssistantActions = async (actions: any[]) => {
@@ -2043,7 +2105,7 @@ export function AiSuggestionsGrid({
                   value={item.servicio}
                   onChange={(e) => handleInputChange(item.id!, 'servicio', e.target.value)}
                   onFocus={() => handleFocus(item.id!)}
-                onBlur={(e) => handleBlur(item.id!, e)}
+                  onBlur={() => handleBlur(item.id!)}
                   className={`h-8 text-sm w-full bg-transparent border-transparent hover:border-input focus:border-input focus:bg-background transition-all ${!isChild ? 'font-semibold' : 'font-medium text-muted-foreground'}`}
                   readOnly={hasChildren && !isExpanded} 
                 />
@@ -2074,7 +2136,7 @@ export function AiSuggestionsGrid({
             value={item.detalle || ''}
             onChange={(e) => handleInputChange(item.id!, 'detalle', e.target.value)}
             onFocus={() => handleFocus(item.id!)}
-                onBlur={(e) => handleBlur(item.id!, e)}
+            onBlur={() => handleBlur(item.id!)}
             className="h-8 text-sm w-full bg-transparent border-transparent hover:border-input focus:border-input focus:bg-background transition-all"
           />
         </TableCell>
@@ -2096,15 +2158,16 @@ export function AiSuggestionsGrid({
         <TableCell className="p-2 border-r">
           <div className="flex items-center gap-1.5 justify-center">
             <div className="relative">
-              <Input
-                type="number"
-                value={item.cantidad || ''}
+              <ChileanNumberInput
+                decimals={0}
+                min={1}
+                emptyWhenZero
+                value={item.cantidad || null}
                 placeholder="1"
-                onChange={(e) => handleInputChange(item.id!, 'cantidad', e.target.value)}
+                onValueChange={(val) => handleInputChange(item.id!, 'cantidad', val ?? 0)}
                 onFocus={() => handleFocus(item.id!)}
-                onBlur={(e) => handleBlur(item.id!, e)}
-                className="h-8 w-14 text-center px-1 text-sm font-bold bg-background shadow-2xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                min="1"
+                onCommit={(val) => handleCommitField(item.id!, 'cantidad', val)}
+                className="h-8 w-14 text-center px-1 text-sm font-bold bg-background shadow-2xs"
                 title={hasChildren ? "Rendimiento / Unidades a la venta" : "Cantidad"}
               />
               {hasChildren && (
@@ -2132,13 +2195,15 @@ export function AiSuggestionsGrid({
         <TableCell className="p-2 bg-red-50/30">
           {canViewMargins ? (
           <div className="flex flex-col gap-1 w-full">
-            <Input
-              type="number"
+            <ChileanNumberInput
+              decimals={0}
+              min={0}
+              emptyWhenZero
               placeholder="0"
-              value={item.costo ? Math.round(item.costo) : ''}
-              onChange={(e) => handleInputChange(item.id!, "costo", e.target.value)}
+              value={item.costo ? Math.round(item.costo) : 0}
+              onValueChange={(val) => handleInputChange(item.id!, "costo", val ?? 0)}
               onFocus={() => handleFocus(item.id!)}
-              onBlur={(e) => handleBlur(item.id!, e)}
+              onCommit={(val) => handleCommitField(item.id!, "costo", val)}
               className="h-8 text-sm w-full px-2"
               disabled={hasChildren || !canEditDraft}
               title={hasChildren ? "Costo unitario resultante (Total insumos ÷ Unidades a la venta)" : "Costo unitario"}
@@ -2169,13 +2234,15 @@ export function AiSuggestionsGrid({
           ) : hasChildren ? (
             <span>{formatCLP(item.costo * item.cantidad)}</span>
           ) : (
-            <Input
-              type="number"
+            <ChileanNumberInput
+              decimals={0}
+              min={0}
+              emptyWhenZero
               placeholder="0"
-              value={item.costo ? Math.round(item.costo * (item.cantidad || 1)) : ''}
-              onChange={(e) => handleInputChange(item.id!, "costo_total", e.target.value)}
+              value={item.costo ? Math.round(item.costo * (item.cantidad || 1)) : 0}
+              onValueChange={(val) => handleInputChange(item.id!, "costo_total", val ?? 0)}
               onFocus={() => handleFocus(item.id!)}
-              onBlur={(e) => handleBlur(item.id!, e)}
+              onCommit={(val) => handleCommitField(item.id!, "costo_total", val)}
               disabled={!canEditDraft}
               className="h-8 text-sm w-full px-1 text-right font-bold text-red-700"
               title="Costo total (Modificar para recalcular el Costo Unitario)"
@@ -2195,13 +2262,15 @@ export function AiSuggestionsGrid({
             <TableCell className="p-2 align-top bg-emerald-50/30">
               {canViewMargins ? (
               <div className="flex flex-col gap-1 w-full">
-                <Input
-                  type="number"
+                <ChileanNumberInput
+                  decimals={0}
+                  allowNegative
+                  emptyWhenZero
                   placeholder="0"
-                  value={item.ganancia || ''}
-                  onChange={(e) => handleInputChange(item.id!, "ganancia", e.target.value)}
+                  value={item.ganancia ?? 0}
+                  onValueChange={(val) => handleInputChange(item.id!, "ganancia", val ?? 0)}
                   onFocus={() => handleFocus(item.id!)}
-                  onBlur={(e) => handleBlur(item.id!, e)}
+                  onCommit={(val) => handleCommitField(item.id!, "ganancia", val)}
                   disabled={!canEditDraft || rowFin.isPassthrough}
                   className="h-8 text-sm w-full px-2"
                 />
@@ -2225,12 +2294,14 @@ export function AiSuggestionsGrid({
             </TableCell>
             <TableCell className="p-2 align-top text-center bg-emerald-50/30">
               <div className="flex flex-col items-center gap-1">
-                <Input
-                  type="number"
-                  value={rowFin.ventaTotalUnit || ""}
-                  onChange={(e) => handleInputChange(item.id!, "valor_total", e.target.value)}
+                <ChileanNumberInput
+                  decimals={0}
+                  min={0}
+                  emptyWhenZero
+                  value={rowFin.ventaTotalUnit || 0}
+                  onValueChange={(val) => handleInputChange(item.id!, "valor_total", val ?? 0)}
                   onFocus={() => handleFocus(item.id!)}
-                  onBlur={(e) => handleBlur(item.id!, e)}
+                  onCommit={(val) => handleCommitField(item.id!, "valor_total", val)}
                   disabled={!canEditDraft}
                   className="h-8 text-sm w-full px-2 font-semibold border-emerald-200 focus:border-emerald-500"
                 />
@@ -2286,18 +2357,19 @@ export function AiSuggestionsGrid({
           ) : (
             <div className="flex flex-col items-center gap-1">
               <div className="flex items-center justify-center gap-1">
-                <Input
-                  type="number"
+                <ChileanNumberInput
+                  decimals={1}
+                  min={0}
+                  max={500}
+                  step={1}
+                  emptyWhenZero
                   placeholder="0"
-                  value={item.margen ? Number(item.margen.toFixed(1)) : ''}
-                  onChange={(e) => handleInputChange(item.id!, 'margen', e.target.value)}
+                  value={item.margen ? Number(item.margen.toFixed(1)) : 0}
+                  onValueChange={(val) => handleInputChange(item.id!, 'margen', val ?? 0)}
                   onFocus={() => handleFocus(item.id!)}
-                  onBlur={(e) => handleBlur(item.id!, e)}
+                  onCommit={(val) => handleCommitField(item.id!, 'margen', val)}
                   disabled={!canEditDraft || rowFin.isPassthrough}
-                  className="h-8 w-14 text-center text-xs font-bold px-1 border-indigo-200/80 focus:border-indigo-500 bg-background shadow-2xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  min="0"
-                  max="500"
-                  step="1"
+                  className="h-8 w-16 text-center text-xs font-bold px-1 border-indigo-200/80 focus:border-indigo-500 bg-background shadow-2xs"
                   title="Markup sobre costo neto (%) - Escriba para recalcular ganancia y precio"
                 />
                 <span className="text-[10px] text-muted-foreground font-semibold">%</span>
@@ -2590,13 +2662,15 @@ export function AiSuggestionsGrid({
                 </button>
               ))}
               <div className="flex items-center gap-1 ml-1 bg-white/80 border border-slate-200 rounded-md px-1.5 py-0.5">
-                <input
-                  type="number"
-                  min="1"
-                  max="500"
-                  value={targetEventMargin || ''}
-                  onChange={(e) => setTargetEventMargin(Math.max(0, parseFloat(e.target.value) || 0))}
-                  className="w-10 text-center text-xs font-bold bg-transparent outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                <ChileanNumberInput
+                  decimals={1}
+                  min={1}
+                  max={500}
+                  emptyWhenZero
+                  value={targetEventMargin || 0}
+                  onValueChange={(val) => setTargetEventMargin(Math.max(0, val ?? 0))}
+                  onCommit={(val) => setTargetEventMargin(Math.max(1, Math.min(500, val ?? (industry.targetMarginPct || 35))))}
+                  className="w-12 h-6 border-0 shadow-none px-0 text-center text-xs font-bold bg-transparent focus-visible:ring-0"
                   placeholder={String(industry.targetMarginPct || 35)}
                 />
                 <span className="text-[10px] font-bold text-muted-foreground">%</span>
@@ -2626,6 +2700,18 @@ export function AiSuggestionsGrid({
                     <Sparkles className="h-3.5 w-3.5" />
                   )}
                   <span>Optimizar con IA</span>
+                </Button>
+              ) : isDemo ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => switchLocalDemoPlan('essential')}
+                  title={`Disponible desde ${aiPlan.name}`}
+                  className="h-7 text-xs font-semibold gap-1 border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                >
+                  <Lock className="h-3 w-3 text-amber-700" />
+                  <span>Probar IA ({aiPlan.name})</span>
                 </Button>
               ) : (
                 <Link href="/billing" title={`Disponible desde ${aiPlan.name}`}>
@@ -2763,27 +2849,30 @@ export function AiSuggestionsGrid({
                 </button>
               </TableCell>
               <TableCell className="p-2 border-r">
-                <Input
-                  type="number"
-                  value={manualItem.cantidad || ''}
-                  onChange={(e) => handleInputChange('manual', 'cantidad', e.target.value)}
+                <ChileanNumberInput
+                  decimals={0}
+                  min={1}
+                  emptyWhenZero
+                  value={manualItem.cantidad || null}
+                  onValueChange={(val) => handleInputChange('manual', 'cantidad', val ?? 0)}
                   onFocus={() => handleFocus('manual')}
-                  onBlur={(e) => handleBlur('manual', e)}
+                  onCommit={(val) => handleCommitField('manual', 'cantidad', val)}
                   className="h-8 text-sm w-full text-center px-1 bg-background/90"
-                  min="1"
                 />
               </TableCell>
               
               {/* EGRESOS MANUAL */}
               <TableCell className="p-2 bg-red-50/30">
                 <div className="flex flex-col gap-1 w-full">
-                  <Input
-                    type="number"
+                  <ChileanNumberInput
+                    decimals={0}
+                    min={0}
+                    emptyWhenZero
                     placeholder="0"
-                    value={manualItem.costo || ""}
-                    onChange={(e) => handleInputChange("manual", "costo", e.target.value)}
+                    value={manualItem.costo || 0}
+                    onValueChange={(val) => handleInputChange("manual", "costo", val ?? 0)}
                     onFocus={() => handleFocus("manual")}
-                    onBlur={(e) => handleBlur("manual", e)}
+                    onCommit={(val) => handleCommitField("manual", "costo", val)}
                     className="h-8 text-sm w-full px-2 bg-background/90"
                   />
                   <div className="flex items-center gap-1 w-full">
@@ -2803,12 +2892,14 @@ export function AiSuggestionsGrid({
                 </div>
               </TableCell>
               <TableCell className="p-2 align-top text-right font-bold text-red-700 bg-red-50/30 border-r">
-                <Input
-                  type="number"
-                  value={Number((manualItem.costo * (manualItem.cantidad || 1)).toFixed(0)) || ""}
-                  onChange={(e) => handleInputChange("manual", "costo_total", e.target.value)}
+                <ChileanNumberInput
+                  decimals={0}
+                  min={0}
+                  emptyWhenZero
+                  value={Math.round(manualItem.costo * (manualItem.cantidad || 1)) || 0}
+                  onValueChange={(val) => handleInputChange("manual", "costo_total", val ?? 0)}
                   onFocus={() => handleFocus("manual")}
-                  onBlur={(e) => handleBlur("manual", e)}
+                  onCommit={(val) => handleCommitField("manual", "costo_total", val)}
                   className="h-8 text-sm w-full px-1 text-right font-bold text-red-700 bg-background/90"
                   placeholder="0"
                   title="Costo total (Modificar para recalcular el Costo Unitario)"
@@ -2826,13 +2917,15 @@ export function AiSuggestionsGrid({
                 <>
                   <TableCell className="p-2 align-top bg-emerald-50/30">
                     <div className="flex flex-col gap-1 w-full">
-                      <Input
-                        type="number"
+                      <ChileanNumberInput
+                        decimals={0}
+                        allowNegative
+                        emptyWhenZero
                         placeholder="0"
-                        value={manualItem.ganancia || ""}
-                        onChange={(e) => handleInputChange("manual", "ganancia", e.target.value)}
+                        value={manualItem.ganancia || 0}
+                        onValueChange={(val) => handleInputChange("manual", "ganancia", val ?? 0)}
                         onFocus={() => handleFocus("manual")}
-                        onBlur={(e) => handleBlur("manual", e)}
+                        onCommit={(val) => handleCommitField("manual", "ganancia", val)}
                         className="h-8 text-sm w-full px-2 bg-background/90"
                         disabled={manualItem.sin_ganancia}
                       />
@@ -2847,13 +2940,15 @@ export function AiSuggestionsGrid({
                   </TableCell>
                   <TableCell className="p-2 align-top text-center bg-emerald-50/30">
                     <div className="flex flex-col items-center gap-1">
-                      <Input
-                        type="number"
+                      <ChileanNumberInput
+                        decimals={0}
+                        min={0}
+                        emptyWhenZero
                         placeholder="0"
-                        value={manualItem.valor_total || ""}
-                        onChange={(e) => handleInputChange("manual", "valor_total", e.target.value)}
+                        value={manualItem.valor_total || 0}
+                        onValueChange={(val) => handleInputChange("manual", "valor_total", val ?? 0)}
                         onFocus={() => handleFocus("manual")}
-                        onBlur={(e) => handleBlur("manual", e)}
+                        onCommit={(val) => handleCommitField("manual", "valor_total", val)}
                         className="h-8 text-sm w-full px-2 font-semibold bg-background/90 border-emerald-200 focus:border-emerald-500"
                       />
                       <button
@@ -2878,17 +2973,18 @@ export function AiSuggestionsGrid({
                   <span className="text-xs text-muted-foreground italic">—</span>
                 ) : (
                   <div className="flex items-center justify-center gap-1">
-                    <Input
-                      type="number"
+                    <ChileanNumberInput
+                      decimals={1}
+                      min={0}
+                      max={500}
+                      step={1}
+                      emptyWhenZero
                       placeholder="0"
-                      value={manualItem.margen || ''}
-                      onChange={(e) => handleInputChange('manual', 'margen', e.target.value)}
+                      value={manualItem.margen || 0}
+                      onValueChange={(val) => handleInputChange('manual', 'margen', val ?? 0)}
                       onFocus={() => handleFocus('manual')}
-                      onBlur={(e) => handleBlur('manual', e)}
-                      className="h-8 w-14 text-center text-xs font-bold px-1 bg-background/90 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                      min="0"
-                      max="500"
-                      step="1"
+                      onCommit={(val) => handleCommitField('manual', 'margen', val)}
+                      className="h-8 w-16 text-center text-xs font-bold px-1 bg-background/90"
                       title="Margen neto sobre costo (%)"
                     />
                     <span className="text-[10px] text-muted-foreground font-semibold">%</span>
@@ -2975,15 +3071,16 @@ export function AiSuggestionsGrid({
                   <div className="flex items-center justify-end gap-2">
                     <span>(-) Mermas / Reposición s/ Costo de Insumos:</span>
                     <div className="flex items-center">
-                      <Input
-                        type="number"
-                        min="0"
-                        max="100"
+                      <ChileanNumberInput
+                        decimals={1}
+                        min={0}
+                        max={100}
+                        emptyWhenZero
                         disabled={!canEditDraft}
-                        value={mermas === 0 ? '' : mermas}
-                        onChange={(e) => setMermas(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
-                        onBlur={(e) => persistMermasPct(Number(e.target.value) || 0)}
-                        className="h-7 w-14 text-xs px-1 text-center font-bold"
+                        value={mermas}
+                        onValueChange={(val) => setMermas(Math.max(0, Math.min(100, val ?? 0)))}
+                        onCommit={(val) => persistMermasPct(val ?? 0)}
+                        className="h-7 w-16 text-xs px-1 text-center font-bold"
                         placeholder="0"
                       />
                       <span className="text-xs ml-1 text-amber-800">%</span>

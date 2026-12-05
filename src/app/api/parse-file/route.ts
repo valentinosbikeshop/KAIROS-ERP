@@ -2,10 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import pdf from 'pdf-parse';
 import * as XLSX from 'xlsx';
 import { getAuthenticatedContext } from '@/lib/supabase/admin';
+import { validateSpreadsheetMagicBytes } from '@/lib/file-validation';
 import {
+  checkSlidingWindowLimit,
   executeGeminiWithCascade,
   extractClientIp,
   guardAiEndpoint,
+  isGeminiUnavailableError,
   sanitizeAiErrorForClient,
 } from '@/lib/ai-optimizer';
 
@@ -18,6 +21,7 @@ const ALLOWED_TYPES = new Set([
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'application/vnd.ms-excel',
   'text/csv',
+  'text/plain',
   'image/jpeg',
   'image/png',
   'image/webp',
@@ -29,6 +33,7 @@ const ALLOWED_EXTENSIONS = new Set([
   '.xlsx',
   '.xls',
   '.csv',
+  '.txt',
   '.jpg',
   '.jpeg',
   '.png',
@@ -49,10 +54,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Cuenta o empresa inactiva.' }, { status: 403 });
     }
 
-    const guard = await guardAiEndpoint(ctx, extractClientIp(req.headers));
-    if (!guard.allowed && guard.response) {
-      return guard.response;
-    }
+    const clientIp = extractClientIp(req.headers);
+    const demoPlanTier =
+      req.cookies?.get('figura_demo_plan')?.value ||
+      req.headers.get('x-figura-demo-plan') ||
+      undefined;
 
     const formData = await req.formData();
     const file = formData.get('file') as File | null;
@@ -68,13 +74,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const fileType = file.type;
-    const fileName = file.name.toLowerCase();
-    const extension = '.' + fileName.split('.').pop();
+    const fileType = file.type || '';
+    const rawName = file.name || 'documento';
+    const fileName = rawName.toLowerCase();
+    const extension = fileName.includes('.') ? '.' + fileName.split('.').pop() : '';
 
     if (!ALLOWED_TYPES.has(fileType) && !ALLOWED_EXTENSIONS.has(extension)) {
       return NextResponse.json(
-        { error: 'Formato no soportado. Use PDF, XLSX, CSV o Imágenes (JPG, PNG, WEBP).' },
+        { error: 'Formato no soportado. Use PDF, XLSX, CSV, TXT o Imágenes (JPG, PNG, WEBP).' },
         { status: 400 }
       );
     }
@@ -83,43 +90,137 @@ export async function POST(req: NextRequest) {
     let text = '';
     let pages = 0;
     let usedGeminiOcr = false;
+    let fallbackMode = false;
+    let ocrGuard: Awaited<ReturnType<typeof guardAiEndpoint>> | null = null;
 
-    const runMultimodalOcr = async (mimeType: string) => {
-      if (!process.env.GEMINI_API_KEY) {
-        throw Object.assign(new Error('Falta GEMINI_API_KEY en el servidor.'), { status: 401 });
+    const formatParsedResponse = (rawText: string) => {
+      // Compactar líneas vacías repetidas para ahorrar tokens en llamadas posteriores
+      let normalized = rawText.replace(/\n{3,}/g, '\n\n').trim();
+      const MAX_TEXT_LENGTH = 24000;
+      if (normalized.length > MAX_TEXT_LENGTH) {
+        normalized = normalized.substring(0, MAX_TEXT_LENGTH) + '\n... (truncado)';
       }
-      const base64Data = buffer.toString('base64');
-      const { text: ocrResult } = await executeGeminiWithCascade({
-        task: guard.isDemoMode ? 'demo_sandbox' : 'ocr',
-        routeLabel: 'parse-file',
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                inlineData: {
-                  data: base64Data,
-                  mimeType,
-                },
-              },
-              { text: OCR_INSTRUCTION },
-            ],
-          },
-        ],
+      return NextResponse.json({
+        text: normalized,
+        type: fileType || extension,
+        pages,
+        ocrApplied: usedGeminiOcr,
+        ...(fallbackMode ? { fallbackMode: true } : {}),
       });
-      usedGeminiOcr = true;
-      return ocrResult;
+    };
+
+    const enforceLocalParseRateLimit = (): NextResponse | null => {
+      const allowed = checkSlidingWindowLimit(`parse_local:${clientIp}`, 120, 60 * 60 * 1000);
+      if (!allowed) {
+        return NextResponse.json(
+          { error: 'Demasiados archivos procesados por hora. Intenta nuevamente más tarde.' },
+          { status: 429 }
+        );
+      }
+      return null;
+    };
+
+    const runMultimodalOcrWithFallback = async (
+      mimeType: string,
+      localFallbackText: string,
+      isDemoMode: boolean
+    ): Promise<string> => {
+      if (!process.env.GEMINI_API_KEY?.trim()) {
+        fallbackMode = true;
+        return localFallbackText;
+      }
+      try {
+        const base64Data = buffer.toString('base64');
+        const { text: ocrResult } = await executeGeminiWithCascade({
+          task: isDemoMode ? 'demo_sandbox' : 'ocr',
+          routeLabel: 'parse-file',
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  inlineData: {
+                    data: base64Data,
+                    mimeType,
+                  },
+                },
+                { text: OCR_INSTRUCTION },
+              ],
+            },
+          ],
+        });
+        usedGeminiOcr = true;
+        return ocrResult;
+      } catch (ocrErr: any) {
+        if (isGeminiUnavailableError(ocrErr)) {
+          fallbackMode = true;
+          return localFallbackText;
+        }
+        const errStatus =
+          typeof ocrErr?.status === 'number'
+            ? ocrErr.status
+            : typeof ocrErr?.code === 'number'
+            ? ocrErr.code
+            : 0;
+        const errMsg = String(ocrErr?.message || '');
+        if (errStatus === 400 || /\b400\b|INVALID_ARGUMENT/i.test(errMsg)) {
+          throw Object.assign(
+            new Error('El documento adjunto está dañado o no es legible.'),
+            { status: 400, isClientValidationError: true }
+          );
+        }
+        throw ocrErr;
+      }
     };
 
     if (fileType === 'application/pdf' || fileName.endsWith('.pdf')) {
-      const pdfData = await pdf(buffer);
-      text = pdfData.text || '';
-      pages = pdfData.numpages || 1;
+      const pdfHeader = buffer.subarray(0, 1024).toString('latin1');
+      if (!pdfHeader.includes('%PDF-')) {
+        return NextResponse.json(
+          { error: 'El archivo PDF no es válido o está dañado.' },
+          { status: 400 }
+        );
+      }
+
+      let pdfParseFailed = false;
+      try {
+        const pdfData = await pdf(new Uint8Array(buffer) as unknown as Buffer);
+        text = pdfData.text || '';
+        pages = pdfData.numpages || 1;
+      } catch {
+        pdfParseFailed = true;
+        text = '';
+        pages = 1;
+      }
+
+      const hasEofMarker = buffer.includes(Buffer.from('%%EOF'));
+      if (
+        (pdfParseFailed && !hasEofMarker) ||
+        (!hasEofMarker && text.replace(/\s+/g, '').length < 60)
+      ) {
+        return NextResponse.json(
+          { error: 'El archivo PDF está corrupto o incompleto.' },
+          { status: 400 }
+        );
+      }
+
+      // Extracción local determinística cuando el PDF contiene capa de texto (>= 60 chars útiles)
+      if (text.replace(/\s+/g, '').length >= 60) {
+        const localLimitRes = enforceLocalParseRateLimit();
+        if (localLimitRes) return localLimitRes;
+        return formatParsedResponse(text);
+      }
 
       // Fallback automático a Gemini Vision OCR si el PDF es escaneado o basado en imagen (< 60 chars útiles)
-      if (text.replace(/\s+/g, '').length < 60) {
-        text = await runMultimodalOcr('application/pdf');
+      ocrGuard = await guardAiEndpoint(ctx, clientIp, { demoPlanTier });
+      if (!ocrGuard.allowed && ocrGuard.response) {
+        return ocrGuard.response;
       }
+      const cleanExisting = text.trim();
+      const localFallback =
+        cleanExisting ||
+        `Archivo PDF escaneado (${rawName}, ${pages} pág.). OCR visual en modo respaldo local; ingresa o pega líneas clave si necesitas mayor detalle.`;
+      text = await runMultimodalOcrWithFallback('application/pdf', localFallback, ocrGuard.isDemoMode);
     } else if (
       fileType === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
       fileType === 'application/vnd.ms-excel' ||
@@ -128,41 +229,81 @@ export async function POST(req: NextRequest) {
       fileName.endsWith('.xls') ||
       fileName.endsWith('.csv')
     ) {
-      const workbook = XLSX.read(buffer, { type: 'buffer' });
-      text = workbook.SheetNames.map((sheetName) => {
-        const sheet = workbook.Sheets[sheetName];
-        const csv = XLSX.utils
-          .sheet_to_csv(sheet, { blankrows: false })
-          .replace(/,{2,}/g, ',')
-          .replace(/^,+$/gm, '')
-          .trim();
-        return csv ? `--- Hoja: ${sheetName} ---\n${csv}` : '';
-      })
-        .filter(Boolean)
-        .join('\n\n');
+      const isCsv =
+        fileName.endsWith('.csv') ||
+        fileType.toLowerCase().split(';')[0].trim() === 'text/csv';
+      if (!isCsv) {
+        const validation = validateSpreadsheetMagicBytes(buffer, rawName, fileType);
+        if (!validation.valid) {
+          return NextResponse.json(
+            { error: validation.error || 'La planilla adjunta está dañada o no tiene un formato válido.' },
+            { status: 400 }
+          );
+        }
+      }
+      try {
+        const workbook = isCsv
+          ? XLSX.read(buffer.toString('utf8').replace(/^\uFEFF/, ''), { type: 'string' })
+          : XLSX.read(buffer, { type: 'buffer' });
+        if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+          return NextResponse.json(
+            { error: 'La planilla adjunta no contiene hojas válidas.' },
+            { status: 400 }
+          );
+        }
+        text = workbook.SheetNames.map((sheetName) => {
+          const sheet = workbook.Sheets[sheetName];
+          const csv = XLSX.utils
+            .sheet_to_csv(sheet, { blankrows: false })
+            .replace(/,{2,}/g, ',')
+            .replace(/,+$/gm, '')
+            .trim();
+          return csv ? `--- Hoja: ${sheetName} ---\n${csv}` : '';
+        })
+          .filter(Boolean)
+          .join('\n\n');
+      } catch {
+        return NextResponse.json(
+          { error: 'La planilla adjunta está dañada o no tiene un formato válido.' },
+          { status: 400 }
+        );
+      }
+      const localLimitRes = enforceLocalParseRateLimit();
+      if (localLimitRes) return localLimitRes;
+      return formatParsedResponse(text);
+    } else if (fileType === 'text/plain' || fileName.endsWith('.txt')) {
+      text = buffer.toString('utf8');
+      const localLimitRes = enforceLocalParseRateLimit();
+      if (localLimitRes) return localLimitRes;
+      return formatParsedResponse(text);
     } else if (
       fileType.startsWith('image/') ||
       ['.jpg', '.jpeg', '.png', '.webp', '.heic'].some((ext) => fileName.endsWith(ext))
     ) {
-      text = await runMultimodalOcr(fileType || 'image/jpeg');
+      ocrGuard = await guardAiEndpoint(ctx, clientIp, { demoPlanTier });
+      if (!ocrGuard.allowed && ocrGuard.response) {
+        return ocrGuard.response;
+      }
+      const sizeKb = Math.max(1, Math.round(file.size / 1024));
+      const localFallback = `Imagen adjunta (${rawName}, ${sizeKb} KB). OCR multimodal en modo respaldo local sin facturación Gemini activa.`;
+      text = await runMultimodalOcrWithFallback(
+        fileType || 'image/jpeg',
+        localFallback,
+        ocrGuard.isDemoMode
+      );
     } else {
       return NextResponse.json({ error: 'Formato de archivo no soportado.' }, { status: 400 });
     }
 
-    if (usedGeminiOcr && text) {
-      await guard.consumeCredit();
+    if (ocrGuard && usedGeminiOcr && text && !fallbackMode) {
+      await ocrGuard.consumeCredit();
     }
 
-    // Compactar líneas vacías repetidas para ahorrar tokens en llamadas posteriores
-    text = text.replace(/\n{3,}/g, '\n\n').trim();
-
-    const MAX_TEXT_LENGTH = 24000;
-    if (text.length > MAX_TEXT_LENGTH) {
-      text = text.substring(0, MAX_TEXT_LENGTH) + '\n... (truncado)';
-    }
-
-    return NextResponse.json({ text, type: fileType, pages, ocrApplied: usedGeminiOcr });
+    return formatParsedResponse(text);
   } catch (error: any) {
+    if (error?.isClientValidationError && error?.status === 400) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     console.error('Error parsing file:', error);
     const sanitized = sanitizeAiErrorForClient(error);
     return NextResponse.json({ error: sanitized.message }, { status: sanitized.status });

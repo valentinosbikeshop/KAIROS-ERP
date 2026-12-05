@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Zap, ArrowRight, Loader2, AlertTriangle, ArrowLeft } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { computeItemFinancials, formatMoney } from '@/lib/finance-core';
+import { getSantiagoDateParts, getSantiagoDateString } from '@/lib/santiago-date';
 import {
   canCreateProject,
   canUseModule,
@@ -88,8 +89,9 @@ export default function NewEventPage() {
         }
       }
 
-      const today = new Date();
-      const eventDate = today.toISOString().split('T')[0];
+      const now = new Date();
+      const santiago = getSantiagoDateParts(now);
+      const eventDate = getSantiagoDateString(now);
 
       const fullInsertPayload: Record<string, unknown> = {
         organization_id: organization?.id,
@@ -97,8 +99,8 @@ export default function NewEventPage() {
         client_company: tpl.clientPlaceholder,
         location: tpl.locationPlaceholder,
         event_date: eventDate,
-        month: today.getMonth() + 1,
-        year: today.getFullYear(),
+        month: santiago.month,
+        year: santiago.year,
         description: tpl.description,
         status: 'planning',
         has_retail_sales: canUseConsolidation ? tpl.hasRetailSales : false,

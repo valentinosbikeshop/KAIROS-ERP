@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { switchLocalDemoPlan } from '@/lib/supabase/local-demo-client';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import { useUser } from '@/hooks/use-user';
 import {
@@ -23,7 +24,7 @@ import { useRouter } from 'next/navigation';
 export default function ReportPage({ params }: { params: { id: string } }) {
   const router = useRouter();
   const { entitlements, isDuoExempt, organization, terms, plans } = useWorkspaceConfig();
-  const { profile } = useUser();
+  const { profile, isDemo } = useUser();
   const canExportPdf = isDuoExempt || canUseModule(entitlements, 'mod_pdf_quotes');
   const pdfPlan = requiredPlanForModule('mod_pdf_quotes', plans);
   const canViewMargins = isDuoExempt || can(profile, 'view_costs_margins', entitlements);
@@ -144,6 +145,16 @@ export default function ReportPage({ params }: { params: { id: string } }) {
         </div>
         {canExportPdf ? (
           <PdfGenerator event={event} items={allItems} />
+        ) : isDemo ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => switchLocalDemoPlan('essential')}
+            className="gap-2 text-xs"
+          >
+            <Lock className="h-3.5 w-3.5 text-amber-600" />
+            Probar Exportación PDF ({pdfPlan.name})
+          </Button>
         ) : (
           <Link href="/billing">
             <Button variant="outline" className="gap-2 text-xs">

@@ -16,6 +16,7 @@ import {
   updateOrganizationSaasConfig,
 } from '@/lib/saas-storage';
 import { getIndustryBlueprint } from '@/lib/industries';
+import { getNextSantiagoMonthStartIso } from '@/lib/santiago-date';
 import type { MasterCost, Organization } from '@/types/database';
 
 /**
@@ -190,6 +191,30 @@ function isRetryableProviderError(status: number, message: string): boolean {
   );
 }
 
+export function isGeminiUnavailableError(err: unknown): boolean {
+  if (!process.env.GEMINI_API_KEY?.trim()) return true;
+  const status = getHttpStatusFromError(err);
+  if ([401, 403, 404, 429, 500, 502, 503, 504].includes(status)) {
+    return true;
+  }
+  const msg = String((err as any)?.message || err || '').toLowerCase();
+  return (
+    msg.includes('gemini_api_key') ||
+    msg.includes('api_key_invalid') ||
+    msg.includes('api key') ||
+    msg.includes('billing') ||
+    msg.includes('quota') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('overload') ||
+    msg.includes('unavailable') ||
+    msg.includes('timeout') ||
+    msg.includes('fetch failed') ||
+    msg.includes('econn') ||
+    msg.includes('enotfound') ||
+    msg.includes('network')
+  );
+}
+
 export function sanitizeAiErrorForClient(err: unknown): { message: string; status: number } {
   const status = getHttpStatusFromError(err);
   if (status === 429) {
@@ -350,11 +375,24 @@ export interface AiGuardResult {
  */
 export async function guardAiEndpoint(
   ctx: AuthenticatedContext,
-  clientIp = 'local'
+  clientIp = 'local',
+  options?: { demoPlanTier?: string }
 ): Promise<AiGuardResult> {
   const hydratedOrg = hydrateOrganizationSaas(ctx.organization)!;
   const { plans, addons } = await fetchPlansAndAddonsServer();
-  const entitlements = resolveOrgEntitlements(hydratedOrg, plans, addons);
+  const validDemoTiers = ['free', 'essential', 'growth', 'scale'] as const;
+  const requestedDemoTier = options?.demoPlanTier;
+  const orgForEntitlements =
+    (hydratedOrg.id === DEMO_LOCAL_ORG_ID || hydratedOrg.is_demo) &&
+    requestedDemoTier &&
+    (validDemoTiers as readonly string[]).includes(requestedDemoTier)
+      ? {
+          ...hydratedOrg,
+          is_demo: true,
+          subscription_tier: requestedDemoTier as 'free' | 'essential' | 'growth' | 'scale',
+        }
+      : hydratedOrg;
+  const entitlements = resolveOrgEntitlements(orgForEntitlements, plans, addons);
   const blueprint = getIndustryBlueprint(entitlements.industryType);
 
   // 1. Exención exclusiva para DUO Producciones (nunca para demo local)
@@ -370,14 +408,9 @@ export async function guardAiEndpoint(
     };
   }
 
-  // 2. Modo Demo (Sandbox local o BD): protegido con cuota real + límite anti-bots por IP
+  // 2. Modo Demo (Sandbox local o BD): respeta el plan demo elegido + cuota real + límite anti-bots por IP
   if (hydratedOrg.id === DEMO_LOCAL_ORG_ID || hydratedOrg.is_demo) {
-    const allowedBurst = checkSlidingWindowLimit(
-      `demo_ip:${clientIp}`,
-      12,
-      60 * 60 * 1000 // Máximo 12 llamadas IA por hora por IP en Demo
-    );
-    if (!allowedBurst) {
+    if (!entitlements.modules.mod_ai_suite) {
       return {
         allowed: false,
         org: hydratedOrg,
@@ -389,12 +422,94 @@ export async function guardAiEndpoint(
         response: NextResponse.json(
           {
             error:
-              'Alcanzaste el límite de pruebas IA por hora del entorno Demo. Crea tu cuenta gratuita o contrata un plan para uso continuo.',
-            quotaExceeded: true,
+              'El plan Semilla (Gratis) en Demo no incluye la Suite IA. Cambia el plan del Guía Demo a Operación Esencial ($39.990/mes) o superior para probar la IA.',
+            upgradeRequired: true,
+            module: 'mod_ai_suite',
           },
-          { status: 429 }
+          { status: 403 }
         ),
       };
+    }
+
+    if (entitlements.aiCallsLimit > 0 && entitlements.aiCallsRemaining <= 0) {
+      return {
+        allowed: false,
+        org: hydratedOrg,
+        industryPrompt: blueprint.aiDomainPrompt,
+        targetMarginPct: blueprint.targetMarginPct,
+        isExempt: false,
+        isDemoMode: true,
+        consumeCredit: async () => {},
+        response: NextResponse.json(
+          {
+            error:
+              'Alcanzaste la cuota de pruebas IA de la sesión Demo. Crea tu cuenta o contrata un plan para continuar.',
+            quotaExceeded: true,
+            upgradeRequired: true,
+          },
+          { status: 402 }
+        ),
+      };
+    }
+
+    const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY?.trim());
+    if (!hasGeminiKey) {
+      const allowedLocalBurst = checkSlidingWindowLimit(
+        `demo_local_burst:${clientIp}`,
+        120,
+        60 * 1000
+      );
+      if (!allowedLocalBurst) {
+        return {
+          allowed: false,
+          org: hydratedOrg,
+          industryPrompt: blueprint.aiDomainPrompt,
+          targetMarginPct: blueprint.targetMarginPct,
+          isExempt: false,
+          isDemoMode: true,
+          consumeCredit: async () => {},
+          response: NextResponse.json(
+            {
+              error:
+                'Demasiadas consultas seguidas en entorno Demo. Espera unos segundos antes de volver a consultar.',
+              quotaExceeded: true,
+            },
+            { status: 429 }
+          ),
+        };
+      }
+    } else {
+      const allowedShortBurst = checkSlidingWindowLimit(
+        `demo_ip_burst:${clientIp}`,
+        20,
+        60 * 1000
+      );
+      const allowedHourlyCap =
+        allowedShortBurst &&
+        checkSlidingWindowLimit(
+          `demo_ip:${clientIp}`,
+          60,
+          60 * 60 * 1000
+        );
+      if (!allowedHourlyCap) {
+        return {
+          allowed: false,
+          org: hydratedOrg,
+          industryPrompt: blueprint.aiDomainPrompt,
+          targetMarginPct: blueprint.targetMarginPct,
+          isExempt: false,
+          isDemoMode: true,
+          consumeCredit: async () => {},
+          response: NextResponse.json(
+            {
+              error:
+                'Alcanzaste el límite de pruebas IA por hora del entorno Demo. Crea tu cuenta gratuita o contrata un plan para uso continuo.',
+              quotaExceeded: true,
+            },
+            { status: 429 }
+          ),
+        };
+      }
     }
 
     return {
@@ -431,7 +546,7 @@ export async function guardAiEndpoint(
         {
           error: entitlements.isExpiredLock
             ? 'Tu suscripción está vencida. Tus datos están seguros; reactiva tu plan en Suscripción para volver a usar la Suite IA.'
-            : 'Tu plan actual no incluye la Suite IA. Activa Operación Esencial ($34.990/mes) o añade el módulo Suite IA en Suscripción.',
+            : 'Tu plan actual no incluye la Suite IA. Activa Operación Esencial ($39.990/mes) o añade el módulo Suite IA en Suscripción.',
           upgradeRequired: true,
           module: 'mod_ai_suite',
         },
@@ -467,8 +582,7 @@ export async function guardAiEndpoint(
 
   if (now.getTime() >= resetAt.getTime()) {
     currentUsed = 0;
-    const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-    nextResetIso = nextMonth.toISOString();
+    nextResetIso = getNextSantiagoMonthStartIso(now);
     await updateOrganizationSaasConfig(hydratedOrg.id, {
       ai_calls_used: 0,
       ai_calls_reset_at: nextResetIso,

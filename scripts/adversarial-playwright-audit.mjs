@@ -1,13 +1,13 @@
 import { chromium } from 'playwright-core';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const PORT = 3099;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const SCREENSHOT_DIR =
-  process.env.PW_SCREENSHOT_DIR ||
-  'C:/Users/isaia/.gemini/antigravity/brain/8e9fc306-261f-4865-aa45-2e147b6a2c91/scratch';
+  process.env.PW_SCREENSHOT_DIR || path.join(os.tmpdir(), 'figura-pw-audit');
 
 function findBrowserExecutable() {
   const candidates = [
@@ -102,7 +102,11 @@ async function runAudit() {
       // =========================================================
       // 1. AUDIT /welcome (Desktop 1440x900)
       // =========================================================
-      const desktopCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const desktopCtx = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        locale: 'es-CL',
+        timezoneId: 'America/Santiago',
+      });
       const page = await desktopCtx.newPage();
       attachMonitors(page, 'welcome-desktop');
 
@@ -136,7 +140,13 @@ async function runAudit() {
         fullPage: false,
       });
 
-      // Open PlanDetailModal on Recommended $59.990 plan
+      // Open PlanDetailModal on Recommended $79.990 plan & verify current DEFAULT_PLANS CLP prices
+      assert(
+        bodyAfterInd.includes('$39.990') &&
+          bodyAfterInd.includes('$79.990') &&
+          bodyAfterInd.includes('$139.990'),
+        '/welcome did not display current DEFAULT_PLANS CLP prices ($39.990 / $79.990 / $139.990)'
+      );
       const detailBtns = page.getByRole('button', { name: /Ver detalle completo/i });
       assert((await detailBtns.count()) >= 4, 'Expected 4 plan detail buttons');
       await detailBtns.nth(2).click();
@@ -156,7 +166,11 @@ async function runAudit() {
       // =========================================================
       // 2. AUDIT /welcome (Mobile 390x844)
       // =========================================================
-      const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const mobileCtx = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        locale: 'es-CL',
+        timezoneId: 'America/Santiago',
+      });
       const mPage = await mobileCtx.newPage();
       attachMonitors(mPage, 'welcome-mobile');
       await mPage.goto(`${BASE_URL}/welcome`, { waitUntil: 'networkidle' });
@@ -194,7 +208,7 @@ async function runAudit() {
       );
 
       // Accept cache notice once and verify it does NOT reappear after reload
-      const consentBtn = page.getByRole('button', { name: /Entendido, continuar/i });
+      const consentBtn = page.getByRole('button', { name: /^Entendido$/i });
       if ((await consentBtn.count()) > 0) {
         await consentBtn.click();
         await page.waitForTimeout(250);
@@ -207,7 +221,7 @@ async function runAudit() {
       await page.reload({ waitUntil: 'networkidle' });
       await page.waitForTimeout(600);
       assert(
-        (await page.getByRole('button', { name: /Entendido, continuar/i }).count()) === 0,
+        (await page.getByRole('button', { name: /^Entendido$/i }).count()) === 0,
         'Cache notice reappeared after already accepting!'
       );
 
@@ -221,14 +235,14 @@ async function runAudit() {
       await page.waitForTimeout(250);
       const guideLauncher = page.getByRole('button', { name: /Guía Interactiva|Bot Guía Demo/i }).first();
       await guideLauncher.click();
-      await page.waitForTimeout(550);
+      await page.waitForTimeout(750);
       const guideDialog = page.getByRole('dialog');
       assert((await guideDialog.count()) > 0, 'Guide Bot dialog did not open');
       const box = await guideDialog.first().boundingBox();
       assert(box && box.y >= 0 && box.y + box.height <= 905, 'Guide Bot dialog clipped outside viewport');
 
       const alignment = await page.evaluate(() => {
-        const el = document.querySelector('[data-tour-id="kpi-ebitda"]');
+        const el = document.querySelector('[data-tour-id="demo-plan-switcher"]');
         const ov = document.querySelector('div.fixed.border-2');
         if (!el || !ov) return null;
         const er = el.getBoundingClientRect();
@@ -279,7 +293,7 @@ async function runAudit() {
       );
 
       // Test 1-Click Duplication
-      const dupBtns = page.getByRole('button', { name: /Duplicar cotización/i });
+      const dupBtns = page.getByRole('button', { name: /Duplicar\s+/i });
       assert((await dupBtns.count()) > 0, 'Missing 1-click Duplicar button on EventCard');
       await dupBtns.first().click();
       await page.waitForTimeout(500);
@@ -481,6 +495,16 @@ async function runAudit() {
       assert(
         reconcilerAfterText.includes('conciliados y contabilizados exitosamente'),
         'Bank & RCV Reconciler did not batch-insert demo movements'
+      );
+
+      // Verify reconciled movements appear in current Santiago month F29 (zero UTC month-boundary drop)
+      await page.getByRole('button', { name: /Flujo.*F29/i }).click();
+      await page.waitForTimeout(350);
+      const f29AfterReconcileText = await page.locator('body').innerText();
+      assert(
+        !/Referencia Devengada\s*\(0 movs caja\)/i.test(f29AfterReconcileText) &&
+          f29AfterReconcileText.includes('Referencia Devengada'),
+        'Reconciled movements did not register in current Santiago month F29'
       );
 
       // Test Resource Calendar & Collision Detector Tab

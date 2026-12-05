@@ -182,10 +182,22 @@ export const INDUSTRY_BLUEPRINTS: Record<IndustryType, IndustryBlueprint> = {
       },
     ],
     planSpecialtyFeatures: {
-      free: ['Catálogo inicial (25 tarifas) para Banquetería, Audio, Staff y Fletes'],
-      essential: ['PDF por PAX con datos bancarios, prorrateo básico de barra y 30 IA'],
-      growth: ['Logo propio, prorrateo de barra/recetas ilimitado, 250 IA/OCR y Excel F29'],
-      scale: ['Roles por productor/cocina, auditoría de márgenes y Marca Blanca 100% VIP'],
+      free: [
+        'Catálogo inicial (25 tarifas) para Banquetería, Audio, Staff y Fletes',
+        'Cálculo ex-IVA y retención 15,25% en boletas de DJs/staff',
+      ],
+      essential: [
+        'PDF por PAX con datos bancarios, prorrateo básico de barra y 30 IA',
+        'Plantillas Express de Gala/Barra y trazabilidad de abonos 50%',
+      ],
+      growth: [
+        'Logo propio en PDF y Portal /q, prorrateo de barra/recetas ilimitado, 250 IA/OCR y Excel F29',
+        'Lectura OCR de cotizaciones de banquetería, audio e iluminación',
+      ],
+      scale: [
+        'Roles por productor/cocina, auditoría de márgenes y Marca Blanca 100% VIP',
+        'Piso de margen mínimo protegido para productores y vendedores',
+      ],
     },
     expressTemplates: [
       {
@@ -374,10 +386,22 @@ export const INDUSTRY_BLUEPRINTS: Record<IndustryType, IndustryBlueprint> = {
       },
     ],
     planSpecialtyFeatures: {
-      free: ['Rate Card inicial (25 ítems) para jornadas 4K, edición y Paid Media'],
-      essential: ['Propuestas PDF con datos bancarios, agrupación de entregables y 30 IA/OCR'],
-      growth: ['Logo de agencia, OCR de rentals (250 IA), prorrateo de rodajes y P&L Excel'],
-      scale: ['Equipo ilimitado con roles, bitácora de auditoría y Marca Blanca 100% agencia'],
+      free: [
+        'Rate Card inicial (25 ítems) para jornadas 4K, edición y Paid Media',
+        'Separación de pauta de terceros (pass-through) sin inflar margen',
+      ],
+      essential: [
+        'Propuestas PDF con datos bancarios, agrupación de entregables y 30 IA/OCR',
+        'Plantillas Express de Spot 4K y Pack Reels con abonos por hito',
+      ],
+      growth: [
+        'Logo propio de agencia en PDF/Portal /q, OCR de rentals (250 IA), prorrateo de rodajes y P&L Excel',
+        'Control de horas creativas frente al fee mensual de cada retainer',
+      ],
+      scale: [
+        'Equipo ilimitado con roles, bitácora de auditoría y Marca Blanca 100% agencia',
+        'Aprobación gerencial bajo margen mínimo en retainers y rodajes',
+      ],
     },
     expressTemplates: [
       {
@@ -565,10 +589,22 @@ export const INDUSTRY_BLUEPRINTS: Record<IndustryType, IndustryBlueprint> = {
       },
     ],
     planSpecialtyFeatures: {
-      free: ['Maestro de Partidas (25 ítems) para obra gruesa, SEC y cuadrillas'],
-      essential: ['Presupuestos PDF con cuenta bancaria, agrupación APU padre/hijo y 30 IA'],
-      growth: ['Logo constructora, OCR ferreterías (250 IA), F29 y control de obra en Excel'],
-      scale: ['Roles Oficina Técnica/Terreno/Contador, auditoría y Marca Blanca 100%'],
+      free: [
+        'Maestro de Partidas (25 ítems) para obra gruesa, SEC y cuadrillas',
+        'Extracción real de 19% IVA Crédito (/ 1,19) en materiales de obra',
+      ],
+      essential: [
+        'Presupuestos PDF con cuenta bancaria, agrupación APU padre/hijo y 30 IA',
+        'Plantillas Express de habilitación y control de Estados de Pago',
+      ],
+      growth: [
+        'Logo propio de constructora en PDF/Portal /q, OCR ferreterías (250 IA), F29 y control en Excel',
+        'Cruce en vivo de anticipos del mandante versus tratos y facturas de obra',
+      ],
+      scale: [
+        'Roles Oficina Técnica/Terreno/Contador, auditoría y Marca Blanca 100%',
+        'Separación estricta de permisos entre Oficina Técnica, Terreno y Contador',
+      ],
     },
     expressTemplates: [
       {
@@ -757,10 +793,22 @@ export const INDUSTRY_BLUEPRINTS: Record<IndustryType, IndustryBlueprint> = {
       },
     ],
     planSpecialtyFeatures: {
-      free: ['Recetario base (25 ítems) por ración, coffee break y despacho refrigerado'],
-      essential: ['Escandallos agrupados por ración, PDF con datos bancarios, SII y 30 IA'],
-      growth: ['Prorrateo ilimitado por porción, OCR distribuidoras (250 IA) y logo propio'],
-      scale: ['Roles Chef/Compras/Finanzas, auditoría de costos y Marca Blanca concesionaria'],
+      free: [
+        'Recetario base (25 ítems) por ración, coffee break y despacho refrigerado',
+        'Control de merma 5%, packaging y compras exentas vs afectas SII',
+      ],
+      essential: [
+        'Escandallos agrupados por ración, PDF con datos bancarios, SII y 30 IA',
+        'Plantillas Express de Casino 600 Raciones y Coffee Break con abonos',
+      ],
+      growth: [
+        'Logo propio en propuestas PDF/Portal /q, prorrateo ilimitado por porción y OCR distribuidoras (250 IA)',
+        'Alertas de alzas de precios en distribuidoras y recálculo de margen neto',
+      ],
+      scale: [
+        'Roles Chef/Compras/Finanzas, auditoría de costos y Marca Blanca concesionaria',
+        'Aprobación de contratos de casinos bajo piso de margen mínimo',
+      ],
     },
     expressTemplates: [
       {
@@ -940,10 +988,22 @@ export const INDUSTRY_BLUEPRINTS: Record<IndustryType, IndustryBlueprint> = {
       },
     ],
     planSpecialtyFeatures: {
-      free: ['Inventario modular (25 ítems) para stands, gráfica m², LED y montaje'],
-      essential: ['PDF B2B con datos bancarios, agrupación por zona de stand y 30 IA'],
-      growth: ['Logo productora, 250 IA anti-sobrecostos nocturnos, RCV SII y Excel F29'],
-      scale: ['Roles Taller/Comercial/Finanzas, aprobaciones de margen y Marca Blanca 100%'],
+      free: [
+        'Inventario modular (25 ítems) para stands, gráfica m², LED y montaje',
+        'Cálculo neto/IVA para carpintería, Trovicel, LED y cuadrillas nocturnas',
+      ],
+      essential: [
+        'PDF B2B con datos bancarios, agrupación por zona de stand y 30 IA',
+        'Portal /q con aceptación por RUT para expositores y registro de pie 50%',
+      ],
+      growth: [
+        'Logo propio de productora en PDF B2B y Portal /q, 250 IA anti-sobrecostos, RCV SII y Excel F29',
+        'OCR de cotizaciones de proveedores de impresión gran formato y pantallas LED',
+      ],
+      scale: [
+        'Roles Taller/Comercial/Finanzas, aprobaciones de margen y Marca Blanca 100%',
+        'Piso de margen protegido para ejecutivos de cuenta en licitaciones',
+      ],
     },
     expressTemplates: [
       {
@@ -1132,10 +1192,22 @@ export const INDUSTRY_BLUEPRINTS: Record<IndustryType, IndustryBlueprint> = {
       },
     ],
     planSpecialtyFeatures: {
-      free: ['Matriz Taller (25 ítems) para acero, tableros, pintura y horas maestro'],
-      essential: ['OT en PDF con datos bancarios, agrupación BOM por mueble y 30 IA'],
-      growth: ['Logo taller, 250 IA de despiece/consumibles, F29 y rentabilidad por OT en Excel'],
-      scale: ['Roles Jefe Planta/Vendedor/Contador, auditoría de OTs y Marca Blanca 100%'],
+      free: [
+        'Matriz Taller (25 ítems) para acero, tableros, pintura y horas maestro',
+        'Costeo exacto de acero, tableros, pintura al horno y horas de taller',
+      ],
+      essential: [
+        'OT en PDF con datos bancarios, agrupación BOM por mueble y 30 IA',
+        'Plantillas Express de OT Mobiliario y control de anticipo 50% materiales',
+      ],
+      growth: [
+        'Logo propio de taller en PDF/Portal /q, 250 IA de despiece/consumibles, F29 y P&L Excel',
+        'Rentabilidad real cerrada por cada Orden de Trabajo tras compra de materiales',
+      ],
+      scale: [
+        'Roles Jefe Planta/Vendedor/Contador, auditoría de OTs y Marca Blanca 100%',
+        'Permisos diferenciados entre Jefe de Planta, Ventas y Contabilidad',
+      ],
     },
     expressTemplates: [
       {
@@ -1324,10 +1396,22 @@ export const INDUSTRY_BLUEPRINTS: Record<IndustryType, IndustryBlueprint> = {
       },
     ],
     planSpecialtyFeatures: {
-      free: ['Tarifario Técnico (25 ítems) para equipos BTU, repuestos y cuadrillas'],
-      essential: ['OT PDF con datos bancarios, consolidación equipo+instalación y 30 IA'],
-      growth: ['Logo empresa, OCR listas de repuestos (250 IA), F29 y control mantenciones'],
-      scale: ['Roles Supervisor/Terreno/Finanzas, auditoría técnica y Marca Blanca 100%'],
+      free: [
+        'Tarifario Técnico (25 ítems) para equipos BTU, repuestos y cuadrillas',
+        'Cálculo de equipos Inverter, cañerías, técnicos y viáticos a región',
+      ],
+      essential: [
+        'OT PDF con datos bancarios, consolidación equipo+instalación y 30 IA',
+        'Plantillas Express de Instalación y Mantención Preventiva con control F29',
+      ],
+      growth: [
+        'Logo propio en órdenes técnicas PDF/Portal /q, OCR listas de repuestos (250 IA) y F29',
+        'Seguimiento de mantenciones preventivas y facturas corporativas a 30 días',
+      ],
+      scale: [
+        'Roles Supervisor/Terreno/Finanzas, auditoría técnica y Marca Blanca 100%',
+        'Aprobación técnica bajo margen mínimo y bitácora de cambios en OTs',
+      ],
     },
     expressTemplates: [
       {
@@ -1506,10 +1590,22 @@ export const INDUSTRY_BLUEPRINTS: Record<IndustryType, IndustryBlueprint> = {
       },
     ],
     planSpecialtyFeatures: {
-      free: ['Tarifario Hora (25 ítems) para Socios, Analistas y gastos notariales'],
-      essential: ['Propuestas PDF con datos bancarios, agrupación por fases de fee y 30 IA'],
-      growth: ['Logo de firma, analítica P&L por cliente, 250 IA y exportación Excel F29'],
-      scale: ['Socios/Asociados/Contador con roles, auditoría y Marca Blanca 100% de estudio'],
+      free: [
+        'Tarifario Hora (25 ítems) para Socios, Analistas y gastos notariales',
+        'Soporte de partidas exentas (notaría/CBR) y régimen exento Ley 21.420',
+      ],
+      essential: [
+        'Propuestas PDF con datos bancarios, agrupación por fases de fee y 30 IA',
+        'Plantillas Express de Auditoría y Societario con aceptación digital /q',
+      ],
+      growth: [
+        'Logo propio de firma en PDF/Portal /q, analítica P&L por cliente, 250 IA y Excel F29',
+        'Propuestas ejecutivas para directorios y control de horas senior vs fee',
+      ],
+      scale: [
+        'Socios/Asociados/Contador con roles, auditoría y Marca Blanca 100% de estudio',
+        'Control de acceso por Socio, Asociado y Contador sin exponer márgenes',
+      ],
     },
     expressTemplates: [
       {
@@ -1688,10 +1784,22 @@ export const INDUSTRY_BLUEPRINTS: Record<IndustryType, IndustryBlueprint> = {
       },
     ],
     planSpecialtyFeatures: {
-      free: ['Tarifario Operadores (25 ítems) para vans, guías, hotelería y tours'],
-      essential: ['Itinerarios PDF con datos bancarios, prorrateo por PAX y 30 IA/OCR'],
-      growth: ['Logo de agencia, prorrateo grupal ilimitado, 250 IA y conciliación operadores'],
-      scale: ['Ejecutivos MICE ilimitados con roles, auditoría y Marca Blanca 100% DMC'],
+      free: [
+        'Tarifario Operadores (25 ítems) para vans, guías, hotelería y tours',
+        'Soporte multi-moneda (CLP/UF/USD) y régimen exportación Art. 12 E N°17',
+      ],
+      essential: [
+        'Itinerarios PDF con datos bancarios, prorrateo por PAX y 30 IA/OCR',
+        'Plantillas Express de Incentivo Valle y Full Day con abonos grupales',
+      ],
+      growth: [
+        'Logo propio de agencia MICE/DMC en PDF y Portal /q, prorrateo grupal ilimitado y 250 IA',
+        'Conciliación de facturas hoteleras, guías bilingües y comités corporativos',
+      ],
+      scale: [
+        'Ejecutivos MICE ilimitados con roles, auditoría y Marca Blanca 100% DMC',
+        'Piso de margen protegido para ejecutivos MICE y auditoría de grupos',
+      ],
     },
     expressTemplates: [
       {

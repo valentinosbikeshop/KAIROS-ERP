@@ -16,8 +16,12 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Cuenta o empresa inactiva.' }, { status: 403 });
     }
 
-    if (ctx.profile.role !== 'admin' && !ctx.profile.is_super_admin) {
-      return NextResponse.json({ error: 'Acceso restringido a administradores.' }, { status: 403 });
+    const allowedRoles = new Set(['owner', 'admin', 'finanzas']);
+    if (!ctx.profile.is_super_admin && !allowedRoles.has(ctx.profile.role)) {
+      return NextResponse.json(
+        { error: 'Acceso restringido a administración o finanzas.' },
+        { status: 403 }
+      );
     }
 
     const admin = createAdminClient();

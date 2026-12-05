@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Plus, Search, Trash2, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { switchLocalDemoPlan, type DemoPlanTier } from '@/lib/supabase/local-demo-client';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import {
   canCreateProject,
@@ -138,6 +139,7 @@ export default function EventsPage() {
         mermas_pct: 0,
         payment_terms: source.payment_terms ?? null,
         tax_regime: source.tax_regime || organization?.tax_regime || 'afecto_iva',
+        include_company_bank_details: false,
         is_demo_base: false,
       };
 
@@ -153,6 +155,7 @@ export default function EventsPage() {
           mermas_pct: _mp,
           payment_terms: _pay,
           tax_regime: _tr,
+          include_company_bank_details: _icbd,
           ...basePayload
         } = fullInsertPayload;
         const retry = await (supabase.from('events') as any)
@@ -307,13 +310,31 @@ export default function EventsPage() {
             </Button>
           </Link>
           {reachedProjectLimit ? (
-            <Link href="/billing">
-              <Button className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold">
-                {entitlements.isExpiredLock
-                  ? 'Reactivar Plan'
-                  : `Ampliar Cupo (${projectGuard.current}/${projectGuard.limit ?? '∞'})`}
+            isDemo ? (
+              <Button
+                type="button"
+                onClick={() =>
+                  switchLocalDemoPlan(
+                    (projectGuard.requiredPlan === 'essential' ||
+                    projectGuard.requiredPlan === 'growth' ||
+                    projectGuard.requiredPlan === 'scale'
+                      ? projectGuard.requiredPlan
+                      : 'essential') as DemoPlanTier
+                  )
+                }
+                className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold"
+              >
+                Probar en {requiredUpgradePlanName} ({projectGuard.current}/{projectGuard.limit ?? '∞'})
               </Button>
-            </Link>
+            ) : (
+              <Link href="/billing">
+                <Button className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold">
+                  {entitlements.isExpiredLock
+                    ? 'Reactivar Plan'
+                    : `Ampliar Cupo (${projectGuard.current}/${projectGuard.limit ?? '∞'})`}
+                </Button>
+              </Link>
+            )
           ) : (
             <Link href="/events/new">
               <Button className="tactile-press">
@@ -344,9 +365,29 @@ export default function EventsPage() {
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
-          <Link href="/billing" className="underline font-semibold shrink-0">
-            Ver Planes
-          </Link>
+          {isDemo ? (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              onClick={() =>
+                switchLocalDemoPlan(
+                  (projectGuard.requiredPlan === 'essential' ||
+                  projectGuard.requiredPlan === 'growth' ||
+                  projectGuard.requiredPlan === 'scale'
+                    ? projectGuard.requiredPlan
+                    : 'essential') as DemoPlanTier
+                )
+              }
+              className="h-auto p-0 underline font-semibold shrink-0 text-destructive"
+            >
+              Probar en {requiredUpgradePlanName}
+            </Button>
+          ) : (
+            <Link href="/billing" className="underline font-semibold shrink-0">
+              Ver Planes
+            </Link>
+          )}
         </div>
       )}
 

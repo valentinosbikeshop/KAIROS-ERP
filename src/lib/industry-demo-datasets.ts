@@ -1494,7 +1494,7 @@ const INDUSTRY_DATASETS: Record<IndustryType, IndustrySeedBlueprint> = {
         ],
         transactions: [
           { type: 'ABONO_CLIENTE', monto: 2800000, fecha: '2026-10-02', descripcion: 'Anticipo 50% Honorarios Consultoría', docType: 'transferencia' },
-          { type: 'GASTO_REAL', monto: 1740000, fecha: '2026-10-15', descripcion: 'Boleta de Honorarios (Personal) Consultor Senior + Analistas [Ret. 15.25%: $265.350]', docType: 'boleta', isHonorarios: true },
+          { type: 'GASTO_REAL', monto: 1740000, fecha: '2026-10-15', descripcion: 'Boleta de Honorarios (Personal) Consultor Senior + Analistas [Ret. 15,25%: $265.350]', docType: 'boleta', isHonorarios: true },
           { type: 'ABONO_CLIENTE', monto: 2925000, fecha: '2026-10-23', descripcion: 'Saldo Cierre & Entrega Informe Final', docType: 'transferencia' },
         ],
       },

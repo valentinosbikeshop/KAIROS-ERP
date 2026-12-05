@@ -7,6 +7,7 @@ import { resolveOrgEntitlements } from '@/lib/entitlements';
 import { fetchPlansAndAddonsServer, hydrateOrganizationSaas } from '@/lib/saas-storage';
 import { can, hasGranularRbac } from '@/lib/rbac';
 import { buildAuditLogsCsv, logAudit } from '@/lib/audit';
+import { getSantiagoDateString, santiagoDayRangeUtc } from '@/lib/santiago-date';
 import type { AuditLog, Organization } from '@/types/database';
 
 export const runtime = 'nodejs';
@@ -67,7 +68,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            'La Bitácora de Auditoría Inmutable requiere el Plan Corporativo & Escala ($119.990/mes) o el módulo Equipo & Marca Blanca.',
+            'La Bitácora de Auditoría Inmutable requiere el Plan Corporativo & Escala ($139.990/mes) o el módulo Equipo & Marca Blanca.',
           upgradeRequired: true,
           requiredPlan: 'scale',
         },
@@ -108,13 +109,15 @@ export async function GET(req: NextRequest) {
       query = query.eq('entity_type', entityType);
     }
     if (from) {
-      query = query.gte('created_at', new Date(from).toISOString());
+      const fromRange = santiagoDayRangeUtc(from);
+      if (fromRange) {
+        query = query.gte('created_at', fromRange.startIso);
+      }
     }
     if (to) {
-      const endDate = new Date(to);
-      if (!Number.isNaN(endDate.getTime())) {
-        endDate.setUTCHours(23, 59, 59, 999);
-        query = query.lte('created_at', endDate.toISOString());
+      const toRange = santiagoDayRangeUtc(to);
+      if (toRange) {
+        query = query.lte('created_at', toRange.endIso);
       }
     }
     if (search) {
@@ -143,7 +146,7 @@ export async function GET(req: NextRequest) {
         status: 200,
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="FIGURA_Auditoria_${new Date().toISOString().slice(0, 10)}.csv"`,
+          'Content-Disposition': `attachment; filename="FIGURA_Auditoria_${getSantiagoDateString()}.csv"`,
         },
       });
     }

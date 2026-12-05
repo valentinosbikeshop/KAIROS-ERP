@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Trash, RefreshCcw, AlertTriangle, Lock } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { switchLocalDemoPlan, type DemoPlanTier } from '@/lib/supabase/local-demo-client';
 import { useUser } from '@/hooks/use-user';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import {
@@ -173,9 +174,29 @@ export default function TrashPage() {
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{restoreError}</span>
           </div>
-          <Link href="/billing" className="underline font-semibold shrink-0">
-            Gestionar Plan
-          </Link>
+          {isDemo ? (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              onClick={() =>
+                switchLocalDemoPlan(
+                  (projectGuard.requiredPlan === 'essential' ||
+                  projectGuard.requiredPlan === 'growth' ||
+                  projectGuard.requiredPlan === 'scale'
+                    ? projectGuard.requiredPlan
+                    : 'essential') as DemoPlanTier
+                )
+              }
+              className="h-auto p-0 underline font-semibold shrink-0 text-destructive"
+            >
+              Probar en {requiredPlanLabel}
+            </Button>
+          ) : (
+            <Link href="/billing" className="underline font-semibold shrink-0">
+              Gestionar Plan
+            </Link>
+          )}
         </div>
       )}
 

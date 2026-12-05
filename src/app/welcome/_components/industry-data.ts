@@ -189,7 +189,7 @@ export const CHILE_BENCHMARK_ROWS: BenchmarkRow[] = [
     competitor: 'Chipax',
     focus: 'Flujo de Caja & Conciliación',
     marketListPrice: '2,4 – 4,8 UF + IVA',
-    monthlyClpWithIva: '$118.253 – $236.505',
+    monthlyClpWithIva: '$118.313 – $236.626',
     limitationVsFigura:
       'Sin cotizador PDF por rubro, sin escandallos padre/hijo ni portal /q; plan entrada limitado a 1 usuario.',
   },
@@ -197,7 +197,7 @@ export const CHILE_BENCHMARK_ROWS: BenchmarkRow[] = [
     competitor: 'Defontana',
     focus: 'Contabilidad & ERP PYME',
     marketListPrice: '2,5 – 3,5 UF + IVA',
-    monthlyClpWithIva: '$123.180 – $172.452',
+    monthlyClpWithIva: '$123.243 – $172.540',
     limitationVsFigura:
       'ERP contable posterior: no cotiza por PAX/m²/ración, sin IA OCR ni portal cliente; cobra implementación y usuarios extra.',
   },
@@ -205,7 +205,7 @@ export const CHILE_BENCHMARK_ROWS: BenchmarkRow[] = [
     competitor: 'Nubox',
     focus: 'Contabilidad & Facturación',
     marketListPrice: '1,75 – 3,02 UF + IVA',
-    monthlyClpWithIva: '$86.226 – $213.339',
+    monthlyClpWithIva: '$86.270 – $213.456',
     limitationVsFigura:
       'Módulos separados; sin costeo de proyectos, mermas, retenciones de honorarios ni presupuestos comerciales.',
   },
@@ -213,7 +213,7 @@ export const CHILE_BENCHMARK_ROWS: BenchmarkRow[] = [
     competitor: 'Siigo Kame',
     focus: 'ERP Contable PYME',
     marketListPrice: '2,0 – 4,0 UF + IVA',
-    monthlyClpWithIva: '$98.544 – $197.088',
+    monthlyClpWithIva: '$98.594 – $197.188',
     limitationVsFigura:
       'Orientado a contadores post-venta; no calcula margen por obra/OT/evento ni prorratea insumos antes de cotizar.',
   },
@@ -221,17 +221,17 @@ export const CHILE_BENCHMARK_ROWS: BenchmarkRow[] = [
     competitor: 'Clay',
     focus: 'Finanzas & Contabilidad IA',
     marketListPrice: '3,0 – 6,0 UF + IVA',
-    monthlyClpWithIva: '$147.816 – $295.632',
+    monthlyClpWithIva: '$147.891 – $295.782',
     limitationVsFigura:
       'Ticket de entrada alto y enfoque retrospectivo; no genera presupuestos comerciales ni controla partidas de proyecto.',
   },
   {
     competitor: 'FIGURA ERP',
     focus: 'Cotización IA, Margen & F29 Multi-Rubro',
-    marketListPrice: 'CLP fijo IVA incl. (~0,85 – 2,90 UF)',
-    monthlyClpWithIva: '$34.990 / $69.990 / $119.990',
+    marketListPrice: 'CLP fijo anual IVA incl. (~0,81 – 2,84 UF c/IVA · ~0,97 – 3,38 UF neto)',
+    monthlyClpWithIva: '$39.990 / $79.990 / $139.990',
     limitationVsFigura:
-      '41%–65% menor desembolso mensual, sin reajuste UF ni cobros sorpresa: incluye 9 rubros, IA OCR, F29 en vivo y Portal /q.',
+      '46%–66% menor desembolso mensual en CLP fijo durante 12 meses, con renovación anual ajustada por UF observada del Banco Central: incluye 9 rubros, IA OCR, F29 en vivo y Portal /q.',
     isFigura: true,
   },
 ];
@@ -265,7 +265,7 @@ export const LANDING_FAQS: FaqItem[] = [
     id: 'pricing-clp-khipu',
     question: '¿Los precios están en UF + IVA o en pesos chilenos fijos?',
     answer:
-      'Todos los planes de FIGURA se cobran en CLP fijos con IVA incluido mediante Khipu, a diferencia de los ERPs tradicionales en UF + IVA. Así evita variaciones mensuales por el valor de la UF y conoce de antemano su desembolso exacto.',
+      'Todos los planes de FIGURA se cobran mensualmente en CLP fijos con IVA (19%) incluido vía Khipu durante los 12 meses de cada ciclo anual, evitando variaciones mes a mes por la UF. Al cumplir cada aniversario de 12 meses, la tarifa base en CLP se ajusta exclusivamente según la variación de la UF observada del Banco Central de Chile.',
   },
   {
     id: 'soft-lock-data',

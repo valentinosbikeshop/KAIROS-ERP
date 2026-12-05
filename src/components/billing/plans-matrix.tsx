@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   Check,
   Sparkles,
@@ -21,8 +22,12 @@ import { Badge } from '@/components/ui/badge';
 import { AnimatedNumber } from '@/components/ui/motion-primitives';
 import { PlanDetailModal } from './plan-detail-modal';
 import { cn, formatCLP } from '@/lib/utils';
-import { ALL_MODULE_KEYS, calculateCustomPriceClp } from '@/lib/entitlements';
-import { DEFAULT_UF_RATE_CLP, formatMoney } from '@/lib/finance-core';
+import {
+  ALL_MODULE_KEYS,
+  calculateCustomPriceClp,
+  DEFAULT_UF_BASELINE_CLP,
+} from '@/lib/entitlements';
+import { formatMoney } from '@/lib/finance-core';
 import type { IndustryBlueprint } from '@/lib/industries';
 import type {
   ModuleKey,
@@ -123,6 +128,7 @@ export function PlansMatrix({
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [visibleCount, setVisibleCount] = useState(3);
   const isObsidian = surface === 'obsidian';
+  const useGridLayout = plans.length <= 4;
 
   useEffect(() => {
     const updateVisible = () => {
@@ -215,65 +221,67 @@ export function PlansMatrix({
 
   return (
     <div className="space-y-10">
-      {/* Carrusel de Planes (3 visibles por defecto en desktop con transición suave) */}
+      {/* Grilla 4 columnas para planes estándar (sin ocultar Escala en desktop) o carrusel si > 4 */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3 px-1">
-          <div className="flex items-center gap-2">
-            <span
-              className={cn(
-                'text-xs font-medium tabular-nums',
-                isObsidian ? 'text-[#96A1B5]' : 'text-slate-600'
+        {!useGridLayout && (
+          <div className="flex items-center justify-between gap-3 px-1">
+            <div className="flex items-center gap-2">
+              <span
+                className={cn(
+                  'text-xs font-medium tabular-nums',
+                  isObsidian ? 'text-[#96A1B5]' : 'text-slate-600'
+                )}
+              >
+                Mostrando{' '}
+                <strong className={isObsidian ? 'text-[#EEF1F6]' : 'text-slate-900'}>
+                  {clampedIndex + 1}–{Math.min(plans.length, clampedIndex + visibleCount)}
+                </strong>{' '}
+                de {plans.length} planes
+              </span>
+              {maxCarouselIndex > 0 && (
+                <div className="flex items-center gap-1.5 ml-2">
+                  {Array.from({ length: maxCarouselIndex + 1 }).map((_, dotIdx) => {
+                    const activeDot = dotIdx === clampedIndex;
+                    return (
+                      <button
+                        key={dotIdx}
+                        type="button"
+                        aria-label={`Ver vista ${dotIdx + 1} de planes`}
+                        onClick={() => setCarouselIndex(dotIdx)}
+                        className={cn(
+                          'h-2 rounded-full transition-all duration-300',
+                          activeDot
+                            ? isObsidian
+                              ? 'w-7 bg-[#D8C39E]'
+                              : 'w-7 bg-[#0F172A]'
+                            : isObsidian
+                            ? 'w-2 bg-white/25 hover:bg-white/45'
+                            : 'w-2 bg-slate-300 hover:bg-slate-400'
+                        )}
+                      />
+                    );
+                  })}
+                </div>
               )}
-            >
-              Mostrando{' '}
-              <strong className={isObsidian ? 'text-[#EEF1F6]' : 'text-slate-900'}>
-                {clampedIndex + 1}–{Math.min(plans.length, clampedIndex + visibleCount)}
-              </strong>{' '}
-              de {plans.length} planes
-            </span>
-            {maxCarouselIndex > 0 && (
-              <div className="flex items-center gap-1.5 ml-2">
-                {Array.from({ length: maxCarouselIndex + 1 }).map((_, dotIdx) => {
-                  const activeDot = dotIdx === clampedIndex;
-                  return (
-                    <button
-                      key={dotIdx}
-                      type="button"
-                      aria-label={`Ver vista ${dotIdx + 1} de planes`}
-                      onClick={() => setCarouselIndex(dotIdx)}
-                      className={cn(
-                        'h-2 rounded-full transition-all duration-300',
-                        activeDot
-                          ? isObsidian
-                            ? 'w-7 bg-[#D8C39E]'
-                            : 'w-7 bg-[#0F172A]'
-                          : isObsidian
-                          ? 'w-2 bg-white/25 hover:bg-white/45'
-                          : 'w-2 bg-slate-300 hover:bg-slate-400'
-                      )}
-                    />
-                  );
-                })}
-              </div>
+            </div>
+            {maxCarouselIndex > 0 && clampedIndex < maxCarouselIndex && (
+              <button
+                type="button"
+                onClick={() => setCarouselIndex((prev) => Math.min(maxCarouselIndex, prev + 1))}
+                className={cn(
+                  'hidden sm:inline-flex items-center gap-1 text-xs font-semibold transition-colors',
+                  isObsidian ? 'text-[#D8C39E] hover:text-[#EDE0C8]' : 'text-[#8C6F42] hover:text-slate-900'
+                )}
+              >
+                Ver {plans.length - (clampedIndex + visibleCount)} plan{plans.length - (clampedIndex + visibleCount) > 1 ? 'es' : ''} más
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
             )}
           </div>
-          {maxCarouselIndex > 0 && clampedIndex < maxCarouselIndex && (
-            <button
-              type="button"
-              onClick={() => setCarouselIndex((prev) => Math.min(maxCarouselIndex, prev + 1))}
-              className={cn(
-                'hidden sm:inline-flex items-center gap-1 text-xs font-semibold transition-colors',
-                isObsidian ? 'text-[#D8C39E] hover:text-[#EDE0C8]' : 'text-[#8C6F42] hover:text-slate-900'
-              )}
-            >
-              Ver {plans.length - (clampedIndex + visibleCount)} plan{plans.length - (clampedIndex + visibleCount) > 1 ? 'es' : ''} más
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
+        )}
 
         <div className="relative">
-          {maxCarouselIndex > 0 && clampedIndex > 0 && (
+          {!useGridLayout && maxCarouselIndex > 0 && clampedIndex > 0 && (
             <Button
               type="button"
               variant="outline"
@@ -291,7 +299,7 @@ export function PlansMatrix({
             </Button>
           )}
 
-          {maxCarouselIndex > 0 && clampedIndex < maxCarouselIndex && (
+          {!useGridLayout && maxCarouselIndex > 0 && clampedIndex < maxCarouselIndex && (
             <Button
               type="button"
               variant="outline"
@@ -309,13 +317,21 @@ export function PlansMatrix({
             </Button>
           )}
 
-          <div className="overflow-hidden py-3 px-1 -mx-1">
+          <div className={cn(useGridLayout ? 'py-2' : 'overflow-hidden py-3 px-1 -mx-1')}>
           <div
-            className="flex gap-5 transition-transform duration-500 will-change-transform"
-            style={{
-              transitionTimingFunction: 'cubic-bezier(0.16, 1, 0.3, 1)',
-              transform: `translate3d(calc(-${clampedIndex} * (${100 / visibleCount}% + ${20 / visibleCount}px)), 0, 0)`,
-            }}
+            className={cn(
+              useGridLayout
+                ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch'
+                : 'flex gap-5 transition-transform duration-500 will-change-transform'
+            )}
+            style={
+              useGridLayout
+                ? undefined
+                : {
+                    transitionTimingFunction: 'cubic-bezier(0.16, 1, 0.3, 1)',
+                    transform: `translate3d(calc(-${clampedIndex} * (${100 / visibleCount}% + ${20 / visibleCount}px)), 0, 0)`,
+                  }
+            }
           >
             {plans.map((plan) => {
               const isCurrent = Boolean(currentTier && currentTier === plan.id && !isOnboarding);
@@ -329,11 +345,15 @@ export function PlansMatrix({
                 <div
                   key={plan.id}
                   onClick={() => setDetailPlan(plan)}
-                  style={{
-                    flex: `0 0 calc((100% - ${(visibleCount - 1) * 20}px) / ${visibleCount})`,
-                  }}
+                  style={
+                    useGridLayout
+                      ? undefined
+                      : {
+                          flex: `0 0 calc((100% - ${(visibleCount - 1) * 20}px) / ${visibleCount})`,
+                        }
+                  }
                   className={cn(
-                    'group relative rounded-3xl p-6 flex flex-col justify-between transition-all duration-300 cursor-pointer text-left',
+                    'group relative rounded-3xl p-5 flex flex-col justify-between transition-all duration-300 cursor-pointer text-left',
                     isObsidian
                       ? isRec
                         ? 'obsidian-glass-luxury obsidian-shimmer text-[#EEF1F6]'
@@ -410,9 +430,19 @@ export function PlansMatrix({
                       <span className={cn('text-xs font-medium', isObsidian ? 'text-[#96A1B5]' : 'text-muted-foreground')}>
                         {plan.price_clp === 0
                           ? '/ mes'
-                          : `/ mes · IVA incl. (~${formatMoney(plan.price_clp, 'UF', DEFAULT_UF_RATE_CLP)})`}
+                          : `/ mes · IVA incl. (~${formatMoney(plan.price_clp, 'UF', DEFAULT_UF_BASELINE_CLP)})`}
                       </span>
                     </div>
+                    {plan.price_clp > 0 && (
+                      <p
+                        className={cn(
+                          'text-[10px] font-semibold tracking-[0.04em] mt-1.5',
+                          isObsidian ? 'text-[#D8C39E]' : 'text-[#7A5F36]'
+                        )}
+                      >
+                        CLP fijo 12 meses · Renovación anual según UF observada
+                      </p>
+                    )}
                     <p className={cn('text-[11px] mt-2 leading-relaxed', isObsidian ? 'text-[#96A1B5]' : 'text-muted-foreground')}>
                       {plan.description}
                     </p>
@@ -425,25 +455,44 @@ export function PlansMatrix({
                         <span className={isObsidian ? 'text-[#EEF1F6]/88' : 'text-foreground/85'}>{feat}</span>
                       </li>
                     ))}
-                    {industry?.planSpecialtyFeatures?.[plan.id]?.map((specFeat, sIdx) => (
+                    {industry?.planSpecialtyFeatures?.[plan.id]?.length ? (
                       <li
-                        key={`spec-${sIdx}`}
                         className={cn(
-                          'flex items-start gap-2 rounded-lg border px-2 py-1.5',
+                          'rounded-xl border px-2.5 py-2 space-y-1',
                           isObsidian
                             ? 'bg-[#D8C39E]/[0.08] border-[#D8C39E]/25'
                             : 'bg-[#1261E0]/[0.06] border-[#1261E0]/15'
                         )}
                       >
-                        <Sparkles className={cn('h-3.5 w-3.5 shrink-0 mt-0.5', isObsidian ? 'text-[#D8C39E]' : 'text-[#1261E0]')} />
-                        <span className={cn('font-medium leading-snug', isObsidian ? 'text-[#EDE0C8]' : 'text-[#0F4FB8]')}>
-                          <span className="text-[10px] uppercase tracking-wider font-bold block">
-                            Para {industry.shortName}:
-                          </span>
-                          {specFeat}
+                        <span
+                          className={cn(
+                            'text-[10px] uppercase tracking-wider font-bold flex items-center gap-1.5',
+                            isObsidian ? 'text-[#EDE0C8]' : 'text-[#0F4FB8]'
+                          )}
+                        >
+                          <Sparkles
+                            className={cn(
+                              'h-3 w-3 shrink-0',
+                              isObsidian ? 'text-[#D8C39E]' : 'text-[#1261E0]'
+                            )}
+                          />
+                          Diferencial para {industry.shortName}
                         </span>
+                        <ul
+                          className={cn(
+                            'space-y-1 text-[11px] leading-snug',
+                            isObsidian ? 'text-[#EEF1F6]/90' : 'text-[#0F4FB8]'
+                          )}
+                        >
+                          {industry.planSpecialtyFeatures[plan.id].map((specFeat, sIdx) => (
+                            <li key={`spec-${sIdx}`} className="flex items-start gap-1.5">
+                              <span className="mt-1.5 h-1 w-1 rounded-full bg-current shrink-0 opacity-75" />
+                              <span>{specFeat}</span>
+                            </li>
+                          ))}
+                        </ul>
                       </li>
-                    ))}
+                    ) : null}
                   </ul>
 
                   {missingHighlights.length > 0 && (
@@ -591,7 +640,7 @@ export function PlansMatrix({
             <p className={cn('text-sm max-w-2xl', isObsidian ? 'text-[#96A1B5]' : 'text-muted-foreground')}>
               Parte con la <strong className={isObsidian ? 'text-[#EEF1F6]' : ''}>{baseAddon?.name || 'Plataforma Activa Base'}</strong> (
               <span className={cn('font-semibold tabular-nums', isObsidian ? 'text-[#EDE0C8]' : 'text-foreground')}>
-                {formatCLP(baseAddon?.price_clp ?? 14990)}
+                {formatCLP(baseAddon?.price_clp ?? 16990)}
               </span>
               /mes) y enciende exclusivamente los módulos que su operación necesita hoy. Si arma un paquete grande, le avisamos cuando le conviene más un plan cerrado.
             </p>
@@ -813,10 +862,10 @@ export function PlansMatrix({
 
         <div className={cn('flex flex-wrap items-center justify-between gap-3 pt-2 text-xs', isObsidian ? 'text-[#96A1B5]' : 'text-muted-foreground')}>
           <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className={cn('h-4 w-4', isObsidian ? 'text-[#4FA88B]' : 'text-[#467366]')} />
+            <ShieldCheck className={cn('h-4 w-4 shrink-0', isObsidian ? 'text-[#4FA88B]' : 'text-[#467366]')} />
             {khipuReady ? (
               <>
-                Pagos procesados mediante transferencia bancaria certificada por <strong className={isObsidian ? 'text-[#EEF1F6]' : ''}>Khipu</strong>.
+                Pagos en CLP fijo 12 meses vía <strong className={isObsidian ? 'text-[#EEF1F6]' : ''}>Khipu</strong>; renovación anual según UF observada (Banco Central).
               </>
             ) : (
               <>
@@ -824,8 +873,27 @@ export function PlansMatrix({
               </>
             )}
           </span>
-          <span>
-            Si decide pausar su pago, su historial nunca se elimina (solo se restringen módulos premium).
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>Si decide pausar su pago, su historial nunca se elimina (Soft-Lock).</span>
+            <Link
+              href="/terms"
+              className={cn(
+                'underline underline-offset-2 font-medium',
+                isObsidian ? 'text-[#D8C39E] hover:text-[#EDE0C8]' : 'text-slate-700 hover:text-slate-950'
+              )}
+            >
+              Términos
+            </Link>
+            <span>·</span>
+            <Link
+              href="/privacy"
+              className={cn(
+                'underline underline-offset-2 font-medium',
+                isObsidian ? 'text-[#D8C39E] hover:text-[#EDE0C8]' : 'text-slate-700 hover:text-slate-950'
+              )}
+            >
+              Privacidad
+            </Link>
           </span>
         </div>
       </div>

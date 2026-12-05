@@ -10,11 +10,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { ChileanNumberInput } from '@/components/ui/chilean-number-input'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { MasterCost, HonorariosRetentionPolicy } from '@/types'
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config'
+import { useFxRates } from '@/hooks/use-fx-rates'
 import { createClient } from '@/lib/supabase/client'
 import {
   formatCLP,
@@ -31,8 +33,6 @@ import {
 } from '@/lib/cost-metadata'
 import {
   applyRetentionPolicy,
-  DEFAULT_UF_RATE_CLP,
-  DEFAULT_USD_RATE_CLP,
   formatMoney,
 } from '@/lib/finance-core'
 import { Users, Wrench, Utensils, Truck, Receipt, FileText, Info } from 'lucide-react'
@@ -79,17 +79,21 @@ export function CostFormDialog({
   const [cleanDetail, setCleanDetail] = useState('')
   const [costo, setCosto] = useState<number>(0)
   const [ganancia, setGanancia] = useState<number>(0)
-  const [costoInput, setCostoInput] = useState<string>('0')
-  const [gananciaInput, setGananciaInput] = useState<string>('0')
-  const [margenInput, setMargenInput] = useState<string>('0')
-  const [totalInput, setTotalInput] = useState<string>('0')
+  const [costoInput, setCostoInput] = useState<number | null>(0)
+  const [gananciaInput, setGananciaInput] = useState<number | null>(0)
+  const [margenInput, setMargenInput] = useState<number | null>(0)
+  const [totalInput, setTotalInput] = useState<number | null>(0)
 
+  const fx = useFxRates({
+    fallbackUf: organization?.uf_rate_clp || organization?.bank_info?.__saas_config?.uf_rate_clp,
+    fallbackUsd: organization?.usd_rate_clp || organization?.bank_info?.__saas_config?.usd_rate_clp,
+  })
   const currencyRates = useMemo(
     () => ({
-      uf: organization?.uf_rate_clp || organization?.bank_info?.__saas_config?.uf_rate_clp || DEFAULT_UF_RATE_CLP,
-      usd: organization?.usd_rate_clp || organization?.bank_info?.__saas_config?.usd_rate_clp || DEFAULT_USD_RATE_CLP,
+      uf: fx.ufClp,
+      usd: fx.usdClp,
     }),
-    [organization]
+    [fx.ufClp, fx.usdClp]
   )
 
   const resourceOptions: {
@@ -125,10 +129,10 @@ export function CostFormDialog({
 
   const syncNumericInputs = (nextCosto: number, nextGanancia: number, docType: 'factura' | 'boleta', ivaVenta: boolean) => {
     const fin = calculateFinancials(nextCosto, nextGanancia, docType, ivaVenta, false)
-    setCostoInput(String(nextCosto))
-    setGananciaInput(String(nextGanancia))
-    setMargenInput(String(fin.margen))
-    setTotalInput(String(fin.valorTotal))
+    setCostoInput(nextCosto)
+    setGananciaInput(nextGanancia)
+    setMargenInput(fin.margen)
+    setTotalInput(fin.valorTotal)
   }
 
   useEffect(() => {
@@ -233,8 +237,8 @@ export function CostFormDialog({
     syncNumericInputs(costo, ganancia, nextDoc, aplicaIvaVenta)
   }
 
-  const handleStaffCountChange = (val: string) => {
-    const nextCount = Math.max(1, parseInt(val, 10) || 1)
+  const handleStaffCountChange = (val: number | null) => {
+    const nextCount = Math.max(1, Math.round(val ?? 1))
     setStaffCount(nextCount)
     if (costPerPerson > 0) {
       const nextCosto = nextCount * costPerPerson
@@ -243,47 +247,47 @@ export function CostFormDialog({
     }
   }
 
-  const handleCostPerPersonChange = (val: string) => {
-    const nextPerPerson = Math.max(0, parseInt(val, 10) || 0)
+  const handleCostPerPersonChange = (val: number | null) => {
+    const nextPerPerson = Math.max(0, Math.round(val ?? 0))
     setCostPerPerson(nextPerPerson)
     const nextCosto = nextPerPerson * Math.max(1, staffCount)
     setCosto(nextCosto)
     syncNumericInputs(nextCosto, ganancia, tipoDocCosto, aplicaIvaVenta)
   }
 
-  const handleCostoTotalChange = (val: string) => {
+  const handleCostoTotalChange = (val: number | null) => {
     setCostoInput(val)
-    if (val.trim() === '') {
+    if (val === null) {
       setCosto(0)
       return
     }
-    const nextCost = Math.max(0, parseInt(val, 10) || 0)
+    const nextCost = Math.max(0, Math.round(val))
     setCosto(nextCost)
     if (resourceType === 'personal') {
       setCostPerPerson(Math.round(nextCost / Math.max(1, staffCount)))
     }
     const fin = calculateFinancials(nextCost, ganancia, tipoDocCosto, aplicaIvaVenta, false)
-    setMargenInput(String(fin.margen))
-    setTotalInput(String(fin.valorTotal))
+    setMargenInput(fin.margen)
+    setTotalInput(fin.valorTotal)
   }
 
-  const handleGananciaChange = (val: string) => {
+  const handleGananciaChange = (val: number | null) => {
     setGananciaInput(val)
-    if (val.trim() === '') {
+    if (val === null) {
       setGanancia(0)
       return
     }
-    const nextGanancia = parseInt(val, 10) || 0
+    const nextGanancia = Math.round(val)
     setGanancia(nextGanancia)
     const fin = calculateFinancials(costo, nextGanancia, tipoDocCosto, aplicaIvaVenta, false)
-    setMargenInput(String(fin.margen))
-    setTotalInput(String(fin.valorTotal))
+    setMargenInput(fin.margen)
+    setTotalInput(fin.valorTotal)
   }
 
-  const handleMarginChange = (val: string) => {
+  const handleMarginChange = (val: number | null) => {
     setMargenInput(val)
-    if (val.trim() === '') return
-    const nextMargin = Math.max(0, parseFloat(val) || 0)
+    if (val === null) return
+    const nextMargin = Math.max(0, val)
     const fin = calculateFinancialsFromMargin(
       costo,
       nextMargin,
@@ -292,18 +296,18 @@ export function CostFormDialog({
       false
     )
     setGanancia(fin.ganancia)
-    setGananciaInput(String(fin.ganancia))
-    setTotalInput(String(fin.valorTotal))
+    setGananciaInput(fin.ganancia)
+    setTotalInput(fin.valorTotal)
   }
 
-  const handleValorTotalChange = (val: string) => {
+  const handleValorTotalChange = (val: number | null) => {
     setTotalInput(val)
-    if (val.trim() === '') return
-    const total = Math.max(0, parseInt(val, 10) || 0)
+    if (val === null) return
+    const total = Math.max(0, Math.round(val))
     const fin = calculateGananciaFromTotal(costo, total, tipoDocCosto, aplicaIvaVenta, false)
     setGanancia(fin.ganancia)
-    setGananciaInput(String(fin.ganancia))
-    setMargenInput(String(fin.margen))
+    setGananciaInput(fin.ganancia)
+    setMargenInput(fin.margen)
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -433,23 +437,23 @@ export function CostFormDialog({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="grid gap-1">
                   <Label htmlFor="staffCount" className="text-[11px]">N° Personas</Label>
-                  <Input
+                  <ChileanNumberInput
                     id="staffCount"
-                    type="number"
+                    decimals={0}
                     min={1}
                     value={staffCount}
-                    onChange={(e) => handleStaffCountChange(e.target.value)}
+                    onValueChange={handleStaffCountChange}
                     className="h-8 text-xs bg-background"
                   />
                 </div>
                 <div className="grid gap-1">
                   <Label htmlFor="costPerPerson" className="text-[11px]">Costo c/u ($)</Label>
-                  <Input
+                  <ChileanNumberInput
                     id="costPerPerson"
-                    type="number"
+                    decimals={0}
                     min={0}
                     value={costPerPerson}
-                    onChange={(e) => handleCostPerPersonChange(e.target.value)}
+                    onValueChange={handleCostPerPersonChange}
                     className="h-8 text-xs bg-background"
                   />
                 </div>
@@ -616,44 +620,45 @@ export function CostFormDialog({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="grid gap-1.5">
               <Label htmlFor="costo" className="text-xs">Costo Compra ($)</Label>
-              <Input
+              <ChileanNumberInput
                 id="costo"
-                type="number"
+                decimals={0}
                 min={0}
                 value={costoInput}
-                onChange={(e) => handleCostoTotalChange(e.target.value)}
+                onValueChange={handleCostoTotalChange}
                 required
               />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="ganancia" className="text-xs">Ganancia Neta ($)</Label>
-              <Input
+              <ChileanNumberInput
                 id="ganancia"
-                type="number"
+                decimals={0}
+                allowNegative
                 value={gananciaInput}
-                onChange={(e) => handleGananciaChange(e.target.value)}
+                onValueChange={handleGananciaChange}
                 required
               />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="margen" className="text-xs">Markup s/ Costo (%)</Label>
-              <Input
+              <ChileanNumberInput
                 id="margen"
-                type="number"
-                step="0.1"
+                decimals={1}
+                step={0.1}
                 min={0}
                 value={margenInput}
-                onChange={(e) => handleMarginChange(e.target.value)}
+                onValueChange={handleMarginChange}
               />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="valor_total" className="text-xs">Total Cliente ($)</Label>
-              <Input
+              <ChileanNumberInput
                 id="valor_total"
-                type="number"
+                decimals={0}
                 min={0}
                 value={totalInput}
-                onChange={(e) => handleValorTotalChange(e.target.value)}
+                onValueChange={handleValorTotalChange}
               />
               <span className="text-[10px] text-muted-foreground font-mono tabular-nums">
                 {formatMoney(breakdown.valorTotalVenta, 'UF', currencyRates)} · {formatMoney(breakdown.valorTotalVenta, 'USD', currencyRates)}

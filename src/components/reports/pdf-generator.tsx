@@ -1,40 +1,55 @@
 'use client';
 
 import { jsPDF } from 'jspdf';
-import { EventItem, Event } from '@/types';
+import { EventItem, Event, QuoteCurrency } from '@/types';
 import { useUser } from '@/hooks/use-user';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import {
   computeItemFinancials,
   computeProjectFinancials,
+  formatMoney,
   isBudgetLineItem,
+  type CurrencyRates,
 } from '@/lib/finance-core';
 import { brandingCapabilities } from '@/lib/plan-guards';
 import { can } from '@/lib/rbac';
 import { formatCLP, formatPercentage, formatDateCL } from '@/lib/utils';
-import { tryAddOrgLogoToPdf } from '@/lib/pdf-logo';
+import { formatSantiagoLocaleDate } from '@/lib/santiago-date';
+import { canRenderOrgLogo, drawOrgLogoInPdf } from '@/lib/pdf-logo';
 import { Button } from '@/components/ui/button';
 import { Download, Loader2 } from 'lucide-react';
 import { useState } from 'react';
 
 export function PdfGenerator({ event, items }: { event: Event; items: EventItem[] }) {
   const [loading, setLoading] = useState(false);
-  const { organization, profile } = useUser();
-  const { entitlements, isDuoExempt, terms } = useWorkspaceConfig();
+  const { organization: userOrg, profile } = useUser();
+  const { entitlements, isDuoExempt, terms, organization: wsOrg } = useWorkspaceConfig();
+  const organization = userOrg || wsOrg;
   const caps = brandingCapabilities(entitlements);
   const canViewMargins = isDuoExempt || can(profile, 'view_costs_margins', entitlements);
 
   const orgTitle = (organization?.name || 'FIGURA').toUpperCase();
   const orgFooter = organization?.name || 'FIGURA';
+  const currency: QuoteCurrency = event.currency || 'CLP';
+  const exchangeRate = Number(event.exchange_rate || 1);
+  const hasForeignCurrency = currency !== 'CLP' && exchangeRate > 1;
+  const currencyRates: CurrencyRates = {
+    uf: currency === 'UF' ? exchangeRate : organization?.uf_rate_clp,
+    usd: currency === 'USD' ? exchangeRate : organization?.usd_rate_clp,
+  };
+  const fmtMoney = (amountClp: number) =>
+    currency === 'CLP'
+      ? formatCLP(amountClp)
+      : formatMoney(amountClp, currency, currencyRates);
 
   const generatePDF = async () => {
     setLoading(true);
     try {
       const doc = new jsPDF('p', 'mm', 'letter');
-      const dateStr = new Date().toLocaleDateString('es-CL');
+      const dateStr = formatSantiagoLocaleDate(new Date(), 'short');
 
-      if (caps.logo) {
-        tryAddOrgLogoToPdf(doc, organization?.logo_url, 20, 12, 13);
+      if (canRenderOrgLogo(entitlements)) {
+        await drawOrgLogoInPdf(doc, organization?.logo_url, 20, 10, 28, 14);
       }
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(20);
@@ -62,6 +77,9 @@ export function PdfGenerator({ event, items }: { event: Event; items: EventItem[
       doc.text(`${terms.clientLabel}: ${event.client_company || 'N/A'}`, 20, 62);
       doc.text(`Fecha: ${eventDate}`, 20, 68);
       doc.text(`${terms.locationLabel}: ${event.location || 'N/A'}`, 20, 74);
+      if (hasForeignCurrency) {
+        doc.text(`Moneda: ${currency} (1 ${currency} = ${formatCLP(exchangeRate)})`, 112, 68);
+      }
 
       const activeTaxRegime = event.tax_regime || organization?.tax_regime || 'afecto_iva';
       const honorariosPolicy = organization?.honorarios_retention_policy || 'contractor';
@@ -101,7 +119,7 @@ export function PdfGenerator({ event, items }: { event: Event; items: EventItem[
       }
       doc.text('Neto Tot.', cols.neto, y);
       doc.text('IVA Tot.', cols.iva, y);
-      doc.text('Total', cols.total, y, { align: 'right' });
+      doc.text(hasForeignCurrency ? `Total (${currency})` : 'Total', cols.total, y, { align: 'right' });
 
       doc.setLineWidth(0.2);
       doc.line(20, y + 2, 196, y + 2);
@@ -119,12 +137,12 @@ export function PdfGenerator({ event, items }: { event: Event; items: EventItem[
         doc.text(detalleText, cols.detalle, y);
         doc.text(String(fin.cantidad), cols.cant, y);
         if (canViewMargins) {
-          doc.text(formatCLP(fin.costoBruto), cols.costo, y);
-          doc.text(formatCLP(fin.utilidadNeta), cols.utilidad, y);
+          doc.text(fmtMoney(fin.costoBruto), cols.costo, y);
+          doc.text(fmtMoney(fin.utilidadNeta), cols.utilidad, y);
         }
-        doc.text(formatCLP(fin.ventaNeta), cols.neto, y);
-        doc.text(fin.isExemptSale ? 'Exento' : formatCLP(fin.ivaDebito), cols.iva, y);
-        doc.text(formatCLP(fin.ventaTotal), cols.total, y, { align: 'right' });
+        doc.text(fmtMoney(fin.ventaNeta), cols.neto, y);
+        doc.text(fin.isExemptSale ? 'Exento' : fmtMoney(fin.ivaDebito), cols.iva, y);
+        doc.text(fmtMoney(fin.ventaTotal), cols.total, y, { align: 'right' });
 
         y += 6;
         if (y > 245) {
@@ -148,36 +166,36 @@ export function PdfGenerator({ event, items }: { event: Event; items: EventItem[
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8.5);
 
-        doc.text(`Total Costo Neto (ex-IVA): ${formatCLP(projectFin.costoNetoTotal)}`, 20, y);
-        doc.text(`Total Costo Bruto: ${formatCLP(projectFin.costoBrutoTotal)}`, 112, y);
+        doc.text(`Total Costo Neto (ex-IVA): ${fmtMoney(projectFin.costoNetoTotal)}`, 20, y);
+        doc.text(`Total Costo Bruto: ${fmtMoney(projectFin.costoBrutoTotal)}`, 112, y);
         y += 5.5;
 
-        doc.text(`Facturación Neta (ex-IVA): ${formatCLP(projectFin.facturacionNeta)}`, 20, y);
-        doc.text(`Facturación Bruta c/IVA: ${formatCLP(projectFin.facturacionBruta)}`, 112, y);
+        doc.text(`Facturación Neta (ex-IVA): ${fmtMoney(projectFin.facturacionNeta)}`, 20, y);
+        doc.text(`Facturación Bruta c/IVA: ${fmtMoney(projectFin.facturacionBruta)}`, 112, y);
         y += 5.5;
 
-        doc.text(`IVA Débito: ${formatCLP(projectFin.ivaDebito)}`, 20, y);
-        doc.text(`IVA Crédito Real: -${formatCLP(projectFin.ivaCredito)}`, 112, y);
+        doc.text(`IVA Débito: ${fmtMoney(projectFin.ivaDebito)}`, 20, y);
+        doc.text(`IVA Crédito Real: -${fmtMoney(projectFin.ivaCredito)}`, 112, y);
         y += 5.5;
 
         doc.setFont('helvetica', 'bold');
-        doc.text(`Utilidad Neta Real (ex-IVA): ${formatCLP(projectFin.utilidadNeta)}`, 20, y);
+        doc.text(`Utilidad Neta Real (ex-IVA): ${fmtMoney(projectFin.utilidadNeta)}`, 20, y);
         doc.text(`Margen s/ Venta: ${formatPercentage(projectFin.margenVentaPct)}`, 112, y);
         y += 8;
 
         doc.text('Ejecución Real de Caja (Abonos & Gastos Rendidos)', 20, y);
         y += 5.5;
         doc.setFont('helvetica', 'normal');
-        doc.text(`Abonos Recibidos: ${formatCLP(projectFin.executed.abonosBrutos)}`, 20, y);
-        doc.text(`Gastos Reales: ${formatCLP(projectFin.executed.gastosBrutos)}`, 112, y);
+        doc.text(`Abonos Recibidos: ${fmtMoney(projectFin.executed.abonosBrutos)}`, 20, y);
+        doc.text(`Gastos Reales: ${fmtMoney(projectFin.executed.gastosBrutos)}`, 112, y);
         y += 5.5;
         doc.text(
-          `Retención Honorarios 15,25%: ${formatCLP(projectFin.executed.retencionHonorariosTotal)}`,
+          `Retención Honorarios 15,25%: ${fmtMoney(projectFin.executed.retencionHonorariosTotal)}`,
           20,
           y
         );
         doc.text(
-          `Caja Neta Ejecutada: ${formatCLP(projectFin.executed.cajaNetaEjecutada)}`,
+          `Caja Neta Ejecutada: ${fmtMoney(projectFin.executed.cajaNetaEjecutada)}`,
           112,
           y
         );

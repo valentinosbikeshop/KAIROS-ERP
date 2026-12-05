@@ -24,10 +24,11 @@ import { getColumns } from './columns'
 import { MasterCost, QuoteCurrency } from '@/types'
 import { computeCostTaxBreakdown, CostResourceType, RESOURCE_TYPE_LABELS } from '@/lib/cost-metadata'
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config'
+import { useFxRates } from '@/hooks/use-fx-rates'
 import { useUser } from '@/hooks/use-user'
 import { can } from '@/lib/rbac'
-import { DEFAULT_UF_RATE_CLP, DEFAULT_USD_RATE_CLP } from '@/lib/finance-core'
-import { Receipt, Search } from 'lucide-react'
+import { formatChileanNumber } from '@/lib/chilean-number'
+import { Receipt, RefreshCw, Search } from 'lucide-react'
 
 interface CostsTableProps {
   data: MasterCost[]
@@ -49,12 +50,16 @@ export function CostsTable({ data, onEdit, onDelete, canEdit }: CostsTableProps)
 
   const retentionPolicy =
     organization?.bank_info?.__saas_config?.honorarios_retention_policy || 'contractor'
+  const fx = useFxRates({
+    fallbackUf: organization?.uf_rate_clp || organization?.bank_info?.__saas_config?.uf_rate_clp,
+    fallbackUsd: organization?.usd_rate_clp || organization?.bank_info?.__saas_config?.usd_rate_clp,
+  })
   const currencyRates = useMemo(
     () => ({
-      uf: organization?.uf_rate_clp || organization?.bank_info?.__saas_config?.uf_rate_clp || DEFAULT_UF_RATE_CLP,
-      usd: organization?.usd_rate_clp || organization?.bank_info?.__saas_config?.usd_rate_clp || DEFAULT_USD_RATE_CLP,
+      uf: fx.ufClp,
+      usd: fx.usdClp,
     }),
-    [organization]
+    [fx.ufClp, fx.usdClp]
   )
 
   const insumoLabel =
@@ -192,6 +197,29 @@ export function CostsTable({ data, onEdit, onDelete, canEdit }: CostsTableProps)
               </button>
             ))}
           </div>
+
+          {currency !== 'CLP' && (
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-background px-2.5 py-1 text-[11px] text-muted-foreground">
+              <span className="font-mono tabular-nums font-medium text-foreground">
+                1 {currency} = ${formatChileanNumber(currency === 'UF' ? fx.ufClp : fx.usdClp, 2)}
+              </span>
+              <span className="hidden sm:inline text-[10px]">
+                · {fx.date}{fx.stale ? ' (ref.)' : ''}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => fx.refresh()}
+                disabled={fx.refreshing}
+                className="h-6 px-1.5 text-[11px] font-medium gap-1 text-primary hover:text-primary"
+                title="Actualizar tasa del día"
+              >
+                <RefreshCw className={`h-3 w-3 ${fx.refreshing ? 'animate-spin' : ''}`} />
+                <span>Actualizar tasa del día</span>
+              </Button>
+            </div>
+          )}
 
           <Button
             type="button"

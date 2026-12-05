@@ -17,6 +17,8 @@ import {
 } from '@/lib/finance-core';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import { logAudit } from '@/lib/audit';
+import { parseChileanNumberOrZero } from '@/lib/chilean-number';
+import { getSantiagoDateString } from '@/lib/santiago-date';
 import { cn, formatCLP, parseDateSafe } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -46,29 +48,9 @@ interface BankReconcilerProps {
 }
 
 function normalizeChileanNumber(raw: unknown): number {
-  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
-  const s = String(raw || '').trim();
-  if (!s) return 0;
-  const isParenNegative = s.startsWith('(') && s.endsWith(')');
-  const stripped = s.replace(/[$\s()]/g, '');
-  // Si tiene punto como separador de miles y opcional coma decimal: 1.250.000,50
-  const hasComma = stripped.includes(',');
-  const hasDot = stripped.includes('.');
-  let normalized = stripped;
-  if (hasComma && hasDot) {
-    normalized = stripped.replace(/\./g, '').replace(',', '.');
-  } else if (hasDot) {
-    const parts = stripped.split('.');
-    // En CLP los montos suelen usar puntos de miles (3 dígitos tras cada punto)
-    if (parts.length > 2 || (parts[1] && parts[1].length === 3)) {
-      normalized = stripped.replace(/\./g, '');
-    }
-  } else if (hasComma) {
-    normalized = stripped.replace(',', '.');
-  }
-  const num = Number(normalized.replace(/[^0-9.-]/g, ''));
-  if (!Number.isFinite(num)) return 0;
-  return isParenNegative ? -Math.abs(num) : num;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+  if (typeof raw === 'string') return parseChileanNumberOrZero(raw);
+  return 0;
 }
 
 function normalizeChileanDate(raw: unknown): string {
@@ -87,7 +69,7 @@ function normalizeChileanDate(raw: unknown): string {
     const yyyy = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
     return `${yyyy}-${mm}-${dd}`;
   }
-  return new Date().toISOString().slice(0, 10);
+  return getSantiagoDateString();
 }
 
 function scoreEventMatch(
@@ -164,8 +146,8 @@ export function BankReconciler({ events, onReconciled }: BankReconcilerProps) {
       const pEx = parseDateSafe(ex.fecha);
       if (!pEx.year) return false;
       const diffDays = Math.abs(
-        new Date(pTarget.year, pTarget.month - 1, pTarget.day).getTime() -
-          new Date(pEx.year, pEx.month - 1, pEx.day).getTime()
+        Date.UTC(pTarget.year, pTarget.month - 1, pTarget.day) -
+          Date.UTC(pEx.year, pEx.month - 1, pEx.day)
       );
       return diffDays <= 86400 * 1000;
     });
@@ -180,7 +162,7 @@ export function BankReconciler({ events, onReconciled }: BankReconcilerProps) {
 
     const firstEv = activeEvents[0];
     const secondEv = activeEvents[1] || firstEv;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getSantiagoDateString();
 
     const samples: Omit<ParsedMovementRow, 'selected' | 'isDuplicate'>[] = [
       {

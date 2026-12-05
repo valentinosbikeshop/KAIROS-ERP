@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { cn, formatCLP, formatDateCL, getMonthName, parseDateSafe } from '@/lib/utils';
+import { getSantiagoDateParts } from '@/lib/santiago-date';
 import { EVENT_STATUS_LABELS } from '@/lib/constants';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -113,8 +114,8 @@ export function ResourceCalendar({
     if (upcoming.length > 0) {
       return { year: upcoming[0].year, month: upcoming[0].month };
     }
-    const now = new Date();
-    return { year: now.getFullYear(), month: now.getMonth() + 1 };
+    const now = getSantiagoDateParts();
+    return { year: now.year, month: now.month };
   }, [activeEvents]);
 
   const [cursorYear, setCursorYear] = useState(initialAnchor.year);
@@ -262,9 +263,9 @@ export function ResourceCalendar({
               variant="outline"
               size="sm"
               onClick={() => {
-                const now = new Date();
-                setCursorYear(now.getFullYear());
-                setCursorMonth(now.getMonth() + 1);
+                const now = getSantiagoDateParts();
+                setCursorYear(now.year);
+                setCursorMonth(now.month);
                 setSelectedDate(null);
               }}
             >

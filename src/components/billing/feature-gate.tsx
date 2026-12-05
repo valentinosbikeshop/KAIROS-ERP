@@ -5,6 +5,9 @@ import { Lock, Sparkles, ArrowUpRight, ShieldAlert, Crown, Layers } from 'lucide
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import { useUser } from '@/hooks/use-user';
+import { DEFAULT_PLANS } from '@/lib/entitlements';
+import { switchLocalDemoPlan, type DemoPlanTier } from '@/lib/supabase/local-demo-client';
 import type { ResolvedEntitlements } from '@/types';
 import type { SubscriptionTier } from '@/types/database';
 
@@ -12,21 +15,44 @@ interface FeatureLockCardProps {
   title: string;
   description: string;
   requiredPlanLabel?: string;
+  requiredTier?: DemoPlanTier;
   isExpiredLock?: boolean;
   compact?: boolean;
   className?: string;
+}
+
+function inferRequiredDemoTier(
+  requiredTier?: DemoPlanTier,
+  requiredPlanLabel?: string
+): DemoPlanTier {
+  if (requiredTier) return requiredTier;
+  const label = (requiredPlanLabel || '').toLowerCase();
+  if (label.includes('escala') || label.includes('scale') || label.includes('corporativo')) {
+    return 'scale';
+  }
+  if (label.includes('esencial') || label.includes('essential')) {
+    return 'essential';
+  }
+  return 'growth';
 }
 
 export function FeatureLockCard({
   title,
   description,
   requiredPlanLabel = 'Crecimiento Inteligente IA',
+  requiredTier,
   isExpiredLock = false,
   compact = false,
   className,
 }: FeatureLockCardProps) {
+  const { isDemo } = useUser();
+  const targetTier = inferRequiredDemoTier(requiredTier, requiredPlanLabel);
+  const targetPlanName =
+    DEFAULT_PLANS.find((p) => p.id === targetTier)?.name || requiredPlanLabel;
+
   return (
     <div
+      data-tour-id="feature-lock-card"
       className={cn(
         'relative overflow-hidden rounded-2xl border border-slate-200/80 glass-card',
         compact ? 'p-4' : 'p-6',
@@ -63,16 +89,36 @@ export function FeatureLockCard({
           </div>
         </div>
 
-        <Link href="/billing" className="shrink-0">
-          <Button
-            size="sm"
-            className="tactile-press bg-slate-900 hover:bg-slate-800 text-white gap-1.5 font-semibold"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-            {isExpiredLock ? 'Reactivar Plan' : 'Activar Módulo'}
-            <ArrowUpRight className="h-3.5 w-3.5" />
-          </Button>
-        </Link>
+        {isDemo ? (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => switchLocalDemoPlan(targetTier)}
+              className="tactile-press bg-slate-900 hover:bg-slate-800 text-white gap-1.5 font-semibold"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+              Probar en Plan {targetPlanName}
+            </Button>
+            <Link href="/welcome#planes">
+              <Button type="button" size="sm" variant="outline" className="gap-1 text-xs">
+                Planes
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Button>
+            </Link>
+          </div>
+        ) : (
+          <Link href="/billing" className="shrink-0">
+            <Button
+              size="sm"
+              className="tactile-press bg-slate-900 hover:bg-slate-800 text-white gap-1.5 font-semibold"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+              {isExpiredLock ? 'Reactivar Plan' : 'Activar Módulo'}
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </Button>
+          </Link>
+        )}
       </div>
     </div>
   );

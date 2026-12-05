@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ChileanNumberInput } from '@/components/ui/chilean-number-input';
 import { Label } from '@/components/ui/label';
 import {
   Edit2,
@@ -27,11 +28,13 @@ import {
   Hash,
   Tag,
   Receipt,
+  RefreshCw,
+  Landmark,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
+import { useFxRates } from '@/hooks/use-fx-rates';
 import { canUseModule, requiredPlanForModule } from '@/lib/plan-guards';
-import { DEFAULT_UF_RATE_CLP, DEFAULT_USD_RATE_CLP } from '@/lib/finance-core';
 import {
   getBaseQuantityConfig,
   getProjectTypeOptions,
@@ -55,6 +58,11 @@ export function EditEventDialog({ event, onUpdate }: EditEventDialogProps) {
   const baseQtyCfg = getBaseQuantityConfig(industry.id);
   const projectTypeOptions = getProjectTypeOptions(industry.id);
 
+  const fx = useFxRates({
+    fallbackUf: organization?.uf_rate_clp,
+    fallbackUsd: organization?.usd_rate_clp,
+  });
+
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -66,15 +74,27 @@ export function EditEventDialog({ event, onUpdate }: EditEventDialogProps) {
     event_date: event.event_date || '',
     description: event.description || '',
     has_retail_sales: event.has_retail_sales || false,
+    include_company_bank_details: Boolean(event.include_company_bank_details),
     currency: (event.currency || 'CLP') as QuoteCurrency,
-    exchange_rate: String(event.exchange_rate || 1),
-    base_quantity: event.base_quantity ? String(event.base_quantity) : '',
+    exchange_rate: Number(event.exchange_rate) || 1,
+    base_quantity: event.base_quantity ? Number(event.base_quantity) : null as number | null,
     project_type: event.project_type || projectTypeOptions[0] || '',
     tax_regime: (event.tax_regime || organization?.tax_regime || 'afecto_iva') as TaxRegime,
   });
 
   useEffect(() => {
     if (open) {
+      const evCurrency = (event.currency || 'CLP') as QuoteCurrency;
+      const existingRate = Number(event.exchange_rate);
+      const initialRate =
+        evCurrency === 'CLP'
+          ? 1
+          : Number.isFinite(existingRate) && existingRate > 1
+          ? existingRate
+          : evCurrency === 'UF'
+          ? fx.ufClp
+          : fx.usdClp;
+
       setFormData({
         name: event.name || '',
         client_company: event.client_company || '',
@@ -82,29 +102,16 @@ export function EditEventDialog({ event, onUpdate }: EditEventDialogProps) {
         event_date: event.event_date || '',
         description: event.description || '',
         has_retail_sales: event.has_retail_sales || false,
-        currency: (event.currency || 'CLP') as QuoteCurrency,
-        exchange_rate: String(
-          event.exchange_rate ||
-            (event.currency === 'UF'
-              ? organization?.uf_rate_clp ?? DEFAULT_UF_RATE_CLP
-              : event.currency === 'USD'
-              ? organization?.usd_rate_clp ?? DEFAULT_USD_RATE_CLP
-              : 1)
-        ),
-        base_quantity: event.base_quantity ? String(event.base_quantity) : '',
+        include_company_bank_details: Boolean(event.include_company_bank_details),
+        currency: evCurrency,
+        exchange_rate: initialRate,
+        base_quantity: event.base_quantity ? Number(event.base_quantity) : null,
         project_type: event.project_type || projectTypeOptions[0] || '',
         tax_regime: (event.tax_regime || organization?.tax_regime || 'afecto_iva') as TaxRegime,
       });
       setErrorMsg(null);
     }
-  }, [
-    open,
-    event,
-    organization?.uf_rate_clp,
-    organization?.usd_rate_clp,
-    organization?.tax_regime,
-    projectTypeOptions,
-  ]);
+  }, [open, event, organization?.tax_regime]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!open || !formData.event_date) {
@@ -166,8 +173,8 @@ export function EditEventDialog({ event, onUpdate }: EditEventDialogProps) {
       const parsedRate =
         formData.currency === 'CLP' ? 1 : Math.max(1, Number(formData.exchange_rate) || 1);
       const parsedBaseQty =
-        formData.base_quantity.trim() !== ''
-          ? Math.max(1, Number(formData.base_quantity) || 0)
+        formData.base_quantity !== null && formData.base_quantity >= 1
+          ? Math.round(formData.base_quantity)
           : null;
 
       let { data, error } = await (supabase.from('events') as any)
@@ -180,6 +187,7 @@ export function EditEventDialog({ event, onUpdate }: EditEventDialogProps) {
           month,
           year,
           has_retail_sales: canUseConsolidation ? formData.has_retail_sales : false,
+          include_company_bank_details: formData.include_company_bank_details,
           currency: formData.currency,
           exchange_rate: parsedRate,
           base_quantity: parsedBaseQty,
@@ -193,6 +201,7 @@ export function EditEventDialog({ event, onUpdate }: EditEventDialogProps) {
       if (
         error &&
         (error.message?.includes('has_retail_sales') ||
+          error.message?.includes('include_company_bank_details') ||
           error.message?.includes('currency') ||
           error.message?.includes('exchange_rate') ||
           error.message?.includes('base_quantity') ||
@@ -334,13 +343,13 @@ export function EditEventDialog({ event, onUpdate }: EditEventDialogProps) {
                   {baseQtyCfg.label}
                 </Label>
                 <div className="relative">
-                  <Input
+                  <ChileanNumberInput
                     id="edit-base_quantity"
-                    type="number"
+                    decimals={0}
                     min={1}
                     value={formData.base_quantity}
-                    onChange={(e) =>
-                      setFormData((prev) => ({ ...prev, base_quantity: e.target.value }))
+                    onValueChange={(val) =>
+                      setFormData((prev) => ({ ...prev, base_quantity: val }))
                     }
                     placeholder={baseQtyCfg.placeholder}
                     className="rounded-xl pr-14"
@@ -386,11 +395,7 @@ export function EditEventDialog({ event, onUpdate }: EditEventDialogProps) {
                   onChange={(e) => {
                     const next = e.target.value as QuoteCurrency;
                     const nextRate =
-                      next === 'UF'
-                        ? String(organization?.uf_rate_clp ?? DEFAULT_UF_RATE_CLP)
-                        : next === 'USD'
-                        ? String(organization?.usd_rate_clp ?? DEFAULT_USD_RATE_CLP)
-                        : '1';
+                      next === 'UF' ? fx.ufClp : next === 'USD' ? fx.usdClp : 1;
                     setFormData((prev) => ({
                       ...prev,
                       currency: next,
@@ -405,17 +410,51 @@ export function EditEventDialog({ event, onUpdate }: EditEventDialogProps) {
                 </select>
               </div>
               <div className="space-y-1">
-                <Label htmlFor="edit_exchange_rate" className="text-xs font-medium">
-                  Valor (CLP)
-                </Label>
-                <Input
+                <div className="flex items-center justify-between gap-1">
+                  <Label htmlFor="edit_exchange_rate" className="text-xs font-medium">
+                    Valor (CLP)
+                  </Label>
+                  {formData.currency !== 'CLP' && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={fx.refreshing}
+                      onClick={async () => {
+                        const latest = await fx.refresh();
+                        const ufVal = latest?.ufClp ?? fx.ufClp;
+                        const usdVal = latest?.usdClp ?? fx.usdClp;
+                        setFormData((prev) => ({
+                          ...prev,
+                          exchange_rate: prev.currency === 'UF' ? ufVal : usdVal,
+                        }));
+                      }}
+                      className="h-5 px-1 text-[10px] font-medium gap-1 text-primary hover:text-primary"
+                      title="Actualizar tasa del día"
+                    >
+                      <RefreshCw className={`h-2.5 w-2.5 ${fx.refreshing ? 'animate-spin' : ''}`} />
+                      <span>Actualizar tasa del día</span>
+                    </Button>
+                  )}
+                </div>
+                <ChileanNumberInput
                   id="edit_exchange_rate"
-                  type="number"
+                  decimals={2}
                   min={1}
+                  step={0.01}
                   disabled={formData.currency === 'CLP'}
                   value={formData.exchange_rate}
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, exchange_rate: e.target.value }))
+                  onValueChange={(val) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      exchange_rate:
+                        val ??
+                        (prev.currency === 'UF'
+                          ? fx.ufClp
+                          : prev.currency === 'USD'
+                          ? fx.usdClp
+                          : 1),
+                    }))
                   }
                   className="rounded-xl h-9 text-xs"
                 />
@@ -511,6 +550,35 @@ export function EditEventDialog({ event, onUpdate }: EditEventDialogProps) {
                   <span>Consolidación padre/hijo y prorrateo habilitado.</span>
                 </div>
               )}
+            </div>
+
+            <div className="rounded-xl border border-border/80 bg-card/60 p-4 space-y-1.5 transition-all">
+              <div className="flex items-start justify-between gap-4">
+                <div className="space-y-1">
+                  <Label
+                    htmlFor="edit_include_company_bank_details"
+                    className="text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Landmark className="h-3.5 w-3.5 text-primary" />
+                    Incluir datos de empresa, facturación y cuenta bancaria en cotizaciones
+                  </Label>
+                  <p className="text-[11px] text-muted-foreground leading-relaxed">
+                    Desmarcado por defecto en nuevos proyectos. Actívelo si desea mostrar Razón Social, RUT y transferencia en PDF y Portal /q.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  id="edit_include_company_bank_details"
+                  checked={formData.include_company_bank_details}
+                  onChange={(e) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      include_company_bank_details: e.target.checked,
+                    }))
+                  }
+                  className="h-4 w-4 mt-0.5 rounded border-gray-300 text-primary focus:ring-primary cursor-pointer shrink-0"
+                />
+              </div>
             </div>
           </div>
 

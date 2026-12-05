@@ -1,4 +1,4 @@
-import { DUO_ORG_SLUG } from './constants';
+import { DEFAULT_UF_RATE_CLP, DUO_ORG_SLUG } from './constants';
 import type {
   ModuleKey,
   Organization,
@@ -7,6 +7,10 @@ import type {
   SubscriptionTier,
 } from '@/types/database';
 import type { ResolvedEntitlements } from '@/types';
+
+export const SUBSCRIPTION_RENEWAL_RULE = 'CLP_FIXED_ANNUAL_UF_OBSERVADA' as const;
+export const DEFAULT_UF_BASELINE_CLP = DEFAULT_UF_RATE_CLP;
+export const ANNUAL_CYCLE_DAYS = 365;
 
 export const ALL_MODULE_KEYS: ModuleKey[] = [
   'mod_unlimited_projects',
@@ -42,14 +46,15 @@ export const DEFAULT_PLANS: SubscriptionPlan[] = [
     ],
     sort_order: 1,
     is_active: true,
+    renewal_rule: SUBSCRIPTION_RENEWAL_RULE,
   },
   {
     id: 'essential',
     name: 'Operación Esencial',
     tagline: 'Cotizador PDF, consolidación, caja SII y Suite IA Inicial',
     description:
-      'Pensado para empresas en marcha que necesitan emitir propuestas PDF con sus datos bancarios, agrupar partidas padre/hijo, controlar abonos/F29 e iniciar con IA y OCR.',
-    price_clp: 34990,
+      'Pensado para empresas en marcha que necesitan emitir propuestas PDF con sus datos bancarios, agrupar partidas padre/hijo, controlar abonos/F29 e iniciar con IA y OCR. CLP fijo 12 meses con renovación anual según UF observada.',
+    price_clp: 39990,
     is_recommended: false,
     badge_text: 'Inicial',
     max_projects: 20,
@@ -71,14 +76,15 @@ export const DEFAULT_PLANS: SubscriptionPlan[] = [
     ],
     sort_order: 2,
     is_active: true,
+    renewal_rule: SUBSCRIPTION_RENEWAL_RULE,
   },
   {
     id: 'growth',
     name: 'Crecimiento Inteligente IA',
     tagline: 'Ilimitado + IA Pro + OCR + Analítica P&L y Logo propio',
     description:
-      'La opción más rentable: automatiza cotizaciones desde PDF/Excel/Fotos con IA, domina tu IVA F29 con conciliador bancario/RCV, luce tu logo y protege tu margen neto.',
-    price_clp: 69990,
+      'La opción más rentable: automatiza cotizaciones desde PDF/Excel/Fotos con IA, domina tu IVA F29 con conciliador bancario/RCV, luce tu logo y protege tu margen neto. CLP fijo 12 meses con renovación anual según UF observada.',
+    price_clp: 79990,
     is_recommended: true,
     badge_text: 'Recomendado',
     max_projects: null,
@@ -102,14 +108,15 @@ export const DEFAULT_PLANS: SubscriptionPlan[] = [
     ],
     sort_order: 3,
     is_active: true,
+    renewal_rule: SUBSCRIPTION_RENEWAL_RULE,
   },
   {
     id: 'scale',
     name: 'Corporativo & Escala',
     tagline: 'Equipo ilimitado, RBAC, auditoría, Marca Blanca 100% y 800 IA',
     description:
-      'Para productoras, constructoras, consultoras y operaciones consolidadas que exigen roles granulares, auditoría, aprobación de márgenes y Marca Blanca 100%.',
-    price_clp: 119990,
+      'Para productoras, constructoras, consultoras y operaciones consolidadas que exigen roles granulares, auditoría, aprobación de márgenes y Marca Blanca 100%. CLP fijo 12 meses con renovación anual según UF observada.',
+    price_clp: 139990,
     is_recommended: false,
     badge_text: 'Enterprise',
     max_projects: null,
@@ -134,6 +141,7 @@ export const DEFAULT_PLANS: SubscriptionPlan[] = [
     ],
     sort_order: 4,
     is_active: true,
+    renewal_rule: SUBSCRIPTION_RENEWAL_RULE,
   },
 ];
 
@@ -143,88 +151,96 @@ export const DEFAULT_ADDONS: SubscriptionAddon[] = [
     name: 'Plataforma Activa Base',
     description:
       'Acceso base al ERP personalizado para tu rubro: hasta 8 proyectos activos, 60 tarifas maestras y 1 usuario.',
-    price_clp: 14990,
+    price_clp: 16990,
     category: 'base',
     ai_calls_bonus: 0,
     sort_order: 0,
     is_active: true,
+    renewal_rule: SUBSCRIPTION_RENEWAL_RULE,
   },
   {
     id: 'mod_pdf_quotes',
     name: 'Cotizador PDF Ejecutivo & Portal Cliente',
     description:
       'Genera propuestas comerciales en PDF y enlaces de aprobación web (/q) con tus datos bancarios.',
-    price_clp: 9990,
+    price_clp: 11990,
     category: 'module',
     ai_calls_bonus: 0,
     sort_order: 1,
     is_active: true,
+    renewal_rule: SUBSCRIPTION_RENEWAL_RULE,
   },
   {
     id: 'mod_transactions_sii',
     name: 'Flujo de Caja, Abonos, Cartola RCV y F29',
     description:
       'Control de abonos de clientes, gastos reales rendidos, retención boletas 15,25%, conciliador SII y cálculo F29.',
-    price_clp: 9990,
+    price_clp: 11990,
     category: 'module',
     ai_calls_bonus: 0,
     sort_order: 2,
     is_active: true,
+    renewal_rule: SUBSCRIPTION_RENEWAL_RULE,
   },
   {
     id: 'mod_consolidation_retail',
     name: 'Consolidación, Recetas y Modo Retail',
     description:
       'Agrupa ítems padre/hijo, escandallos y prorrateo unitario ocultando el desglose interno al cliente.',
-    price_clp: 12990,
+    price_clp: 14990,
     category: 'module',
     ai_calls_bonus: 0,
     sort_order: 3,
     is_active: true,
+    renewal_rule: SUBSCRIPTION_RENEWAL_RULE,
   },
   {
     id: 'mod_unlimited_projects',
     name: 'Proyectos y Catálogo Ilimitados',
     description:
       'Elimina los topes de proyectos activos y tarifas maestras en tu organización.',
-    price_clp: 18990,
+    price_clp: 21990,
     category: 'module',
     ai_calls_bonus: 0,
     sort_order: 4,
     is_active: true,
+    renewal_rule: SUBSCRIPTION_RENEWAL_RULE,
   },
   {
     id: 'mod_analytics_excel',
     name: 'Analítica P&L & Exportación Excel Contable',
     description:
       'Dashboards de rentabilidad neta mensual, distribución de costos y descarga de libro Excel + F29.',
-    price_clp: 18990,
+    price_clp: 21990,
     category: 'module',
     ai_calls_bonus: 0,
     sort_order: 5,
     is_active: true,
+    renewal_rule: SUBSCRIPTION_RENEWAL_RULE,
   },
   {
     id: 'mod_ai_suite',
     name: 'Suite IA + OCR Documental (180 créditos/mes)',
     description:
       'Asistente de borradores, desglose automático de costos, optimizador de márgenes, asesor CFO y OCR de PDF/Excel/Fotos.',
-    price_clp: 24990,
+    price_clp: 29990,
     category: 'module',
     ai_calls_bonus: 180,
     sort_order: 6,
     is_active: true,
+    renewal_rule: SUBSCRIPTION_RENEWAL_RULE,
   },
   {
     id: 'mod_team_branding',
     name: 'Equipo Multi-Usuario, RBAC & Marca Blanca 100%',
     description:
       'Habilita hasta 8 usuarios con roles, auditoría y documentos 100% Marca Blanca sin huella externa.',
-    price_clp: 29990,
+    price_clp: 34990,
     category: 'module',
     ai_calls_bonus: 0,
     sort_order: 7,
     is_active: true,
+    renewal_rule: SUBSCRIPTION_RENEWAL_RULE,
   },
 ];
 
@@ -233,7 +249,7 @@ export function calculateCustomPriceClp(
   addons: SubscriptionAddon[] = DEFAULT_ADDONS
 ): number {
   const baseAddon = addons.find((a) => a.id === 'base_custom');
-  const basePrice = baseAddon?.price_clp ?? 14990;
+  const basePrice = baseAddon?.price_clp ?? 16990;
   // Evita doble cobro si 'base_custom' llega accidentalmente en selectedModules
   const uniqueModules = Array.from(new Set(selectedModules)).filter(
     (modId) => (modId as string) !== 'base_custom'
@@ -258,6 +274,110 @@ export function calculateCheckoutAmountClp(
   }
   const plan = plans.find((p) => p.id === tier);
   return plan?.price_clp ?? 0;
+}
+
+/**
+ * Calcula el precio mensual en CLP al cumplirse la renovación anual según la variación
+ * de la UF observada del Banco Central de Chile respecto de la UF base de contratación.
+ * Durante los 12 meses de cada ciclo anual el valor en CLP permanece fijo.
+ */
+export function calculateAnnualUfRenewalClp(
+  basePriceClp: number,
+  baselineUf: number,
+  renewalUf: number
+): number {
+  if (!Number.isFinite(basePriceClp) || basePriceClp <= 0) {
+    return 0;
+  }
+  if (
+    !Number.isFinite(baselineUf) ||
+    baselineUf <= 0 ||
+    !Number.isFinite(renewalUf) ||
+    renewalUf <= 0
+  ) {
+    return Math.round(basePriceClp);
+  }
+  return Math.round(basePriceClp * (renewalUf / baselineUf));
+}
+
+export function normalizeSelectedModulesForTier(
+  tier: SubscriptionTier | undefined | null,
+  selectedModules?: ModuleKey[] | null
+): ModuleKey[] {
+  if (tier !== 'custom' || !Array.isArray(selectedModules)) {
+    return [];
+  }
+  return Array.from(new Set(selectedModules))
+    .filter((modId) => (modId as string) !== 'base_custom')
+    .sort();
+}
+
+export function isSameSubscriptionSelection(
+  currentTier: SubscriptionTier | undefined | null,
+  currentModules: ModuleKey[] | undefined | null,
+  targetTier: SubscriptionTier,
+  targetModules: ModuleKey[] | undefined | null
+): boolean {
+  if (!currentTier || currentTier !== targetTier) {
+    return false;
+  }
+  if (targetTier !== 'custom') {
+    return true;
+  }
+  const a = normalizeSelectedModulesForTier(currentTier, currentModules);
+  const b = normalizeSelectedModulesForTier(targetTier, targetModules);
+  return a.length === b.length && a.every((mod, idx) => mod === b[idx]);
+}
+
+export function getAnnualRenewalWindow(
+  anchorAt?: string | null,
+  now: Date = new Date()
+): {
+  hasAnchor: boolean;
+  anchorDate: string | null;
+  nextAnnualAdjustmentAt: string | null;
+  isAnnualAdjustmentDue: boolean;
+  daysUntilAnnualAdjustment: number | null;
+} {
+  if (!anchorAt) {
+    return {
+      hasAnchor: false,
+      anchorDate: null,
+      nextAnnualAdjustmentAt: null,
+      isAnnualAdjustmentDue: false,
+      daysUntilAnnualAdjustment: null,
+    };
+  }
+
+  const anchorMs = new Date(anchorAt).getTime();
+  if (!Number.isFinite(anchorMs)) {
+    return {
+      hasAnchor: false,
+      anchorDate: null,
+      nextAnnualAdjustmentAt: null,
+      isAnnualAdjustmentDue: false,
+      daysUntilAnnualAdjustment: null,
+    };
+  }
+
+  const effectiveNow = Number.isFinite(now.getTime()) ? now : new Date();
+  const nextDate = new Date(anchorMs);
+  const anchorUtcMonth = nextDate.getUTCMonth();
+  nextDate.setUTCFullYear(nextDate.getUTCFullYear() + 1);
+  if (nextDate.getUTCMonth() !== anchorUtcMonth) {
+    nextDate.setUTCDate(0);
+  }
+  const nextMs = nextDate.getTime();
+  const diffMs = nextMs - effectiveNow.getTime();
+  const daysRemaining = Math.ceil(diffMs / (24 * 60 * 60 * 1000));
+
+  return {
+    hasAnchor: true,
+    anchorDate: new Date(anchorMs).toISOString(),
+    nextAnnualAdjustmentAt: nextDate.toISOString(),
+    isAnnualAdjustmentDue: effectiveNow.getTime() >= nextMs,
+    daysUntilAnnualAdjustment: Math.max(0, daysRemaining),
+  };
 }
 
 export function buildModulesRecord(enabled: ModuleKey[]): Record<ModuleKey, boolean> {
@@ -323,28 +443,46 @@ export function resolveOrgEntitlements(
     };
   }
 
-  // 2. Entorno Demo Sandbox: mantiene sus cuotas demo y habilita funciones para evaluar
+  // 2. Entorno Demo Sandbox: respeta el plan seleccionado para evaluar ('free' | 'essential' | 'growth' | 'scale')
+  //    preservando topes seguros de sandbox (max_demo_events, max_demo_costs, 1 usuario y tope de IA demo).
   if (org?.is_demo) {
+    const requestedTier = org.subscription_tier || saas?.subscription_tier;
+    const validDemoTiers = ['free', 'essential', 'growth', 'scale'] as const;
+    const demoTier: Exclude<SubscriptionTier, 'custom'> = validDemoTiers.includes(
+      requestedTier as Exclude<SubscriptionTier, 'custom'>
+    )
+      ? (requestedTier as Exclude<SubscriptionTier, 'custom'>)
+      : 'growth';
+
+    const demoPlan =
+      plans.find((p) => p.id === demoTier) ||
+      DEFAULT_PLANS.find((p) => p.id === demoTier) ||
+      DEFAULT_PLANS[2];
+
+    const sandboxMaxProjects = org.max_demo_events ?? 10;
+    const sandboxMaxCosts = org.max_demo_costs ?? 25;
+    const demoAiCap = Math.min(demoPlan.ai_calls_limit, 30);
+
     return {
-      tier: 'growth',
-      effectiveTier: 'growth',
+      tier: demoTier,
+      effectiveTier: demoTier,
       status: 'active',
       isExempt: false,
       isDemo: true,
       isExpiredLock: false,
-      maxProjects: org.max_demo_events || 10,
-      maxCosts: org.max_demo_costs || 25,
+      maxProjects:
+        demoPlan.max_projects === null
+          ? sandboxMaxProjects
+          : Math.min(demoPlan.max_projects, sandboxMaxProjects),
+      maxCosts:
+        demoPlan.max_costs === null
+          ? sandboxMaxCosts
+          : Math.min(demoPlan.max_costs, sandboxMaxCosts),
       maxUsers: 1,
-      aiCallsLimit: 30,
+      aiCallsLimit: demoAiCap,
       aiCallsUsed,
-      aiCallsRemaining: Math.max(0, 30 - aiCallsUsed),
-      modules: buildModulesRecord([
-        'mod_pdf_quotes',
-        'mod_transactions_sii',
-        'mod_consolidation_retail',
-        'mod_ai_suite',
-        'mod_analytics_excel',
-      ]),
+      aiCallsRemaining: Math.max(0, demoAiCap - aiCallsUsed),
+      modules: buildModulesRecord(demoPlan.included_modules || []),
       currentPeriodEnd: null,
       industryType,
       themePreset,
@@ -359,10 +497,11 @@ export function resolveOrgEntitlements(
 
   // Verificar si un plan de pago está vencido o impago -> Soft-Lock a 'free'
   const isPaidTier = tier !== 'free';
+  const periodEndMs = currentPeriodEnd ? new Date(currentPeriodEnd).getTime() : NaN;
   const isPeriodExpired =
     isPaidTier &&
     Boolean(currentPeriodEnd) &&
-    new Date(currentPeriodEnd as string).getTime() < Date.now();
+    (Number.isNaN(periodEndMs) || periodEndMs < Date.now());
   const isExpiredLock = isPaidTier && (status !== 'active' || isPeriodExpired);
 
   const effectiveTier: SubscriptionTier = isExpiredLock ? 'free' : tier;
@@ -370,7 +509,10 @@ export function resolveOrgEntitlements(
   if (effectiveTier === 'custom') {
     const mods = buildModulesRecord(selectedModules);
     const aiAddon = addons.find((a) => a.id === 'mod_ai_suite');
-    const aiLimit = mods.mod_ai_suite ? aiAddon?.ai_calls_bonus ?? 180 : 0;
+    const aiLimit =
+      mods.mod_ai_suite && aiAddon?.is_active !== false
+        ? aiAddon?.ai_calls_bonus ?? 180
+        : 0;
     return {
       tier,
       effectiveTier,

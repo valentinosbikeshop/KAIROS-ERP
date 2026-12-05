@@ -537,7 +537,7 @@ export default function DashboardPage() {
               Ver {terms.catalogLabel}
             </Button>
           </Link>
-          <Link href={canUseAnalytics(entitlements) ? '/analytics' : '/billing'}>
+          <Link href={canUseAnalytics(entitlements) || isDemo ? '/analytics' : '/billing'}>
             <Button variant="outline" className="tactile-press">
               <BarChart className="mr-2 h-4 w-4" />
               {terms.analyticsLabel}

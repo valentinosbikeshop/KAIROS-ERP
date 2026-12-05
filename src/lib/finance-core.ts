@@ -5,6 +5,7 @@ import {
   DEFAULT_USD_RATE_CLP,
 } from '@/lib/constants';
 import { parseCostMetadata } from '@/lib/cost-metadata';
+import { getSantiagoDateParts, getSantiagoYear } from '@/lib/santiago-date';
 import type {
   HonorariosRetentionPolicy,
   PurchaseDocType,
@@ -614,15 +615,15 @@ export function computeF29Projection(params: {
 
 function resolveEffectiveRate(currency: QuoteCurrency, rates?: CurrencyRates | number): number {
   if (typeof rates === 'number') {
-    if (currency === 'UF') return rates > 1 ? rates : DEFAULT_UF_RATE_CLP;
-    if (currency === 'USD') return rates > 1 ? rates : DEFAULT_USD_RATE_CLP;
+    if (currency === 'UF') return Number.isFinite(rates) && rates > 1 ? rates : DEFAULT_UF_RATE_CLP;
+    if (currency === 'USD') return Number.isFinite(rates) && rates > 1 ? rates : DEFAULT_USD_RATE_CLP;
     return 1;
   }
   if (currency === 'UF') {
-    return rates?.uf && rates.uf > 1 ? rates.uf : DEFAULT_UF_RATE_CLP;
+    return rates?.uf && Number.isFinite(rates.uf) && rates.uf > 1 ? rates.uf : DEFAULT_UF_RATE_CLP;
   }
   if (currency === 'USD') {
-    return rates?.usd && rates.usd > 1 ? rates.usd : DEFAULT_USD_RATE_CLP;
+    return rates?.usd && Number.isFinite(rates.usd) && rates.usd > 1 ? rates.usd : DEFAULT_USD_RATE_CLP;
   }
   return 1;
 }
@@ -635,7 +636,8 @@ export function convertCurrency(
   targetCurrency: QuoteCurrency,
   rates?: CurrencyRates | number
 ): number {
-  const clp = Number(montoClp) || 0;
+  const raw = Number(montoClp);
+  const clp = Number.isFinite(raw) && raw !== 0 ? raw : 0;
   if (targetCurrency === 'CLP') return Math.round(clp);
   const rate = resolveEffectiveRate(targetCurrency, rates);
   return clp / rate;
@@ -649,7 +651,8 @@ export function convertToClp(
   sourceCurrency: QuoteCurrency,
   rates?: CurrencyRates | number
 ): number {
-  const val = Number(monto) || 0;
+  const raw = Number(monto);
+  const val = Number.isFinite(raw) && raw !== 0 ? raw : 0;
   if (sourceCurrency === 'CLP') return Math.round(val);
   const rate = resolveEffectiveRate(sourceCurrency, rates);
   return Math.round(val * rate);
@@ -664,7 +667,8 @@ export function formatMoney(
   currency: QuoteCurrency = 'CLP',
   rates?: CurrencyRates | number
 ): string {
-  const safeClp = Number(amountClp) || 0;
+  const raw = Number(amountClp);
+  const safeClp = Number.isFinite(raw) && raw !== 0 ? raw : 0;
   if (currency === 'UF') {
     const uf = convertCurrency(safeClp, 'UF', rates);
     return `UF ${uf.toLocaleString('es-CL', {
@@ -674,7 +678,7 @@ export function formatMoney(
   }
   if (currency === 'USD') {
     const usd = convertCurrency(safeClp, 'USD', rates);
-    return `US$ ${usd.toLocaleString('en-US', {
+    return `US$ ${usd.toLocaleString('es-CL', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`;
@@ -794,13 +798,12 @@ export function computePortfolioFinancials(
     let monthNumber = Number(ev.month) || 0;
     let year = Number(ev.year) || 0;
     if ((!monthNumber || !year) && ev.event_date) {
-      const clean = String(ev.event_date).trim().split('T')[0];
-      const [yStr, mStr] = clean.split('-');
-      year = Number(yStr) || year;
-      monthNumber = Number(mStr) || monthNumber;
+      const parsed = getSantiagoDateParts(ev.event_date);
+      if (!year && parsed.year) year = parsed.year;
+      if (!monthNumber && parsed.month) monthNumber = parsed.month;
     }
     if (monthNumber >= 1 && monthNumber <= 12) {
-      const safeYear = year || new Date().getFullYear();
+      const safeYear = year || getSantiagoYear();
       const key = `${safeYear}-${String(monthNumber).padStart(2, '0')}`;
       const existing = monthlyMap.get(key) || {
         monthNumber,

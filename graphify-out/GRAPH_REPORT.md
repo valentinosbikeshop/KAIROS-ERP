@@ -1,108 +1,118 @@
-# Graph Report - resilient-volta  (2026-11-26)
+# Graph Report - resilient-volta  (2026-12-01)
 
 ## Corpus Check
-- 169 files · ~184,016 words
+- 206 files · ~276,268 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 4 file(s) not represented in the graph (top: (none) 2, .css 1, .tsbuildinfo 1)
+- Unclassified: 5 file(s) not represented in the graph (top: (none) 2, .example 1, .css 1)
 
 ## Summary
-- 992 nodes · 4426 edges · 37 communities (30 shown, 7 thin omitted)
-- Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS · INFERRED: 2 edges (avg confidence: 0.85)
+- 1393 nodes · 5966 edges · 47 communities (42 shown, 5 thin omitted)
+- Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS · INFERRED: 9 edges (avg confidence: 0.87)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `ba4c40b1`
+- Built from commit: `1b0e1577`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- (dashboard)/layout.tsx
+- FiguraGuideBot.tsx
 - package.json
-- cn
+- m5-tier5-hardening.test.mjs
 - ai-optimizer.ts
-- next
+- entitlements.ts
 - createAdminClient
 - 01 · Estrategia de Marca & Posicionamiento — FIGURA
 - compilerOptions
 - dependencies
-- saas-storage.ts
-- app/layout.tsx
+- industries.ts
+- governance/page.tsx
 - .eslintrc.json
-- next.config.mjs
-- autonomous_execution.md
+- m2-pricing-entitlements.test.mjs
+- client-quote-pdf-dialog.tsx
 - vercel.json
-- register-owner/route.ts
-- database.ts
-- devDependencies
+- useWorkspaceConfig
 - admin.ts
-- industry-demo-datasets.ts
+- devDependencies
+- costs/page.tsx
+- tier4-scenarios.spec.mjs
 - allowScripts
 - scripts
-- companies/route.ts
-- react
-- useWorkspaceConfig
-- adversarial-playwright-audit.mjs
-- createAdminClient
+- finance-core.ts
+- ai-suggestions-grid.tsx
+- Button
+- santiago-date.ts
+- header.tsx
 - constants.ts
 - LocalQueryBuilder
-- bank-reconciler.tsx
-- floating-draft-assistant.tsx
+- verify/route.ts
 - Event
-- audit.ts
+- columns.tsx
 - local-demo-client.ts
+- fixtures.mjs
+- m3-account-ai-pdf.test.mjs
+- harness.mjs
+- ChileanNumberInput
+- Auditoría de Precios Competitiva — FIGURA ERP Multi-Rubro Chile
+- tailwind.config.ts
+- pdf-logo.ts
+- app/layout.tsx
+- Checklist de Lanzamiento Comercial en Chile — FIGURA ERP
+- m6-santiago-date.test.mjs
+- share/route.ts
 
 ## God Nodes (most connected - your core abstractions)
-1. `Button` - 110 edges
+1. `Button` - 114 edges
 2. `cn()` - 100 edges
-3. `react` - 72 edges
-4. `useWorkspaceConfig()` - 72 edges
-5. `Badge()` - 70 edges
-6. `formatCLP()` - 64 edges
-7. `next` - 63 edges
-8. `lucide-react` - 61 edges
-9. `createClient()` - 57 edges
-10. `CardContent` - 53 edges
+3. `useWorkspaceConfig()` - 77 edges
+4. `react` - 76 edges
+5. `Badge()` - 74 edges
+6. `next` - 71 edges
+7. `formatCLP()` - 69 edges
+8. `lucide-react` - 65 edges
+9. `createClient()` - 63 edges
+10. `CardContent` - 57 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `FloatingDraftAssistantProps` --references--> `EventItem`  [EXTRACTED]
-  src/components/events/floating-draft-assistant.tsx → src/types/database.ts
-- `LoginPage()` --calls--> `LoginForm()`  [EXTRACTED]
-  src/app/(auth)/login/page.tsx → src/components/auth/login-form.tsx
-- `MfaChallengePage()` --calls--> `Input`  [EXTRACTED]
-  src/app/(auth)/mfa-challenge/page.tsx → src/components/ui/input.tsx
-- `MfaChallengePage()` --calls--> `Label`  [EXTRACTED]
-  src/app/(auth)/mfa-challenge/page.tsx → src/components/ui/label.tsx
-- `MfaChallengePage()` --calls--> `createClient()`  [EXTRACTED]
-  src/app/(auth)/mfa-challenge/page.tsx → src/lib/supabase/client.ts
+- `8. Cumplimiento Legal y Comercial (Chile)` --references--> `PlanDetailModal()`  [INFERRED]
+  docs/LAUNCH_CHECKLIST_CL.md → src/components/billing/plan-detail-modal.tsx
+- `Direct Autonomous Execution Directive` --references--> `main()`  [INFERRED]
+  .agents/rules/autonomous_execution.md → tests/e2e/run-all.mjs
+- `CompanyRow` --inherits--> `Organization`  [EXTRACTED]
+  src/app/(dashboard)/governance/page.tsx → src/types/database.ts
+- `CompanyBrandingDialogProps` --references--> `Organization`  [EXTRACTED]
+  src/components/governance/company-branding-dialog.tsx → src/types/database.ts
+- `TableCaption` --calls--> `cn()`  [EXTRACTED]
+  src/components/ui/table.tsx → src/lib/utils.ts
 
 ## Import Cycles
 - 3-file cycle: `src/lib/cost-metadata.ts -> src/lib/utils.ts -> src/lib/finance-core.ts -> src/lib/cost-metadata.ts`
 
-## Communities (37 total, 7 thin omitted)
+## Communities (47 total, 5 thin omitted)
 
-### Community 0 - "(dashboard)/layout.tsx"
-Cohesion: 0.09
-Nodes (38): canvas-confetti, framer-motion, DashboardLayout(), FiguraGuideBot, TierWorkspaceBanner(), computePopoverPosition(), FiguraGuideBot(), FiguraMascot() (+30 more)
+### Community 0 - "FiguraGuideBot.tsx"
+Cohesion: 0.13
+Nodes (23): FeatureLockCardProps, DemoPlanGapFeature, getSectionPlanGapSummary(), NEXT_TIER_MAP, normalizeTier(), resolveSectionKey(), SectionPlanGapSummary, computePopoverPosition() (+15 more)
 
 ### Community 1 - "package.json"
 Cohesion: 0.10
-Nodes (20): name, private, version, autoprefixer, clsx, eslint, eslint-config-next, html2canvas (+12 more)
+Nodes (19): name, private, version, autoprefixer, canvas-confetti, clsx, eslint, eslint-config-next (+11 more)
 
-### Community 2 - "cn"
-Cohesion: 0.11
-Nodes (67): class-variance-authority, react, recharts, LoginPage(), MfaChallengePage(), PendingPage(), RegisterPage(), BillingPageContent() (+59 more)
+### Community 2 - "m5-tier5-hardening.test.mjs"
+Cohesion: 0.12
+Nodes (9): dynamic, runtime, collectNodes(), __dirname, extractText(), __filename, repoRoot, resolve() (+1 more)
 
 ### Community 3 - "ai-optimizer.ts"
-Cohesion: 0.11
-Nodes (36): @google/genai, DELETE(), POST(), runtime, POST(), runtime, POST(), runtime (+28 more)
+Cohesion: 0.08
+Nodes (52): @google/genai, classifyFileType(), extractTextFromUploadedFile(), buildDeterministicDraftFallback(), buildStyleReplySummary(), estimateFallbackCostClp(), extractClpAmountFromLine(), POST() (+44 more)
 
-### Community 4 - "next"
-Cohesion: 0.14
-Nodes (13): next, @supabase/ssr, GET(), dynamic, runtime, dynamic, metadata, WelcomeLandingPage() (+5 more)
+### Community 4 - "entitlements.ts"
+Cohesion: 0.08
+Nodes (48): dynamic, isAuthorizedSuperAdmin(), PatchBodySchema, runtime, UpdateAddonSchema, UpdateOrgSubscriptionSchema, UpdatePlanSchema, CheckoutSchema (+40 more)
 
 ### Community 5 - "createAdminClient"
-Cohesion: 0.10
-Nodes (39): zod, PATCH(), dynamic, isAuthorizedSuperAdmin(), PATCH(), PatchBodySchema, runtime, UpdateAddonSchema (+31 more)
+Cohesion: 0.08
+Nodes (56): zod, BankInfoSchema, CreateCompanySchema, dynamic, EXTRA_STARTER_COSTS, generateInviteCode(), GET(), isAuthorizedSuperAdmin() (+48 more)
 
 ### Community 6 - "01 · Estrategia de Marca & Posicionamiento — FIGURA"
 Cohesion: 0.04
@@ -116,33 +126,41 @@ Nodes (19): compilerOptions, allowJs, esModuleInterop, forceConsistentCasingInFi
 Cohesion: 0.10
 Nodes (21): dependencies, canvas-confetti, class-variance-authority, clsx, framer-motion, @google/genai, html2canvas, jspdf (+13 more)
 
-### Community 9 - "saas-storage.ts"
-Cohesion: 0.13
-Nodes (16): CheckoutSchema, dynamic, runtime, dynamic, POST(), runtime, VerifyBillingSchema, dynamic (+8 more)
+### Community 9 - "industries.ts"
+Cohesion: 0.10
+Nodes (28): DemoEntryContent(), DemoEntryRedirectPage(), VALID_DEMO_PLANS, BeforeAfterSectionProps, HeroConsoleProps, CostResourceType, StaffModality, DemoCostSeed (+20 more)
 
-### Community 10 - "app/layout.tsx"
-Cohesion: 0.33
-Nodes (3): instrumentSerif, metadata, plusJakarta
+### Community 10 - "governance/page.tsx"
+Cohesion: 0.15
+Nodes (39): CompanyRow, GovernancePage(), SeatSummary, UserRow, UsersManagementSection(), UsersManagementSectionProps, CostsTable(), currIsBoleta() (+31 more)
 
-### Community 18 - "register-owner/route.ts"
-Cohesion: 0.19
-Nodes (13): dynamic, generateInviteCode(), POST(), RegisterOwnerSchema, runtime, slugify(), AcceptQuoteSchema, dynamic (+5 more)
-
-### Community 19 - "database.ts"
+### Community 12 - "m2-pricing-entitlements.test.mjs"
 Cohesion: 0.07
-Nodes (79): lucide-react, BillingPage(), OnboardingStudioPage(), BeforeAfterSection(), BeforeAfterSectionProps, TICKET_STEPS, BenchmarkAndEnterpriseSection(), BenchmarkAndEnterpriseSectionProps (+71 more)
+Nodes (20): nextConfig, typescript, __dirname, __filename, repoRoot, resolve(), tryResolveFile(), browserEnv (+12 more)
+
+### Community 13 - "client-quote-pdf-dialog.tsx"
+Cohesion: 0.05
+Nodes (82): ALLOWED_EXTENSIONS, buildGeminiStyleExtractor(), canEditOrgExamples(), DELETE(), dynamic, GET(), isSuperAdminUser(), persistOrgExamples() (+74 more)
+
+### Community 18 - "useWorkspaceConfig"
+Cohesion: 0.09
+Nodes (51): EventDetailPage(), ReportPage(), FileUpload(), FileUploadProps, FloatingDraftAssistant(), Message, FloatingFinancialAdvisor(), Message (+43 more)
+
+### Community 19 - "admin.ts"
+Cohesion: 0.14
+Nodes (18): dynamic, generateInviteCode(), POST(), RegisterOwnerSchema, runtime, slugify(), AcceptQuoteSchema, dynamic (+10 more)
 
 ### Community 20 - "devDependencies"
 Cohesion: 0.15
 Nodes (13): devDependencies, autoprefixer, eslint, eslint-config-next, playwright-core, postcss, tailwindcss, @types/canvas-confetti (+5 more)
 
-### Community 21 - "admin.ts"
-Cohesion: 0.19
-Nodes (12): CompanyRow, UserRow, CompanyBrandingDialogProps, PlansAdminTabProps, AiGuardResult, AuthenticatedContext, DEMO_ORG_LABELS, resolveDemoIndustryFromRequest() (+4 more)
+### Community 21 - "costs/page.tsx"
+Cohesion: 0.20
+Nodes (25): CostsPage(), CostFormDialog(), DistributeInsumoDialog(), EditEventDialog(), getProjectTypeOptions(), Dialog(), DialogDescription(), DialogFooter() (+17 more)
 
-### Community 22 - "industry-demo-datasets.ts"
-Cohesion: 0.19
-Nodes (13): CostResourceType, StaffModality, DemoCostSeed, IndustryStarterCost, buildIndustryDemoDataset(), INDUSTRY_DATASETS, IndustrySeedBlueprint, RawCostSpec (+5 more)
+### Community 22 - "tier4-scenarios.spec.mjs"
+Cohesion: 0.13
+Nodes (38): assertChileanFormat(), assertPdfContains(), assertPdfHasBankDetails(), assertPdfHasLogo(), assertPdfOmitsBankDetails(), assertPdfOmitsLogo(), downloadToBuffer(), extractDrawnImagesFromPdf() (+30 more)
 
 ### Community 23 - "allowScripts"
 Cohesion: 0.33
@@ -152,73 +170,113 @@ Nodes (6): allowScripts, core-js, @google/genai, protobufjs, unrs-resolver, wnrs
 Cohesion: 0.33
 Nodes (6): scripts, build, dev, lint, start, test:e2e
 
-### Community 25 - "companies/route.ts"
-Cohesion: 0.17
-Nodes (14): BankInfoSchema, CreateCompanySchema, dynamic, EXTRA_STARTER_COSTS, generateInviteCode(), GET(), isAuthorizedSuperAdmin(), POST() (+6 more)
+### Community 25 - "finance-core.ts"
+Cohesion: 0.16
+Nodes (23): buildDuoPresetOverride(), buildProposalRow(), parseCostMetadata(), applyRetentionPolicy(), computeItemFinancials(), computeProjectFinancials(), convertCurrency(), convertToClp() (+15 more)
 
-### Community 26 - "react"
-Cohesion: 0.08
-Nodes (76): jspdf, CostsPage(), CostFormDialog(), CostFormDialogProps, CostsTableProps, buildDuoPresetOverride(), buildProposalRow(), currIsBoleta() (+68 more)
+### Community 26 - "ai-suggestions-grid.tsx"
+Cohesion: 0.25
+Nodes (19): AiSuggestionsGrid(), AiSuggestionsGridProps, emptySuggestion, GridAction, ConsolidateDialog(), EventItemsTable(), EventItemsTableProps, getBaseQuantityConfig() (+11 more)
 
-### Community 27 - "useWorkspaceConfig"
+### Community 27 - "Button"
 Cohesion: 0.06
-Nodes (117): @tanstack/react-table, xlsx, AnalyticsPage(), DashboardData, DashboardPage(), ShowcaseEvent, EventDetailPage(), ReportPage() (+109 more)
+Nodes (145): class-variance-authority, lucide-react, react, recharts, LoginPage(), MfaChallengePage(), PendingPage(), RegisterPage() (+137 more)
 
-### Community 28 - "adversarial-playwright-audit.mjs"
-Cohesion: 0.31
-Nodes (5): playwright-core, assert(), findBrowserExecutable(), runAudit(), waitForServer()
+### Community 28 - "santiago-date.ts"
+Cohesion: 0.05
+Nodes (59): dynamic, GET(), runtime, fetchFxEndpoint(), isValidRatesPayload(), listeners, notifyListeners(), readStoredFx() (+51 more)
 
-### Community 29 - "createAdminClient"
-Cohesion: 0.17
-Nodes (18): CreateUserSchema, dynamic, GET(), getAuthFlags(), GRANULAR_ONLY_ROLES, PATCH(), POST(), resolveTargetOrgEntitlements() (+10 more)
+### Community 29 - "header.tsx"
+Cohesion: 0.27
+Nodes (11): Header(), HeaderProps, DropdownMenu(), DropdownMenuContent(), DropdownMenuContext, DropdownMenuContextType, DropdownMenuItem(), DropdownMenuLabel() (+3 more)
 
 ### Community 30 - "constants.ts"
-Cohesion: 0.08
-Nodes (36): @supabase/supabase-js, dynamic, POST(), runtime, SwitchCompanySchema, dynamic, GET(), runtime (+28 more)
+Cohesion: 0.06
+Nodes (45): next, @supabase/ssr, @supabase/supabase-js, dynamic, POST(), runtime, SwitchCompanySchema, GET() (+37 more)
 
 ### Community 31 - "LocalQueryBuilder"
 Cohesion: 0.10
 Nodes (4): evaluateSingleCondition(), getColumnValue(), LocalQueryBuilder, matchLikePattern()
 
-### Community 32 - "bank-reconciler.tsx"
-Cohesion: 0.33
-Nodes (8): BankReconciler(), ExpenseDocMode, normalizeChileanDate(), normalizeChileanNumber(), ParsedMovementRow, ReconcileKind, scoreEventMatch(), honorariosGrossUp()
+### Community 32 - "verify/route.ts"
+Cohesion: 0.16
+Nodes (17): dynamic, POST(), runtime, VerifyBillingSchema, dynamic, GET(), runtime, dynamic (+9 more)
 
-### Community 33 - "floating-draft-assistant.tsx"
-Cohesion: 0.36
-Nodes (6): react-dom, FloatingDraftAssistant(), FloatingDraftAssistantProps, Message, FormattedChatText(), renderInlineTokens()
+### Community 33 - "Event"
+Cohesion: 0.21
+Nodes (14): EventTreasurySummary, BankReconcilerProps, ConsolidateDialogProps, DistributeInsumoDialogProps, EditEventDialogProps, EventCardProps, FloatingDraftAssistantProps, FloatingFinancialAdvisorProps (+6 more)
 
-### Community 34 - "Event"
-Cohesion: 0.24
-Nodes (12): EventTreasurySummary, BankReconcilerProps, ConsolidateDialogProps, DistributeInsumoDialogProps, EditEventDialogProps, EventCardProps, FloatingFinancialAdvisorProps, DateConflict (+4 more)
-
-### Community 35 - "audit.ts"
-Cohesion: 0.15
-Nodes (18): appendLocalDemoAuditLog(), AUDIT_ACTION_LABELS, AUDIT_ENTITY_LABELS, AuditAction, AuditActorContext, AuditEntityRef, AuditEntityType, AuditLogQueryFilters (+10 more)
+### Community 34 - "columns.tsx"
+Cohesion: 0.21
+Nodes (11): @tanstack/react-table, CostColumnOptions, getColumns(), RESOURCE_BADGE_STYLES, ResourceIcon(), CostFormDialogProps, CostsTableProps, StrategicPricingDialogProps (+3 more)
 
 ### Community 36 - "local-demo-client.ts"
 Cohesion: 0.18
-Nodes (20): DemoEntryContent(), DemoEntryRedirectPage(), buildInitialDemoDatabase(), enableLocalDemoMode(), getLocalDemoStats(), INDUSTRY_DEMO_COMPANIES, loadDb(), LOCAL_DEMO_CONSENT_KEY (+12 more)
+Nodes (30): DemoBanner(), buildIndustryDemoDataset(), buildInitialDemoDatabase(), createLocalDemoSupabaseClient(), disableLocalDemoMode(), enableLocalDemoMode(), getDemoPlanModules(), getLocalDemoConfig() (+22 more)
+
+### Community 37 - "fixtures.mjs"
+Cohesion: 0.12
+Nodes (25): crc32(), CRC_TABLE, duoColegio2DiasText(), duoGenderRevealText(), duoMatrimonioCyberText(), { jsPDF }, makeCorruptPdfBuffer(), makeCorruptPngBuffer() (+17 more)
+
+### Community 38 - "m3-account-ai-pdf.test.mjs"
+Cohesion: 0.14
+Nodes (7): jspdf, xlsx, __dirname, __filename, repoRoot, resolve(), tryResolveFile()
+
+### Community 39 - "harness.mjs"
+Cohesion: 0.11
+Nodes (25): Direct Autonomous Execution Directive, buildChildEnv(), computeRutDv(), DEFAULT_PORT, DEMO_CONSENT_KEY, DEMO_STORAGE_KEY, DEMO_TOUR_COMPLETED_KEY, ensurePrimaryServer() (+17 more)
+
+### Community 40 - "ChileanNumberInput"
+Cohesion: 0.32
+Nodes (15): ChileanNumberInput, ChileanNumberInputProps, formatForDisplay(), toNumericOrNull(), InputProps, ChileanInputOptions, ChileanInputResolution, clampAndRoundChilean() (+7 more)
+
+### Community 41 - "Auditoría de Precios Competitiva — FIGURA ERP Multi-Rubro Chile"
+Cohesion: 0.20
+Nodes (9): 1. Resumen Ejecutivo, 2. Benchmark Competitivo en Chile (9 Competidores Reales), 3.1 Planes Cerrados (CLP IVA 19% incluido), 3.2 Catálogo Modular *"A tu Medida"* (`custom`), 3.3 Escalera de Ahorro por Paquete (Anti-Canibalización), 3. Arquitectura Definitiva de Precios y Descuentos por Paquete, 4. Unit Economics y Márgenes Proyectados, 5. Política Contractual: CLP Fijo Anual + Renovación por UF Observada (+1 more)
+
+### Community 42 - "tailwind.config.ts"
+Cohesion: 0.50
+Nodes (3): tailwindcss, tailwindcss-animate, config
+
+### Community 44 - "pdf-logo.ts"
+Cohesion: 0.23
+Nodes (19): blobToDataUrl(), computeContainedLogoBox(), decodeBase64Bytes(), detectDataUrlFormat(), DrawnPdfLogoResult, drawOrgLogoInPdf(), isBlockedPrivateHostname(), isPrivateOrReservedIpv4() (+11 more)
+
+### Community 45 - "app/layout.tsx"
+Cohesion: 0.33
+Nodes (3): instrumentSerif, metadata, plusJakarta
+
+### Community 48 - "Checklist de Lanzamiento Comercial en Chile — FIGURA ERP"
+Cohesion: 0.18
+Nodes (10): 1. Constitución Empresarial y Tributaria (SII), 2. Nota Explícita de Alcance Tributario (F29/RCV vs. Timbraje DTE), 3. Dominio, DNS y URL Pública (`NEXT_PUBLIC_SITE_URL`), 4. Khipu y Cobros Reales (`KHIPU_API_KEY` & `KHIPU_WEBHOOK_SECRET`), 5. Infraestructura Vercel Pro, 6. Base de Datos y Auth Supabase Pro, 7. Google Gemini API (Facturación y Cuotas), 8. Cumplimiento Legal y Comercial (Chile) (+2 more)
+
+### Community 50 - "m6-santiago-date.test.mjs"
+Cohesion: 0.13
+Nodes (13): playwright-core, assert(), findBrowserExecutable(), runAudit(), waitForServer(), __dirname, __filename, repoRoot (+5 more)
+
+### Community 51 - "share/route.ts"
+Cohesion: 0.27
+Nodes (8): dynamic, GET(), isMissingSchemaColumnError(), runtime, dynamic, metadata, WelcomeLandingPage(), fetchPlansAndAddonsServer()
 
 ## Knowledge Gaps
-- **12 isolated node(s):** `next/core-web-vitals`, `html2canvas`, `@types/canvas-confetti`, `@types/node`, `@types/pdf-parse` (+7 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 338 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **7 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **14 isolated node(s):** `next/core-web-vitals`, `html2canvas`, `@types/canvas-confetti`, `@types/node`, `@types/pdf-parse` (+9 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 441 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **5 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `next` connect `next` to `(dashboard)/layout.tsx`, `package.json`, `cn`, `ai-optimizer.ts`, `local-demo-client.ts`, `createAdminClient`, `saas-storage.ts`, `app/layout.tsx`, `register-owner/route.ts`, `database.ts`, `admin.ts`, `companies/route.ts`, `react`, `useWorkspaceConfig`, `createAdminClient`, `constants.ts`?**
-  _High betweenness centrality (0.145) - this node is a cross-community bridge._
+- **Why does `next` connect `constants.ts` to `FiguraGuideBot.tsx`, `package.json`, `m5-tier5-hardening.test.mjs`, `ai-optimizer.ts`, `entitlements.ts`, `createAdminClient`, `industries.ts`, `governance/page.tsx`, `client-quote-pdf-dialog.tsx`, `useWorkspaceConfig`, `admin.ts`, `costs/page.tsx`, `ai-suggestions-grid.tsx`, `Button`, `santiago-date.ts`, `header.tsx`, `verify/route.ts`, `local-demo-client.ts`, `app/layout.tsx`, `share/route.ts`?**
+  _High betweenness centrality (0.097) - this node is a cross-community bridge._
 - **What connects `next/core-web-vitals`, `html2canvas`, `@types/canvas-confetti` to the rest of the system?**
-  _12 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `(dashboard)/layout.tsx` be split into smaller, more focused modules?**
-  _Cohesion score 0.08599033816425121 - nodes in this community are weakly interconnected._
-- **Why does `react` connect `cn` to `(dashboard)/layout.tsx`, `package.json`, `bank-reconciler.tsx`, `floating-draft-assistant.tsx`, `local-demo-client.ts`, `database.ts`, `react`, `useWorkspaceConfig`?**
-  _High betweenness centrality (0.056) - this node is a cross-community bridge._
+  _14 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Should `FiguraGuideBot.tsx` be split into smaller, more focused modules?**
+  _Cohesion score 0.12535612535612536 - nodes in this community are weakly interconnected._
+- **Why does `lucide-react` connect `Button` to `FiguraGuideBot.tsx`, `package.json`, `columns.tsx`, `entitlements.ts`, `local-demo-client.ts`, `industries.ts`, `governance/page.tsx`, `client-quote-pdf-dialog.tsx`, `useWorkspaceConfig`, `costs/page.tsx`, `ai-suggestions-grid.tsx`, `header.tsx`?**
+  _High betweenness centrality (0.030) - this node is a cross-community bridge._
 - **Should `package.json` be split into smaller, more focused modules?**
-  _Cohesion score 0.09523809523809523 - nodes in this community are weakly interconnected._
-- **Why does `lucide-react` connect `database.ts` to `(dashboard)/layout.tsx`, `package.json`, `cn`, `bank-reconciler.tsx`, `local-demo-client.ts`, `floating-draft-assistant.tsx`, `react`, `useWorkspaceConfig`?**
-  _High betweenness centrality (0.038) - this node is a cross-community bridge._
-- **Should `cn` be split into smaller, more focused modules?**
-  _Cohesion score 0.11136079900124844 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.1 - nodes in this community are weakly interconnected._
+- **Why does `react` connect `Button` to `FiguraGuideBot.tsx`, `package.json`, `entitlements.ts`, `local-demo-client.ts`, `ChileanNumberInput`, `industries.ts`, `governance/page.tsx`, `client-quote-pdf-dialog.tsx`, `useWorkspaceConfig`, `costs/page.tsx`, `ai-suggestions-grid.tsx`, `santiago-date.ts`, `header.tsx`?**
+  _High betweenness centrality (0.030) - this node is a cross-community bridge._
+- **Should `m5-tier5-hardening.test.mjs` be split into smaller, more focused modules?**
+  _Cohesion score 0.125 - nodes in this community are weakly interconnected._

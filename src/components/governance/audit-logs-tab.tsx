@@ -21,6 +21,7 @@ import {
   logAudit,
 } from '@/lib/audit';
 import { ROLE_METADATA } from '@/lib/rbac';
+import { formatSantiagoLocaleDateTime, getSantiagoDateString } from '@/lib/santiago-date';
 import { FeatureLockCard } from '@/components/billing/feature-gate';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -194,7 +195,7 @@ export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `FIGURA_Auditoria_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `FIGURA_Auditoria_${getSantiagoDateString()}.csv`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -224,7 +225,7 @@ export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
         <FeatureLockCard
           title="Bitácora de Auditoría Inmutable"
           description="Registre cada aprobación bajo margen mínimo, cambio de rol RBAC, edición de costos/precios, configuración bancaria y exportación contable con detalle Antes/Después y descarga CSV."
-          requiredPlanLabel="Corporativo & Escala ($119.990/mes)"
+          requiredPlanLabel="Corporativo & Escala ($139.990/mes)"
           isExpiredLock={entitlements.isExpiredLock}
         />
         <Card className="border-dashed">
@@ -413,7 +414,7 @@ export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
                     <Fragment key={log.id}>
                       <TableRow>
                         <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">
-                          {new Date(log.created_at).toLocaleString('es-CL', {
+                          {formatSantiagoLocaleDateTime(log.created_at, {
                             dateStyle: 'short',
                             timeStyle: 'medium',
                           })}

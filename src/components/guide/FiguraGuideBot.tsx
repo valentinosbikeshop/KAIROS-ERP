@@ -15,11 +15,25 @@ import {
   ArrowRight,
   Compass,
   Crosshair,
+  Lock,
+  ArrowUpRight,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
 import { useFiguraTour, TourPlacement } from './FiguraTourProvider';
 import { SpotlightOverlay, SpotlightRect, getRootZoom } from './SpotlightOverlay';
+import { getSectionPlanGapSummary } from './demo-plan-upsell';
 import { useUser } from '@/hooks/use-user';
+import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
+import { INDUSTRY_LIST } from '@/lib/industries';
+import { DEFAULT_PLANS } from '@/lib/entitlements';
+import { formatCLP } from '@/lib/utils';
+import {
+  switchLocalDemoIndustry,
+  switchLocalDemoPlan,
+  type DemoPlanTier,
+} from '@/lib/supabase/local-demo-client';
+import type { IndustryType } from '@/types/database';
 
 type MascotMood = 'greeting' | 'explaining' | 'celebrating';
 
@@ -166,6 +180,7 @@ function computePopoverPosition(
 
 export function FiguraGuideBot() {
   const { isDemo } = useUser();
+  const { industry, entitlements, plans } = useWorkspaceConfig();
   const pathname = usePathname();
   const hasFloatingAiBot = pathname.startsWith('/events/');
   const {
@@ -190,6 +205,14 @@ export function FiguraGuideBot() {
   const cardRef = useRef<HTMLElement | null>(null);
   const [cardHeight, setCardHeight] = useState(240);
   const [pillCollapsed, setPillCollapsed] = useState(false);
+
+  const fireConfetti = useMemo(
+    () =>
+      typeof window !== 'undefined'
+        ? confetti.create(undefined, { resize: true, useWorker: false })
+        : null,
+    []
+  );
 
   useEffect(() => {
     if (!isActive) return;
@@ -220,9 +243,9 @@ export function FiguraGuideBot() {
   }, [isActive, isCelebrating, currentStepIndex]);
 
   useEffect(() => {
-    if (!isCelebrating || shouldReduceMotion) return;
+    if (!isCelebrating || shouldReduceMotion || !fireConfetti) return;
     try {
-      confetti({
+      fireConfetti({
         particleCount: 55,
         spread: 65,
         origin: { y: 0.65 },
@@ -232,7 +255,7 @@ export function FiguraGuideBot() {
     } catch {
       // Ignore confetti errors
     }
-  }, [isCelebrating, shouldReduceMotion]);
+  }, [isCelebrating, shouldReduceMotion, fireConfetti]);
 
   const mood: MascotMood = useMemo(() => {
     if (isCelebrating) return 'celebrating';
@@ -255,6 +278,30 @@ export function FiguraGuideBot() {
     if (isCelebrating) return 100;
     return Math.round(((currentStepIndex + 1) / Math.max(1, steps.length)) * 100);
   }, [isCelebrating, currentStepIndex, steps.length]);
+
+  const planCatalog = plans.length > 0 ? plans : DEFAULT_PLANS;
+  const activeDemoTier: DemoPlanTier =
+    entitlements.effectiveTier === 'free' ||
+    entitlements.effectiveTier === 'essential' ||
+    entitlements.effectiveTier === 'growth' ||
+    entitlements.effectiveTier === 'scale'
+      ? entitlements.effectiveTier
+      : 'growth';
+  const activePlanDef =
+    planCatalog.find((p) => p.id === activeDemoTier) || DEFAULT_PLANS[2];
+
+  const upsellSummary = useMemo(() => {
+    if (!isDemo) return null;
+    return getSectionPlanGapSummary(pathname, entitlements.effectiveTier, planCatalog);
+  }, [isDemo, pathname, entitlements.effectiveTier, planCatalog]);
+
+  const upsellSpotlightSelector = useMemo(() => {
+    if (!isActive || !isCelebrating || !upsellSummary || upsellSummary.isTopPlan) return '';
+    if (typeof document === 'undefined') return '';
+    return (
+      upsellSummary.targetSelectors.find((sel) => Boolean(document.querySelector(sel))) || ''
+    );
+  }, [isActive, isCelebrating, upsellSummary]);
 
   if (!isActive) {
     if (!isDemo) return null;
@@ -303,15 +350,21 @@ export function FiguraGuideBot() {
   return (
     <>
       <SpotlightOverlay
-        targetSelector={currentStep?.targetSelector ?? ''}
-        isActive={isActive && !isCelebrating && Boolean(currentStep)}
+        targetSelector={
+          isCelebrating ? upsellSpotlightSelector : currentStep?.targetSelector ?? ''
+        }
+        isActive={
+          isActive &&
+          (Boolean(!isCelebrating && currentStep) ||
+            Boolean(isCelebrating && upsellSpotlightSelector))
+        }
         onRectChange={handleRectChange}
       />
 
-      <AnimatePresence mode="wait">
+      <AnimatePresence>
         <motion.aside
           ref={cardRef}
-          key={isCelebrating ? 'figura-celebration' : `figura-guide-${currentStep?.id || currentStepIndex}`}
+          key="figura-guide-card"
           role="dialog"
           aria-modal="false"
           aria-label={
@@ -319,20 +372,12 @@ export function FiguraGuideBot() {
               ? 'Recorrido completado en FIGURA'
               : currentStep?.title || 'Guía Interactiva FIGURA'
           }
-          initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95 }}
-          animate={{
-            opacity: 1,
-            scale: 1,
-            top: position.top,
-            left: position.left,
-          }}
-          exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95 }}
-          transition={
-            shouldReduceMotion
-              ? { duration: 0.12 }
-              : { type: 'spring', stiffness: 280, damping: 26 }
-          }
-          className="fixed z-[100] w-[calc(100vw-2rem)] max-w-[368px] rounded-2xl border border-slate-200/95 bg-white/95 text-slate-900 shadow-[0_22px_55px_rgba(15,23,42,0.22)] backdrop-blur-xl p-4"
+          initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
+          transition={{ duration: 0.14 }}
+          style={{ top: position.top, left: position.left }}
+          className="fixed z-[100] w-[calc(100vw-2rem)] max-w-[368px] max-h-[82vh] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200/95 bg-white/95 text-slate-900 shadow-[0_22px_55px_rgba(15,23,42,0.22)] backdrop-blur-xl p-4 transition-[top,left] duration-150 ease-out"
         >
           <div className="flex items-center justify-between gap-2 mb-3">
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -377,7 +422,7 @@ export function FiguraGuideBot() {
           </div>
 
           {isCelebrating ? (
-            <div className="space-y-4">
+            <div className="space-y-3.5">
               <div className="flex items-start gap-3">
                 <FiguraMascot mood="celebrating" />
                 <div>
@@ -386,10 +431,71 @@ export function FiguraGuideBot() {
                     ¡Domina {sectionLabel}!
                   </h3>
                   <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                    Ya conoce las herramientas clave de esta vista. Puede continuar el recorrido en el siguiente módulo o activar su cuenta empresarial.
+                    Ya conoce las herramientas clave de esta vista. Puede continuar el recorrido o comparar qué incluye el siguiente plan.
                   </p>
                 </div>
               </div>
+
+              {upsellSummary && !upsellSummary.isTopPlan && upsellSummary.missingFeatures.length > 0 && (
+                <div
+                  data-testid="guide-upsell-summary"
+                  className="rounded-xl border border-amber-200/90 bg-amber-50/60 p-3 space-y-2 text-[11px]"
+                >
+                  <div className="font-semibold text-amber-950 flex items-center justify-between gap-2">
+                    <span>Faltante en Plan {upsellSummary.currentPlanName} (esta vista):</span>
+                  </div>
+                  <ul className="space-y-1 text-slate-700">
+                    {upsellSummary.missingFeatures.slice(0, 3).map((feat) => (
+                      <li key={feat.title} className="flex items-start gap-1.5">
+                        <Lock className="h-3 w-3 shrink-0 mt-0.5 text-amber-700" />
+                        <span>{feat.title}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {upsellSummary.nextTier && upsellSummary.nextPlanName && (
+                    <div className="pt-1.5 border-t border-amber-200/80 space-y-1.5">
+                      <div className="font-semibold text-[#245246]">
+                        Con {upsellSummary.nextPlanName} (
+                        {upsellSummary.nextPlanPriceClp !== null
+                          ? `${formatCLP(upsellSummary.nextPlanPriceClp)}/mes`
+                          : 'Superior'}
+                        ):
+                      </div>
+                      <ul className="space-y-0.5 text-slate-700">
+                        {upsellSummary.upgradeBenefits.slice(0, 2).map((b) => (
+                          <li key={b} className="flex items-start gap-1.5">
+                            <Sparkles className="h-3 w-3 shrink-0 mt-0.5 text-[#467366]" />
+                            <span>{b}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          switchLocalDemoPlan(upsellSummary.nextTier!);
+                          finishCelebration();
+                        }}
+                        className="w-full h-7 text-[11px] font-semibold border-amber-300 bg-white hover:bg-amber-100/70 text-slate-900 gap-1"
+                      >
+                        <Sparkles className="h-3 w-3 text-[#8C6F42]" />
+                        Probar Plan {upsellSummary.nextPlanName}
+                        <ArrowUpRight className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {upsellSummary?.isTopPlan && (
+                <div
+                  data-testid="guide-upsell-top-plan"
+                  className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] text-emerald-900"
+                >
+                  Está evaluando <strong>{upsellSummary.currentPlanName}</strong>: todas las capacidades de esta sección están desbloqueadas.
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 {nextSection ? (
@@ -441,6 +547,61 @@ export function FiguraGuideBot() {
                     </p>
                   </div>
                 </div>
+
+                {currentStep.isDemoSetupStep && isDemo && (
+                  <div
+                    data-testid="guide-step1-selectors"
+                    className="rounded-xl border border-slate-200/90 bg-slate-50/90 p-2.5 space-y-2"
+                  >
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="guide-demo-plan-select"
+                        className="text-[10px] font-semibold uppercase tracking-wider text-slate-600 block"
+                      >
+                        Plan a probar
+                      </label>
+                      <Select
+                        id="guide-demo-plan-select"
+                        aria-label="Seleccionar plan demo"
+                        value={activeDemoTier}
+                        onChange={(e) =>
+                          switchLocalDemoPlan(e.target.value as DemoPlanTier)
+                        }
+                        options={planCatalog
+                          .filter((p) => (p.id as string) !== 'custom')
+                          .map((p) => ({
+                            value: p.id,
+                            label: `${p.name} (${p.price_clp === 0 ? '$0' : formatCLP(p.price_clp)})`,
+                          }))}
+                        className="h-8 text-xs font-medium bg-white"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="guide-demo-industry-select"
+                        className="text-[10px] font-semibold uppercase tracking-wider text-slate-600 block"
+                      >
+                        Rubro en Chile
+                      </label>
+                      <Select
+                        id="guide-demo-industry-select"
+                        aria-label="Seleccionar rubro demo"
+                        value={industry.id}
+                        onChange={(e) =>
+                          switchLocalDemoIndustry(e.target.value as IndustryType)
+                        }
+                        options={INDUSTRY_LIST.map((ind) => ({
+                          value: ind.id,
+                          label: ind.shortName,
+                        }))}
+                        className="h-8 text-xs font-medium bg-white"
+                      />
+                    </div>
+                    <p className="text-[11px] text-slate-600 leading-snug">
+                      <strong>{activePlanDef.name}:</strong> {activePlanDef.tagline}
+                    </p>
+                  </div>
+                )}
 
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
                   <Button

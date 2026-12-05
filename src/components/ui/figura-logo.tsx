@@ -1,7 +1,10 @@
 'use client';
 
 import * as React from 'react';
+import { isSafeLogoDisplayUrl } from '@/lib/pdf-logo';
 import { cn } from '@/lib/utils';
+
+export { isSafeLogoDisplayUrl };
 
 interface FiguraLogoProps {
   size?: 'sm' | 'md' | 'lg';
@@ -213,7 +216,7 @@ export function CompanyLogoMark({
 
   const boxClass = size === 'md' ? 'h-10 w-10 rounded-xl text-xs' : 'h-8 w-8 rounded-lg text-[11px]';
 
-  if (logoUrl && !imgError) {
+  if (isSafeLogoDisplayUrl(logoUrl) && !imgError) {
     return (
       <div
         className={cn(
@@ -224,7 +227,7 @@ export function CompanyLogoMark({
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={logoUrl}
+          src={logoUrl.trim()}
           alt={`Logo de ${name}`}
           onError={() => setImgError(true)}
           className="h-full w-full object-contain rounded-[6px]"

@@ -1,8 +1,10 @@
 'use client';
 
 import { Suspense, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
+  CalendarClock,
   CheckCircle2,
   CreditCard,
   Loader2,
@@ -15,12 +17,19 @@ import {
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import { PlansMatrix } from '@/components/billing/plans-matrix';
 import { INDUSTRY_BLUEPRINTS, INDUSTRY_LIST, THEME_PRESETS } from '@/lib/industries';
+import {
+  calculateAnnualUfRenewalClp,
+  calculateCheckoutAmountClp,
+  DEFAULT_UF_BASELINE_CLP,
+  getAnnualRenewalWindow,
+} from '@/lib/entitlements';
+import { hydrateOrganizationSaas } from '@/lib/saas-storage-client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
-import { formatCLP, formatDateCL, cn } from '@/lib/utils';
+import { formatChileanNumber, formatCLP, formatDateCL, cn } from '@/lib/utils';
 import type {
   BillingPayment,
   IndustryType,
@@ -232,8 +241,35 @@ function BillingPageContent() {
     );
   }
 
+  const hydratedOrg = hydrateOrganizationSaas(organization || null);
   const currentModulesArray = (Object.keys(entitlements.modules) as ModuleKey[]).filter(
     (k) => entitlements.modules[k]
+  );
+  const currentPlanPriceClp = calculateCheckoutAmountClp(
+    entitlements.tier,
+    currentModulesArray,
+    plans,
+    addons
+  );
+  const contractedMonthlyClp =
+    entitlements.tier === 'free'
+      ? 0
+      : hydratedOrg?.subscription_locked_price_clp && hydratedOrg.subscription_locked_price_clp > 0
+      ? hydratedOrg.subscription_locked_price_clp
+      : currentPlanPriceClp;
+  const annualWindow = getAnnualRenewalWindow(hydratedOrg?.subscription_annual_anchor_at);
+  const currentUfRate =
+    hydratedOrg?.uf_rate_clp && hydratedOrg.uf_rate_clp > 1
+      ? hydratedOrg.uf_rate_clp
+      : DEFAULT_UF_BASELINE_CLP;
+  const effectiveBaselineUf =
+    hydratedOrg?.subscription_uf_baseline && hydratedOrg.subscription_uf_baseline > 1
+      ? hydratedOrg.subscription_uf_baseline
+      : currentUfRate;
+  const estimatedAnnualRenewalClp = calculateAnnualUfRenewalClp(
+    contractedMonthlyClp,
+    effectiveBaselineUf,
+    currentUfRate
   );
 
   return (
@@ -365,6 +401,75 @@ function BillingPageContent() {
             {savingStyle ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
             Aplicar Estilo
           </Button>
+        </CardContent>
+      </Card>
+
+      {/* Vigencia Anual CLP Fijo & Regla UF Observada */}
+      <Card className="glass-card">
+        <CardHeader className="pb-3 flex flex-row flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle className="text-base flex items-center gap-2">
+              <CalendarClock className="h-4 w-4 text-[#7A5F36]" />
+              Vigencia Anual &amp; Regla UF Observada
+            </CardTitle>
+            <CardDescription className="text-xs mt-0.5">
+              Su tarifa mensual en CLP (IVA 19% incl.) se mantiene fija durante 12 meses y se ajusta únicamente en su aniversario anual según la UF observada del Banco Central.
+            </CardDescription>
+          </div>
+          <div className="flex items-center gap-2 text-xs">
+            <Link href="/terms" className="underline underline-offset-2 font-medium text-slate-700 hover:text-slate-950">
+              Términos de Servicio
+            </Link>
+            <span className="text-muted-foreground">·</span>
+            <Link href="/privacy" className="underline underline-offset-2 font-medium text-slate-700 hover:text-slate-950">
+              Privacidad
+            </Link>
+          </div>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+          <div className="p-3 rounded-xl border bg-background/60 space-y-0.5">
+            <span className="text-[11px] text-muted-foreground">Inicio Ciclo Anual (Ancla)</span>
+            <div className="font-semibold font-mono tabular-nums">
+              {annualWindow.anchorDate ? formatDateCL(annualWindow.anchorDate) : 'Sin ciclo pago activo'}
+            </div>
+          </div>
+          <div className="p-3 rounded-xl border bg-background/60 space-y-0.5">
+            <span className="text-[11px] text-muted-foreground">Próximo Reajuste UF (+1 año)</span>
+            <div className="font-semibold font-mono tabular-nums">
+              {annualWindow.nextAnnualAdjustmentAt
+                ? `${formatDateCL(annualWindow.nextAnnualAdjustmentAt)}${annualWindow.isAnnualAdjustmentDue ? ' (Vigente)' : ''}`
+                : 'Al activar plan pago'}
+            </div>
+          </div>
+          <div className="p-3 rounded-xl border bg-background/60 space-y-0.5">
+            <span className="text-[11px] text-muted-foreground">Tarifa CLP Fija Vigente</span>
+            <div className="font-semibold font-mono tabular-nums">
+              {contractedMonthlyClp > 0
+                ? `${formatCLP(contractedMonthlyClp)} / mes`
+                : '$0 (Plan Semilla)'}
+            </div>
+            {contractedMonthlyClp > 0 && contractedMonthlyClp !== currentPlanPriceClp && (
+              <div className="text-[10px] text-muted-foreground tabular-nums">
+                Catálogo actual: {formatCLP(currentPlanPriceClp)}
+              </div>
+            )}
+          </div>
+          <div className="p-3 rounded-xl border bg-background/60 space-y-0.5">
+            <span className="text-[11px] text-muted-foreground">UF Base de Contratación</span>
+            <div className="font-semibold font-mono tabular-nums">
+              {hydratedOrg?.subscription_uf_baseline
+                ? `$${formatChileanNumber(hydratedOrg.subscription_uf_baseline, 2)} CLP`
+                : `Se fijará al pagar (Ref. $${formatChileanNumber(currentUfRate, 2)})`}
+            </div>
+          </div>
+          <div className="p-3 rounded-xl border bg-background/60 space-y-0.5">
+            <span className="text-[11px] text-muted-foreground">Renovación Anual Est. (UF hoy)</span>
+            <div className="font-semibold font-mono tabular-nums">
+              {contractedMonthlyClp > 0
+                ? `${formatCLP(estimatedAnnualRenewalClp)} / mes`
+                : '$0 (Plan Semilla)'}
+            </div>
+          </div>
         </CardContent>
       </Card>
 

@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { FinancialSummary, MonthlyData, CostCategory, Event, EventItem } from '@/types';
 import { COST_CATEGORIES } from '@/lib/constants';
 import { formatCLP, getMonthName, parseDateSafe } from '@/lib/utils';
+import { getSantiagoYear } from '@/lib/santiago-date';
 import {
   applyRetentionPolicy,
   computeF29Projection,
@@ -30,7 +31,7 @@ import { Button } from '@/components/ui/button';
 export default function AnalyticsPage() {
   const { profile } = useUser();
   const { organization, entitlements, terms, industry } = useWorkspaceConfig();
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear().toString());
+  const [selectedYear, setSelectedYear] = useState(() => String(getSantiagoYear()));
   const [selectedMonth, setSelectedMonth] = useState('0');
   const [loading, setLoading] = useState(true);
 

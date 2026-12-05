@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ChileanNumberInput } from '@/components/ui/chilean-number-input';
 import { Label } from '@/components/ui/label';
 import { EventItem } from '@/types';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
@@ -44,21 +45,21 @@ export function ConsolidateDialog({
   const baseQtyCfg = getBaseQuantityConfig(industry.id);
 
   const [name, setName] = useState(initialName || '');
-  const [quantityStr, setQuantityStr] = useState<string>(
-    defaultQuantity && defaultQuantity > 0 ? String(defaultQuantity) : '1'
+  const [quantity, setQuantity] = useState<number | null>(
+    defaultQuantity && defaultQuantity > 0 ? defaultQuantity : 1
   );
-  const [unitPrice, setUnitPrice] = useState<string>('');
-  const [assignedQuantities, setAssignedQuantities] = useState<Record<string, number | ''>>({});
+  const [unitPrice, setUnitPrice] = useState<number | null>(null);
+  const [assignedQuantities, setAssignedQuantities] = useState<Record<string, number | null>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setName(initialName || '');
-      setQuantityStr(defaultQuantity && defaultQuantity > 0 ? String(defaultQuantity) : '1');
-      setUnitPrice('');
+      setQuantity(defaultQuantity && defaultQuantity > 0 ? defaultQuantity : 1);
+      setUnitPrice(null);
       setError(null);
-      const initial: Record<string, number> = {};
+      const initial: Record<string, number | null> = {};
       selectedItems.forEach((item) => {
         if (item.id) {
           initial[item.id] = item.cantidad || 1;
@@ -70,14 +71,14 @@ export function ConsolidateDialog({
 
   const totalCost = selectedItems.reduce((acc, item) => {
     const rawQty = item.id ? assignedQuantities[item.id] : undefined;
-    const qty = rawQty === '' ? 0 : rawQty !== undefined ? rawQty : item.cantidad || 1;
+    const qty = rawQty === null ? 0 : rawQty !== undefined ? rawQty : item.cantidad || 1;
     return acc + (item.costo || 0) * qty;
   }, 0);
 
-  const parsedQty = parseInt(quantityStr, 10);
+  const parsedQty = quantity !== null ? Math.round(quantity) : 0;
   const validQty = Number.isFinite(parsedQty) && parsedQty > 0 ? parsedQty : 1;
   const realUnitCost = Math.round(totalCost / validQty);
-  const parsedUnitPrice = parseInt(unitPrice, 10) || 0;
+  const parsedUnitPrice = unitPrice !== null ? Math.max(0, Math.round(unitPrice)) : 0;
   const totalRevenue = parsedUnitPrice > 0 ? parsedUnitPrice * validQty : 0;
 
   const previewFin =
@@ -91,13 +92,13 @@ export function ConsolidateDialog({
         })
       : null;
 
-  const handleItemQtyChange = (itemId: string, maxQty: number, valStr: string) => {
-    if (valStr === '') {
-      setAssignedQuantities((prev) => ({ ...prev, [itemId]: '' }));
+  const handleItemQtyChange = (itemId: string, maxQty: number, nextVal: number | null) => {
+    if (nextVal === null) {
+      setAssignedQuantities((prev) => ({ ...prev, [itemId]: null }));
       return;
     }
-    let val = parseInt(valStr, 10);
-    if (Number.isNaN(val) || val < 1) val = 1;
+    let val = Math.round(nextVal);
+    if (val < 1) val = 1;
     if (val > maxQty) val = maxQty;
     setAssignedQuantities((prev) => ({ ...prev, [itemId]: val }));
   };
@@ -183,7 +184,7 @@ export function ConsolidateDialog({
               {selectedItems.map((item) => {
                 const rawVal = item.id ? assignedQuantities[item.id] : undefined;
                 const assignedNum =
-                  rawVal === '' ? 0 : rawVal !== undefined ? rawVal : item.cantidad || 1;
+                  rawVal === null ? 0 : rawVal !== undefined ? rawVal : item.cantidad || 1;
                 const max = item.cantidad || 1;
                 const remaining = Math.max(0, max - assignedNum);
                 const itemSubtotal = (item.costo || 0) * assignedNum;
@@ -203,12 +204,12 @@ export function ConsolidateDialog({
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/40 text-muted-foreground">
                       <div className="flex items-center gap-1.5">
                         <span className="text-[11px]">Asignar:</span>
-                        <Input
-                          type="number"
-                          min="1"
+                        <ChileanNumberInput
+                          decimals={0}
+                          min={1}
                           max={max}
                           value={rawVal === undefined ? max : rawVal}
-                          onChange={(e) => item.id && handleItemQtyChange(item.id, max, e.target.value)}
+                          onValueChange={(val) => item.id && handleItemQtyChange(item.id, max, val)}
                           className="h-6.5 w-14 text-center text-xs font-bold px-1 rounded-md"
                         />
                         <span className="text-[11px]">de {max} un.</span>
@@ -251,12 +252,12 @@ export function ConsolidateDialog({
                 <Label htmlFor="cons-qty" className="text-xs font-medium flex items-center justify-between">
                   <span>Cantidad / Rendimiento ({baseQtyCfg.unit}) *</span>
                 </Label>
-                <Input
+                <ChileanNumberInput
                   id="cons-qty"
-                  type="number"
-                  min="1"
-                  value={quantityStr}
-                  onChange={(e) => setQuantityStr(e.target.value)}
+                  decimals={0}
+                  min={1}
+                  value={quantity}
+                  onValueChange={setQuantity}
                   placeholder="Ej: 1"
                   className="rounded-xl font-bold"
                   required
@@ -273,13 +274,14 @@ export function ConsolidateDialog({
                 </Label>
                 <div className="relative">
                   <span className="absolute left-3 top-2.5 text-xs text-muted-foreground">$</span>
-                  <Input
+                  <ChileanNumberInput
                     id="cons-price"
-                    type="number"
-                    min="0"
+                    decimals={0}
+                    min={0}
+                    emptyWhenZero
                     value={unitPrice}
-                    onChange={(e) => setUnitPrice(e.target.value)}
-                    placeholder="Ej: 35000"
+                    onValueChange={setUnitPrice}
+                    placeholder="Ej: 35.000"
                     className="rounded-xl pl-7"
                   />
                 </div>

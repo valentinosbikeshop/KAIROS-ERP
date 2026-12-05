@@ -201,7 +201,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            'Los roles granulares (Comercial, Finanzas, Operaciones, Contador) están disponibles en Corporativo & Escala ($119.990/mes).',
+            'Los roles granulares (Comercial, Finanzas, Operaciones, Contador) están disponibles en Corporativo & Escala ($139.990/mes).',
           upgradeRequired: true,
         },
         { status: 403 }
@@ -397,7 +397,7 @@ export async function PATCH(req: NextRequest) {
           return NextResponse.json(
             {
               error:
-                'Los roles granulares (Comercial, Finanzas, Operaciones, Contador) requieren el Plan Corporativo & Escala ($119.990/mes).',
+                'Los roles granulares (Comercial, Finanzas, Operaciones, Contador) requieren el Plan Corporativo & Escala ($139.990/mes).',
               upgradeRequired: true,
             },
             { status: 403 }

@@ -1,22 +1,37 @@
 import { type ClassValue, clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import {
+  formatChileanNumber,
+  formatPercentageCL,
+  parseChileanNumber,
+  parseChileanNumberOrZero,
+} from '@/lib/chilean-number';
+import {
   DEFAULT_UF_RATE_CLP,
   DEFAULT_USD_RATE_CLP,
   formatMoney,
 } from '@/lib/finance-core';
+import { getSantiagoDateParts } from '@/lib/santiago-date';
+
+export {
+  formatChileanNumber,
+  formatPercentageCL,
+  parseChileanNumber,
+  parseChileanNumberOrZero,
+};
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
 export function formatCLP(amount: number): string {
+  const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
   return new Intl.NumberFormat('es-CL', {
     style: 'currency',
     currency: 'CLP',
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
-  }).format(amount);
+  }).format(safe === 0 ? 0 : safe);
 }
 
 export function formatCurrencyAmount(
@@ -72,8 +87,8 @@ export function validateRutCL(raw: string): boolean {
   return dv === expectedDv;
 }
 
-export function formatPercentage(value: number): string {
-  return `${value.toFixed(1)}%`;
+export function formatPercentage(value: number, decimals = 1): string {
+  return formatPercentageCL(value, decimals);
 }
 
 export function calculateFinancialsFromMargin(
@@ -83,8 +98,10 @@ export function calculateFinancialsFromMargin(
   aplicaIvaVenta: boolean = true,
   esInsumo: boolean = false
 ) {
-  const costoNeto = tipoDoc === 'boleta' || tipoDoc === 'exento' ? costo : Math.round(costo / 1.19);
-  const ivaCredito = costo - costoNeto;
+  const safeCosto = Math.max(0, Math.round(Number(costo) || 0));
+  const costoNeto =
+    tipoDoc === 'boleta' || tipoDoc === 'exento' ? safeCosto : Math.round(safeCosto / 1.19);
+  const ivaCredito = safeCosto - costoNeto;
 
   if (esInsumo) {
     return {
@@ -100,7 +117,7 @@ export function calculateFinancialsFromMargin(
   }
 
   // Margen sobre costo neto (Markup)
-  const safeMargin = Math.max(0, margenPorcentaje || 0);
+  const safeMargin = Math.max(0, Number(margenPorcentaje) || 0);
   const ganancia = Math.round(costoNeto * (safeMargin / 100));
   const valorNeto = costoNeto + ganancia;
   const ivaDebito = aplicaIvaVenta ? Math.round(valorNeto * 0.19) : 0;
@@ -126,8 +143,11 @@ export function calculateFinancials(
   esInsumo: boolean = false
 ) {
   // IVA Crédito (Egresos)
-  const costoNeto = tipoDoc === 'boleta' || tipoDoc === 'exento' ? costo : Math.round(costo / 1.19);
-  const ivaCredito = costo - costoNeto;
+  const safeCosto = Math.max(0, Math.round(Number(costo) || 0));
+  const safeGanancia = Math.round(Number(ganancia) || 0);
+  const costoNeto =
+    tipoDoc === 'boleta' || tipoDoc === 'exento' ? safeCosto : Math.round(safeCosto / 1.19);
+  const ivaCredito = safeCosto - costoNeto;
 
   if (esInsumo) {
     return {
@@ -142,11 +162,11 @@ export function calculateFinancials(
   }
 
   // IVA Débito (Ingresos)
-  const valorNeto = costoNeto + ganancia;
+  const valorNeto = costoNeto + safeGanancia;
   const ivaDebito = aplicaIvaVenta ? Math.round(valorNeto * 0.19) : 0;
   
   const valorTotal = valorNeto + ivaDebito;
-  const margen = costoNeto > 0 ? (ganancia / costoNeto) * 100 : 0;
+  const margen = costoNeto > 0 ? (safeGanancia / costoNeto) * 100 : 0;
   
   return { 
     costoNeto, 
@@ -167,8 +187,11 @@ export function calculateGananciaFromTotal(
   esInsumo: boolean = false
 ) {
   // IVA Crédito (Egresos)
-  const costoNeto = tipoDoc === 'boleta' || tipoDoc === 'exento' ? costo : Math.round(costo / 1.19);
-  const ivaCredito = costo - costoNeto;
+  const safeCosto = Math.max(0, Math.round(Number(costo) || 0));
+  const safeTotal = Math.max(0, Math.round(Number(valorTotal) || 0));
+  const costoNeto =
+    tipoDoc === 'boleta' || tipoDoc === 'exento' ? safeCosto : Math.round(safeCosto / 1.19);
+  const ivaCredito = safeCosto - costoNeto;
 
   if (esInsumo) {
     return {
@@ -184,8 +207,8 @@ export function calculateGananciaFromTotal(
   }
 
   // IVA Débito (Ingresos)
-  const valorNeto = aplicaIvaVenta ? Math.round(valorTotal / 1.19) : valorTotal;
-  const ivaDebito = valorTotal - valorNeto;
+  const valorNeto = aplicaIvaVenta ? Math.round(safeTotal / 1.19) : safeTotal;
+  const ivaDebito = safeTotal - valorNeto;
   
   const ganancia = valorNeto - costoNeto;
   const margen = costoNeto > 0 ? (ganancia / costoNeto) * 100 : 0;
@@ -197,7 +220,7 @@ export function calculateGananciaFromTotal(
     valorNeto, 
     iva: ivaDebito, 
     ivaDebito,
-    valorTotal,
+    valorTotal: safeTotal,
     margen: Math.round(margen * 10) / 10 
   };
 }
@@ -211,20 +234,17 @@ export function getMonthName(month: number): string {
 }
 
 /**
- * Parse a YYYY-MM-DD date string safely without timezone shift.
- * new Date('2026-09-13') interprets as UTC midnight, which in Chile (UTC-4)
- * becomes Sept 12. This function parses the string directly.
+ * Parse a YYYY-MM-DD date string safely without timezone shift,
+ * or convert a TIMESTAMPTZ/ISO instant string to America/Santiago calendar parts.
  */
 export function parseDateSafe(dateStr: string): { year: number; month: number; day: number } {
   if (!dateStr) return { year: 0, month: 0, day: 0 };
-  const cleanDate = String(dateStr).trim().split('T')[0].split(' ')[0];
-  const [y, m, d] = cleanDate.split('-').map(Number);
-  return { year: y, month: m, day: d };
+  return getSantiagoDateParts(dateStr);
 }
 
 /**
- * Format a YYYY-MM-DD date string for display in Chilean locale, 
- * without timezone drift.
+ * Format a YYYY-MM-DD date string or TIMESTAMPTZ instant for display in Chilean locale
+ * pinned to America/Santiago without timezone drift.
  */
 export function formatDateCL(dateStr: string, options?: { long?: boolean }): string {
   const { year, month, day } = parseDateSafe(dateStr);
@@ -236,9 +256,7 @@ export function formatDateCL(dateStr: string, options?: { long?: boolean }): str
   ];
 
   const dayNames = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-  // Create date at noon to avoid any timezone edge cases
-  const dateObj = new Date(year, month - 1, day, 12, 0, 0);
-  const weekday = dayNames[dateObj.getDay()];
+  const weekday = dayNames[new Date(Date.UTC(year, month - 1, day, 12, 0, 0)).getUTCDay()];
 
   if (options?.long) {
     return `${weekday}, ${day} de ${monthNames[month - 1]} de ${year}`;

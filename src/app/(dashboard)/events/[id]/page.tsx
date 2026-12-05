@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { switchLocalDemoPlan } from '@/lib/supabase/local-demo-client';
 import { useUser } from '@/hooks/use-user';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import { canUseAi, canUseModule, requiredPlanForModule } from '@/lib/plan-guards';
@@ -693,12 +694,25 @@ export default function EventDetailPage() {
             />
           )}
           {!canUsePdf && (
-            <Link href="/billing">
-              <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs">
+            isDemo ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => switchLocalDemoPlan('essential')}
+                className="h-8 gap-1.5 text-xs"
+              >
                 <Lock className="h-3.5 w-3.5 text-amber-600" />
-                PDF / Portal ({pdfPlan.name})
+                Probar PDF / Portal ({pdfPlan.name})
               </Button>
-            </Link>
+            ) : (
+              <Link href="/billing">
+                <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs">
+                  <Lock className="h-3.5 w-3.5 text-amber-600" />
+                  PDF / Portal ({pdfPlan.name})
+                </Button>
+              </Link>
+            )
           )}
           {isCompleted ? (
             <div className="flex gap-2">
@@ -954,7 +968,10 @@ export default function EventDetailPage() {
               requiredPlanLabel={aiPlan.name}
             />
           ) : (
-            <Card className="border border-primary/20 bg-gradient-to-br from-primary/5 via-card to-card shadow-sm overflow-hidden mb-2">
+            <Card
+              data-tour-id="event-ai-assistant"
+              className="border border-primary/20 bg-gradient-to-br from-primary/5 via-card to-card shadow-sm overflow-hidden mb-2"
+            >
               <CardContent className="p-4 sm:p-5">
                 <div className="flex items-center gap-2 mb-3">
                   <Sparkles className="h-4 w-4 text-primary" />
@@ -984,7 +1001,7 @@ export default function EventDetailPage() {
                         }}
                       />
                       <div className="absolute bottom-1.5 right-1.5 left-1.5 flex justify-between items-center gap-2">
-                        <div className="flex items-center gap-2" data-tour-id="event-pdf-actions">
+                        <div className="flex items-center gap-2" data-tour-id="event-ai-prompt-options">
                           {event.has_retail_sales ? (
                             <input
                               type="text"
@@ -1172,12 +1189,25 @@ export default function EventDetailPage() {
                   onEventUpdated={setEvent}
                 />
               ) : !canUsePdf ? (
-                <Link href="/billing">
-                  <Button size="sm" variant="outline" className="gap-1.5 text-xs">
+                isDemo ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => switchLocalDemoPlan('essential')}
+                    className="gap-1.5 text-xs"
+                  >
                     <Lock className="h-3.5 w-3.5 text-amber-600" />
-                    Activar Cotizador PDF ({pdfPlan.name})
+                    Probar Cotizador PDF ({pdfPlan.name})
                   </Button>
-                </Link>
+                ) : (
+                  <Link href="/billing">
+                    <Button size="sm" variant="outline" className="gap-1.5 text-xs">
+                      <Lock className="h-3.5 w-3.5 text-amber-600" />
+                      Activar Cotizador PDF ({pdfPlan.name})
+                    </Button>
+                  </Link>
+                )
               ) : null}
             </CardHeader>
             <CardContent>
@@ -1247,6 +1277,17 @@ export default function EventDetailPage() {
                         Documento (Gasto)
                       </Button>
                     </>
+                  ) : isDemo && !canUseTransactions ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => switchLocalDemoPlan('essential')}
+                      className="h-8 gap-1.5 text-xs"
+                    >
+                      <Lock className="h-3.5 w-3.5 text-amber-600" />
+                      Probar ({siiPlan.name})
+                    </Button>
                   ) : (
                     <Link href="/billing">
                       <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs">

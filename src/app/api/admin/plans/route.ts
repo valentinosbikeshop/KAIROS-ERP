@@ -2,7 +2,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient, getAuthenticatedContext } from '@/lib/supabase/admin';
 import { DUO_ORG_SLUG, SUPER_ADMIN_EMAIL } from '@/lib/constants';
-import { fetchPlansAndAddonsServer, updateOrganizationSaasConfig } from '@/lib/saas-storage';
+import {
+  calculateCheckoutAmountClp,
+  DEFAULT_UF_BASELINE_CLP,
+  isSameSubscriptionSelection,
+  SUBSCRIPTION_RENEWAL_RULE,
+} from '@/lib/entitlements';
+import {
+  fetchPlansAndAddonsServer,
+  hydrateOrganizationSaas,
+  updateOrganizationSaasConfig,
+} from '@/lib/saas-storage';
+import type { Organization } from '@/types/database';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -67,6 +78,10 @@ const UpdateOrgSubscriptionSchema = z.object({
     .optional(),
   is_exempt: z.boolean().optional(),
   extend_days: z.number().int().min(0).max(3650).optional(),
+  subscription_annual_anchor_at: z.string().datetime().nullable().optional(),
+  subscription_uf_baseline: z.number().positive().max(500000).nullable().optional(),
+  subscription_locked_price_clp: z.number().int().min(0).max(5000000).nullable().optional(),
+  reset_annual_anchor: z.boolean().optional(),
 });
 
 const PatchBodySchema = z.discriminatedUnion('kind', [
@@ -118,7 +133,13 @@ export async function PATCH(req: NextRequest) {
       }
 
       const fresh = await fetchPlansAndAddonsServer();
-      return NextResponse.json({ plan: data, plans: fresh.plans, addons: fresh.addons });
+      return NextResponse.json({
+        plan: data,
+        plans: fresh.plans,
+        addons: fresh.addons,
+        renewalRule: SUBSCRIPTION_RENEWAL_RULE,
+        ufReferenceClp: DEFAULT_UF_BASELINE_CLP,
+      });
     }
 
     if (payload.kind === 'addon') {
@@ -142,18 +163,26 @@ export async function PATCH(req: NextRequest) {
       }
 
       const fresh = await fetchPlansAndAddonsServer();
-      return NextResponse.json({ addon: data, plans: fresh.plans, addons: fresh.addons });
+      return NextResponse.json({
+        addon: data,
+        plans: fresh.plans,
+        addons: fresh.addons,
+        renewalRule: SUBSCRIPTION_RENEWAL_RULE,
+        ufReferenceClp: DEFAULT_UF_BASELINE_CLP,
+      });
     }
 
     // Actualización de suscripción o exención de una organización
-    const { organization_id, extend_days, ...orgUpdates } = payload;
+    const { organization_id, extend_days, reset_annual_anchor, ...orgUpdates } = payload;
 
     // Proteger exención inmutable de DUO Producciones
-    const { data: targetOrg } = await admin
+    const { data: targetOrgRaw } = await admin
       .from('organizations')
-      .select('slug')
+      .select('*')
       .eq('id', organization_id)
       .single();
+
+    const targetOrg = hydrateOrganizationSaas((targetOrgRaw as Organization) || null);
 
     if (targetOrg?.slug === DUO_ORG_SLUG && orgUpdates.is_exempt === false) {
       return NextResponse.json(
@@ -163,9 +192,56 @@ export async function PATCH(req: NextRequest) {
     }
 
     const periodPatch: Record<string, unknown> = { ...orgUpdates };
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const nextTier = orgUpdates.subscription_tier ?? targetOrg?.subscription_tier ?? 'free';
+    const nextModules = orgUpdates.selected_modules ?? targetOrg?.selected_modules ?? [];
+    const isTierOrModuleSwitch = Boolean(
+      targetOrg &&
+        !isSameSubscriptionSelection(
+          targetOrg.subscription_tier,
+          targetOrg.selected_modules,
+          nextTier,
+          nextModules
+        )
+    );
+    const defaultUf =
+      orgUpdates.subscription_uf_baseline ??
+      (targetOrg?.uf_rate_clp && targetOrg.uf_rate_clp > 1
+        ? targetOrg.uf_rate_clp
+        : DEFAULT_UF_BASELINE_CLP);
+
+    if (nextTier === 'free') {
+      periodPatch.current_period_end = null;
+      periodPatch.subscription_annual_anchor_at = null;
+      periodPatch.subscription_uf_baseline = null;
+      periodPatch.subscription_locked_price_clp = null;
+    } else if (
+      isTierOrModuleSwitch ||
+      reset_annual_anchor ||
+      !targetOrg?.subscription_locked_price_clp
+    ) {
+      if (orgUpdates.subscription_locked_price_clp === undefined) {
+        const { plans, addons } = await fetchPlansAndAddonsServer();
+        periodPatch.subscription_locked_price_clp = calculateCheckoutAmountClp(
+          nextTier,
+          nextModules,
+          plans,
+          addons
+        );
+      }
+      if (isTierOrModuleSwitch || reset_annual_anchor) {
+        if (orgUpdates.subscription_annual_anchor_at === undefined) {
+          periodPatch.subscription_annual_anchor_at = nowIso;
+        }
+        if (orgUpdates.subscription_uf_baseline === undefined) {
+          periodPatch.subscription_uf_baseline = defaultUf;
+        }
+      }
+    }
+
     if (typeof extend_days === 'number') {
-      const now = new Date();
-      periodPatch.current_period_start = now.toISOString();
+      periodPatch.current_period_start = nowIso;
       if (extend_days === 0) {
         // Expirar intencionalmente para validar Soft-Lock
         periodPatch.current_period_end = new Date(now.getTime() - 60 * 1000).toISOString();
@@ -175,11 +251,28 @@ export async function PATCH(req: NextRequest) {
           now.getTime() + extend_days * 24 * 60 * 60 * 1000
         ).toISOString();
         periodPatch.subscription_status = 'active';
+        if (
+          nextTier !== 'free' &&
+          (reset_annual_anchor ||
+            isTierOrModuleSwitch ||
+            !targetOrg?.subscription_annual_anchor_at ||
+            !targetOrg?.subscription_uf_baseline)
+        ) {
+          periodPatch.subscription_annual_anchor_at = nowIso;
+          periodPatch.subscription_uf_baseline = defaultUf;
+        }
       }
+    } else if (reset_annual_anchor && nextTier !== 'free') {
+      periodPatch.subscription_annual_anchor_at = nowIso;
+      periodPatch.subscription_uf_baseline = defaultUf;
     }
 
     const updatedOrg = await updateOrganizationSaasConfig(organization_id, periodPatch as any);
-    return NextResponse.json({ organization: updatedOrg });
+    return NextResponse.json({
+      organization: updatedOrg,
+      renewalRule: SUBSCRIPTION_RENEWAL_RULE,
+      ufReferenceClp: DEFAULT_UF_BASELINE_CLP,
+    });
   } catch (err: any) {
     console.error('Error PATCH /api/admin/plans:', err);
     return NextResponse.json({ error: err.message || 'Error al actualizar configuración.' }, { status: 500 });

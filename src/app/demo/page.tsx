@@ -3,10 +3,12 @@
 import { Suspense, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
-import { enableLocalDemoMode } from '@/lib/supabase/local-demo-client';
+import { enableLocalDemoMode, type DemoPlanTier } from '@/lib/supabase/local-demo-client';
 import { INDUSTRY_BLUEPRINTS } from '@/lib/industries';
 import { FiguraLogo } from '@/components/ui/figura-logo';
 import type { IndustryType } from '@/types/database';
+
+const VALID_DEMO_PLANS = new Set<DemoPlanTier>(['free', 'essential', 'growth', 'scale']);
 
 function DemoEntryContent() {
   const router = useRouter();
@@ -18,7 +20,12 @@ function DemoEntryContent() {
       rawIndustry && rawIndustry in INDUSTRY_BLUEPRINTS
         ? (rawIndustry as IndustryType)
         : undefined;
-    enableLocalDemoMode(validIndustry);
+    const rawPlan = searchParams.get('plan');
+    const validPlan =
+      rawPlan && VALID_DEMO_PLANS.has(rawPlan as DemoPlanTier)
+        ? (rawPlan as DemoPlanTier)
+        : undefined;
+    enableLocalDemoMode(validIndustry, validPlan);
     router.replace('/dashboard');
   }, [router, searchParams]);
 

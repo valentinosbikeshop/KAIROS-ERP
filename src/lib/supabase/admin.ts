@@ -1,7 +1,15 @@
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@supabase/ssr';
 import type { NextRequest } from 'next/server';
-import type { Database, IndustryType, Organization, Profile } from '@/types/database';
+import { DEFAULT_PLANS } from '@/lib/entitlements';
+import { getNextSantiagoMonthStartIso } from '@/lib/santiago-date';
+import type {
+  Database,
+  IndustryType,
+  Organization,
+  Profile,
+  SubscriptionTier,
+} from '@/types/database';
 
 const VALID_DEMO_INDUSTRIES = new Set<IndustryType>([
   'eventos_banqueteria',
@@ -63,6 +71,13 @@ const DEMO_ORG_LABELS: Record<IndustryType, { name: string; slug: string; email:
   },
 };
 
+const VALID_DEMO_PLANS = new Set<Exclude<SubscriptionTier, 'custom'>>([
+  'free',
+  'essential',
+  'growth',
+  'scale',
+]);
+
 function resolveDemoIndustryFromRequest(req: NextRequest): IndustryType {
   const raw =
     req.headers.get('x-figura-demo-industry')?.trim() ||
@@ -72,6 +87,78 @@ function resolveDemoIndustryFromRequest(req: NextRequest): IndustryType {
     return raw as IndustryType;
   }
   return 'eventos_banqueteria';
+}
+
+export function resolveDemoPlanFromRequest(req: NextRequest): Exclude<SubscriptionTier, 'custom'> {
+  const raw =
+    req.headers.get('x-figura-demo-plan')?.trim() ||
+    req.cookies.get('figura_demo_plan')?.value?.trim() ||
+    '';
+  if (VALID_DEMO_PLANS.has(raw as Exclude<SubscriptionTier, 'custom'>)) {
+    return raw as Exclude<SubscriptionTier, 'custom'>;
+  }
+  return 'growth';
+}
+
+function buildLocalDemoAuthenticatedContext(req: NextRequest): AuthenticatedContext {
+  const demoOrgId = 'd0000000-0000-4000-8000-000000000000';
+  const demoUserId = 'd0000000-0000-4000-8000-000000000099';
+  const demoIndustry = resolveDemoIndustryFromRequest(req);
+  const demoPlan = resolveDemoPlanFromRequest(req);
+  const planDef = DEFAULT_PLANS.find((p) => p.id === demoPlan) || DEFAULT_PLANS[2];
+  const selectedModules = [...(planDef?.included_modules || [])];
+  const demoMeta = DEMO_ORG_LABELS[demoIndustry];
+  return {
+    userId: demoUserId,
+    email: 'visitante@figura-sandbox.cl',
+    profile: {
+      id: demoUserId,
+      email: 'visitante@figura-sandbox.cl',
+      role: 'admin',
+      status: 'active',
+      organization_id: demoOrgId,
+      is_super_admin: false,
+      full_name: 'Visitante Demo',
+      created_at: new Date().toISOString(),
+    },
+    organization: {
+      id: demoOrgId,
+      name: demoMeta.name,
+      slug: demoMeta.slug,
+      invite_code: 'FIGURA-DEMO-2026',
+      legal_name: demoMeta.name,
+      rut: '76.890.123-4',
+      subtitle: 'SANDBOX LOCAL',
+      location: 'Santiago, Chile',
+      contact_email: demoMeta.email,
+      contact_phone: '+56 9 8420 1190',
+      bank_info: {
+        __saas_config: {
+          industry_type: demoIndustry,
+          theme_preset: 'obsidian_gold',
+          operation_mode: 'project',
+          onboarding_completed: true,
+          is_exempt: false,
+          subscription_tier: demoPlan,
+          subscription_status: 'active',
+          selected_modules: selectedModules,
+          current_period_start: null,
+          current_period_end: null,
+          ai_calls_used: 0,
+          ai_calls_reset_at: getNextSantiagoMonthStartIso(),
+        },
+      },
+      industry_type: demoIndustry,
+      subscription_tier: demoPlan,
+      subscription_status: 'active',
+      selected_modules: selectedModules,
+      is_demo: true,
+      is_active: true,
+      max_demo_events: 10,
+      max_demo_costs: 25,
+      created_at: new Date().toISOString(),
+    },
+  };
 }
 
 /**
@@ -111,10 +198,16 @@ export async function getAuthenticatedContext(
   req: NextRequest,
   options: { allowLocalDemo?: boolean } = {}
 ): Promise<AuthenticatedContext | null> {
+  const isLocalDemo =
+    Boolean(options.allowLocalDemo) &&
+    req.cookies.get('figura_local_demo_mode')?.value === '1';
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
 
-  if (!supabaseUrl || !anonKey) return null;
+  if (!supabaseUrl || !anonKey) {
+    return isLocalDemo ? buildLocalDemoAuthenticatedContext(req) : null;
+  }
 
   const supabase = createServerClient<Database>(supabaseUrl, anonKey, {
     cookies: {
@@ -132,71 +225,8 @@ export async function getAuthenticatedContext(
     } = await supabase.auth.getUser();
 
     if (userError || !user) {
-      // Soporte para Modo Demo en Caché Local (opt-in exclusivo en endpoints de IA/OCR con mínimo privilegio)
-      const isLocalDemo =
-        Boolean(options.allowLocalDemo) &&
-        req.cookies.get('figura_local_demo_mode')?.value === '1';
       if (isLocalDemo) {
-        const demoOrgId = 'd0000000-0000-4000-8000-000000000000';
-        const demoUserId = 'd0000000-0000-4000-8000-000000000099';
-        const demoIndustry = resolveDemoIndustryFromRequest(req);
-        const demoMeta = DEMO_ORG_LABELS[demoIndustry];
-        return {
-          userId: demoUserId,
-          email: 'visitante@figura-sandbox.cl',
-          profile: {
-            id: demoUserId,
-            email: 'visitante@figura-sandbox.cl',
-            role: 'admin',
-            status: 'active',
-            organization_id: demoOrgId,
-            is_super_admin: false,
-            full_name: 'Visitante Demo',
-            created_at: new Date().toISOString(),
-          },
-          organization: {
-            id: demoOrgId,
-            name: demoMeta.name,
-            slug: demoMeta.slug,
-            invite_code: 'FIGURA-DEMO-2026',
-            legal_name: demoMeta.name,
-            rut: '76.890.123-4',
-            subtitle: 'SANDBOX LOCAL',
-            location: 'Santiago, Chile',
-            contact_email: demoMeta.email,
-            contact_phone: '+56 9 8420 1190',
-            bank_info: {
-              __saas_config: {
-                industry_type: demoIndustry,
-                theme_preset: 'obsidian_gold',
-                operation_mode: 'project',
-                onboarding_completed: true,
-                is_exempt: false,
-                subscription_tier: 'growth',
-                subscription_status: 'active',
-                selected_modules: [
-                  'mod_pdf_quotes',
-                  'mod_transactions_sii',
-                  'mod_consolidation_retail',
-                  'mod_ai_suite',
-                  'mod_analytics_excel',
-                ],
-                current_period_start: null,
-                current_period_end: null,
-                ai_calls_used: 0,
-                ai_calls_reset_at: new Date().toISOString(),
-              },
-            },
-            industry_type: demoIndustry,
-            subscription_tier: 'growth',
-            subscription_status: 'active',
-            is_demo: true,
-            is_active: true,
-            max_demo_events: 10,
-            max_demo_costs: 25,
-            created_at: new Date().toISOString(),
-          },
-        };
+        return buildLocalDemoAuthenticatedContext(req);
       }
       return null;
     }
@@ -238,6 +268,9 @@ export async function getAuthenticatedContext(
     };
   } catch (err) {
     console.error('Error getting authenticated context:', err);
+    if (isLocalDemo) {
+      return buildLocalDemoAuthenticatedContext(req);
+    }
     return null;
   }
 }

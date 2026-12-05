@@ -151,7 +151,7 @@ export default function GovernancePage() {
     organization_id: '',
   });
 
-  // Quick policy form state (Margin floor + 15.25% retention policy)
+  // Quick policy form state (Margin floor + 15,25% retention policy)
   const [quickMarginFloor, setQuickMarginFloor] = useState('15');
   const [quickRetentionPolicy, setQuickRetentionPolicy] =
     useState<HonorariosRetentionPolicy>('contractor');
@@ -1197,7 +1197,7 @@ export default function GovernancePage() {
                     <p className="text-muted-foreground">Visible en PDF y Portal /q desde Operación Esencial.</p>
                   </div>
                   <Badge variant={brandingCaps.bankInfo || isSuperAdmin ? 'default' : 'outline'}>
-                    {brandingCaps.bankInfo || isSuperAdmin ? 'Desbloqueado' : 'Esencial ($34.990)'}
+                    {brandingCaps.bankInfo || isSuperAdmin ? 'Desbloqueado' : 'Esencial ($39.990)'}
                   </Badge>
                 </div>
 
@@ -1207,7 +1207,7 @@ export default function GovernancePage() {
                     <p className="text-muted-foreground">Visible en barra lateral, PDFs y Portal /q desde Crecimiento IA.</p>
                   </div>
                   <Badge variant={brandingCaps.logo || isSuperAdmin ? 'default' : 'outline'}>
-                    {brandingCaps.logo || isSuperAdmin ? 'Desbloqueado' : 'Crecimiento ($69.990)'}
+                    {brandingCaps.logo || isSuperAdmin ? 'Desbloqueado' : 'Crecimiento ($79.990)'}
                   </Badge>
                 </div>
 
@@ -1217,7 +1217,7 @@ export default function GovernancePage() {
                     <p className="text-muted-foreground">Elimina huella FIGURA y habilita cuentas USD/SWIFT.</p>
                   </div>
                   <Badge variant={brandingCaps.whiteLabel || isSuperAdmin ? 'default' : 'outline'}>
-                    {brandingCaps.whiteLabel || isSuperAdmin ? 'Desbloqueado' : 'Escala ($119.990)'}
+                    {brandingCaps.whiteLabel || isSuperAdmin ? 'Desbloqueado' : 'Escala ($139.990)'}
                   </Badge>
                 </div>
 

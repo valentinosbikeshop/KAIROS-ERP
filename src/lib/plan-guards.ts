@@ -1,4 +1,5 @@
 import { DEFAULT_PLANS } from '@/lib/entitlements';
+import { isSameSantiagoMonth } from '@/lib/santiago-date';
 import type { ResolvedEntitlements } from '@/types';
 import type { ModuleKey, SubscriptionPlan, SubscriptionTier } from '@/types/database';
 
@@ -40,7 +41,7 @@ export interface AiGuardCheckResult {
 export interface BrandingCapabilities {
   /** Datos bancarios para transferencias en PDF/Portal (Essential+) */
   bankInfo: boolean;
-  /** Logo propio en PDF/Portal (Growth+ / Demo) */
+  /** Logo propio en PDF/Portal (Growth+) */
   logo: boolean;
   /** Marca Blanca 100% sin huella FIGURA (Scale) */
   whiteLabel: boolean;
@@ -113,9 +114,6 @@ export function countProjectsForQuota(
   }>,
   referenceDate: Date = new Date()
 ): ProjectUsageCounts {
-  const targetYear = referenceDate.getFullYear();
-  const targetMonth = referenceDate.getMonth();
-
   let activeCount = 0;
   let monthlyCreatedCount = 0;
 
@@ -127,8 +125,7 @@ export function countProjectsForQuota(
       const created = new Date(ev.created_at);
       if (
         !Number.isNaN(created.getTime()) &&
-        created.getFullYear() === targetYear &&
-        created.getMonth() === targetMonth
+        isSameSantiagoMonth(created, referenceDate)
       ) {
         monthlyCreatedCount++;
       }
@@ -211,11 +208,8 @@ export function canCreateProject(
   const current = Math.max(0, counts.activeCount || 0);
   const remaining = Math.max(0, limit - current);
   const allowed = current < limit;
-  const requiredPlan: SubscriptionTier = entitlements.isDemo
-    ? 'growth'
-    : entitlements.effectiveTier === 'free'
-    ? 'essential'
-    : 'growth';
+  const requiredPlan: SubscriptionTier =
+    entitlements.effectiveTier === 'free' ? 'essential' : 'growth';
 
   return {
     allowed,
@@ -358,7 +352,7 @@ export function canUseAi(entitlements: ResolvedEntitlements): AiGuardCheckResult
 /**
  * Jerarquía comercial exacta de Branding y Datos Bancarios:
  * - `bankInfo`: Essential+ (o `mod_pdf_quotes` / `mod_transactions_sii`)
- * - `logo`: Growth+ y Demo (o `custom` con `mod_team_branding` o `mod_pdf_quotes` + `mod_analytics_excel`)
+ * - `logo`: Growth+ (incluyendo Demo en Growth/Scale, o `custom` con `mod_team_branding` o `mod_pdf_quotes` + `mod_analytics_excel`)
  * - `whiteLabel`, `customLegalFooter`, `multipleBankAccounts`: Scale (o `mod_team_branding`)
  */
 export function brandingCapabilities(entitlements: ResolvedEntitlements): BrandingCapabilities {
@@ -393,7 +387,6 @@ export function brandingCapabilities(entitlements: ResolvedEntitlements): Brandi
     canUseModule(entitlements, 'mod_pdf_quotes') ||
     canUseModule(entitlements, 'mod_transactions_sii');
   const isGrowthOrScale =
-    entitlements.isDemo ||
     entitlements.effectiveTier === 'growth' ||
     entitlements.effectiveTier === 'scale';
 

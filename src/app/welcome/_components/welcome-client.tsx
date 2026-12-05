@@ -26,7 +26,6 @@ import {
 import {
   INDUSTRY_BLUEPRINTS,
   INDUSTRY_LIST,
-  THEME_PRESETS,
   type IndustryIconName,
 } from '@/lib/industries';
 import { DEFAULT_ADDONS, DEFAULT_PLANS } from '@/lib/entitlements';
@@ -158,7 +157,6 @@ export function WelcomeClient({ initialPlans, initialAddons }: WelcomeClientProp
   };
 
   const blueprint = INDUSTRY_BLUEPRINTS[selectedIndustry];
-  const themeDef = THEME_PRESETS[blueprint.recommendedTheme];
   const demoHref = `/demo?industry=${selectedIndustry}`;
 
   const { freePlan, essentialPlan, recommendedPlan, scalePlan, baseAddon } = useMemo(() => {
@@ -486,6 +484,77 @@ export function WelcomeClient({ initialPlans, initialAddons }: WelcomeClientProp
                   );
                 })}
               </div>
+
+              {/* Características específicas inmediatas del rubro seleccionado */}
+              <div
+                key={`spotlight-${blueprint.id}`}
+                data-testid="rubro-immediate-highlights"
+                className={cn(
+                  'pt-3 border-t space-y-2 animate-reveal-up',
+                  isDark ? 'border-white/10' : 'border-slate-200/80'
+                )}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                  <span
+                    className={cn(
+                      'text-[11px] font-semibold tracking-wide',
+                      isDark ? 'text-[#EDE0C8]' : 'text-slate-800'
+                    )}
+                  >
+                    Capacidades clave activadas para {blueprint.shortName}
+                  </span>
+                  <span
+                    className={cn(
+                      'text-[11px]',
+                      isDark ? 'text-[#A3AFC2]' : 'text-slate-600'
+                    )}
+                  >
+                    {blueprint.ownerPainPoint}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  {blueprint.capabilityHighlights.map((cap) => (
+                    <div
+                      key={cap.title}
+                      className={cn(
+                        'rounded-2xl px-3.5 py-2.5 border flex flex-col justify-between gap-1',
+                        isDark
+                          ? 'bg-white/[0.03] border-white/[0.08]'
+                          : 'bg-white/75 border-slate-200/80'
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={cn(
+                            'text-xs font-semibold leading-snug',
+                            isDark ? 'text-[#EEF1F6]' : 'text-slate-900'
+                          )}
+                        >
+                          {cap.title}
+                        </span>
+                        <span
+                          className={cn(
+                            'text-[10px] font-semibold shrink-0 px-2 py-0.5 rounded-full border',
+                            isDark
+                              ? 'bg-[#4FA88B]/12 text-[#7FD3B6] border-[#4FA88B]/25'
+                              : 'bg-[#467366]/10 text-[#245246] border-[#467366]/20'
+                          )}
+                        >
+                          {cap.metric}
+                        </span>
+                      </div>
+                      <p
+                        className={cn(
+                          'text-[11px] leading-snug line-clamp-2',
+                          isDark ? 'text-[#A3AFC2]' : 'text-slate-600'
+                        )}
+                      >
+                        {cap.description}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
@@ -580,7 +649,11 @@ export function WelcomeClient({ initialPlans, initialAddons }: WelcomeClientProp
                     { label: 'Módulo Central', value: blueprint.terminology.projectPlural },
                     { label: 'Catálogo', value: blueprint.terminology.catalogLabel },
                     { label: 'Contraparte', value: blueprint.terminology.clientLabel },
-                    { label: 'Estilo Sugerido', value: themeDef.name, accent: true },
+                    {
+                      label: 'Analítica Clave',
+                      value: `${blueprint.terminology.analyticsLabel} · ${blueprint.targetMarginPct}%`,
+                      accent: true,
+                    },
                   ].map((spec) => (
                     <div
                       key={spec.label}
@@ -595,6 +668,7 @@ export function WelcomeClient({ initialPlans, initialAddons }: WelcomeClientProp
                         {spec.label}
                       </span>
                       <strong
+                        title={spec.value}
                         className={cn(
                           'text-xs sm:text-sm mt-0.5 block truncate',
                           spec.accent

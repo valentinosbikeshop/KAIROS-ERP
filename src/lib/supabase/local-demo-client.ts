@@ -7,6 +7,7 @@ import {
   DEMO_MAX_EVENTS,
   DEMO_MAX_ITEMS,
 } from '@/lib/constants';
+import { DEFAULT_PLANS } from '@/lib/entitlements';
 import { INDUSTRY_BLUEPRINTS } from '@/lib/industries';
 import { buildIndustryDemoDataset } from '@/lib/industry-demo-datasets';
 import type {
@@ -16,15 +17,22 @@ import type {
   HonorariosRetentionPolicy,
   IndustryType,
   MasterCost,
+  ModuleKey,
   Organization,
   Profile,
+  SubscriptionTier,
   ThemePreset,
 } from '@/types/database';
 
+export type DemoPlanTier = Exclude<SubscriptionTier, 'custom'>;
+
 export const LOCAL_DEMO_COOKIE = 'figura_local_demo_mode';
 export const LOCAL_DEMO_INDUSTRY_COOKIE = 'figura_demo_industry';
+export const LOCAL_DEMO_PLAN_COOKIE = 'figura_demo_plan';
 export const LOCAL_DEMO_STORAGE_KEY = 'figura_real_erp_demo_v4';
 export const LOCAL_DEMO_CONSENT_KEY = 'figura_demo_cache_consent';
+
+const VALID_DEMO_PLANS: readonly DemoPlanTier[] = ['free', 'essential', 'growth', 'scale'] as const;
 
 export const LOCAL_DEMO_ORG_ID = 'd0000000-0000-4000-8000-000000000000';
 export const LOCAL_DEMO_USER_ID = 'd0000000-0000-4000-8000-000000000099';
@@ -37,6 +45,7 @@ interface LocalDemoDatabase {
   events: Event[];
   event_items: EventItem[];
   audit_logs: AuditLog[];
+  demo_plan_tier?: DemoPlanTier;
 }
 
 const INDUSTRY_DEMO_COMPANIES: Record<
@@ -108,15 +117,48 @@ const INDUSTRY_DEMO_COMPANIES: Record<
   },
 };
 
+export function resolveDemoPlanTier(plan?: string | null): DemoPlanTier {
+  if (plan && (VALID_DEMO_PLANS as readonly string[]).includes(plan)) {
+    return plan as DemoPlanTier;
+  }
+  return 'growth';
+}
+
+function getDemoPlanModules(planTier: DemoPlanTier): ModuleKey[] {
+  const planDef = DEFAULT_PLANS.find((p) => p.id === planTier);
+  return [...(planDef?.included_modules || [])];
+}
+
 function setDemoIndustryCookie(industryType: IndustryType) {
   if (typeof window === 'undefined') return;
   document.cookie = `${LOCAL_DEMO_INDUSTRY_COOKIE}=${industryType}; path=/; max-age=86400; SameSite=Lax`;
 }
 
-function buildInitialDemoDatabase(industryType: IndustryType = 'eventos_banqueteria'): LocalDemoDatabase {
+function setDemoPlanCookie(planTier: DemoPlanTier) {
+  if (typeof window === 'undefined') return;
+  document.cookie = `${LOCAL_DEMO_PLAN_COOKIE}=${planTier}; path=/; max-age=86400; SameSite=Lax`;
+}
+
+function readDemoPlanCookie(): DemoPlanTier | null {
+  if (typeof window === 'undefined') return null;
+  const match = document.cookie
+    .split(';')
+    .map((c) => c.trim())
+    .find((c) => c.startsWith(`${LOCAL_DEMO_PLAN_COOKIE}=`));
+  if (!match) return null;
+  const raw = match.slice(LOCAL_DEMO_PLAN_COOKIE.length + 1).trim();
+  return (VALID_DEMO_PLANS as readonly string[]).includes(raw) ? (raw as DemoPlanTier) : null;
+}
+
+function buildInitialDemoDatabase(
+  industryType: IndustryType = 'eventos_banqueteria',
+  planTier: DemoPlanTier = 'growth'
+): LocalDemoDatabase {
   const bp = INDUSTRY_BLUEPRINTS[industryType] || INDUSTRY_BLUEPRINTS.eventos_banqueteria;
   const companyMeta =
     INDUSTRY_DEMO_COMPANIES[industryType] || INDUSTRY_DEMO_COMPANIES.eventos_banqueteria;
+  const validPlan = resolveDemoPlanTier(planTier);
+  const planModules = getDemoPlanModules(validPlan);
 
   const organization: Organization = {
     id: LOCAL_DEMO_ORG_ID,
@@ -142,16 +184,9 @@ function buildInitialDemoDatabase(industryType: IndustryType = 'eventos_banquete
         operation_mode: bp.recommendedOperationMode,
         onboarding_completed: true,
         is_exempt: false,
-        // Demo = Growth completo (tope sandbox: 10 proyectos, 25 tarifas, 30 IA)
-        subscription_tier: 'growth',
+        subscription_tier: validPlan,
         subscription_status: 'active',
-        selected_modules: [
-          'mod_pdf_quotes',
-          'mod_transactions_sii',
-          'mod_consolidation_retail',
-          'mod_ai_suite',
-          'mod_analytics_excel',
-        ],
+        selected_modules: planModules,
         current_period_start: new Date().toISOString(),
         current_period_end: new Date(Date.now() + 30 * 86400000).toISOString(),
         ai_calls_used: 2,
@@ -173,8 +208,9 @@ function buildInitialDemoDatabase(industryType: IndustryType = 'eventos_banquete
     operation_mode: bp.recommendedOperationMode,
     onboarding_completed: true,
     is_exempt: false,
-    subscription_tier: 'growth',
+    subscription_tier: validPlan,
     subscription_status: 'active',
+    selected_modules: planModules,
     tax_regime: 'afecto_iva',
     min_margin_pct: 15,
     uf_rate_clp: DEFAULT_UF_RATE_CLP,
@@ -205,12 +241,26 @@ function buildInitialDemoDatabase(industryType: IndustryType = 'eventos_banquete
     events: dataset.events,
     event_items: dataset.event_items,
     audit_logs: [],
+    demo_plan_tier: validPlan,
   };
+}
+
+function syncDatabasePlanFields(db: LocalDemoDatabase, planTier: DemoPlanTier): LocalDemoDatabase {
+  const validPlan = resolveDemoPlanTier(planTier);
+  const planModules = getDemoPlanModules(validPlan);
+  db.demo_plan_tier = validPlan;
+  db.organization.subscription_tier = validPlan;
+  db.organization.selected_modules = planModules;
+  if (db.organization.bank_info?.__saas_config) {
+    db.organization.bank_info.__saas_config.subscription_tier = validPlan;
+    db.organization.bank_info.__saas_config.selected_modules = planModules;
+  }
+  return db;
 }
 
 function loadDb(): LocalDemoDatabase {
   if (typeof window === 'undefined') {
-    return buildInitialDemoDatabase('eventos_banqueteria');
+    return buildInitialDemoDatabase('eventos_banqueteria', 'growth');
   }
   try {
     const raw = localStorage.getItem(LOCAL_DEMO_STORAGE_KEY);
@@ -220,13 +270,29 @@ function loadDb(): LocalDemoDatabase {
         if (!Array.isArray(parsed.audit_logs)) {
           parsed.audit_logs = [];
         }
+        const resolvedPlan = resolveDemoPlanTier(
+          parsed.demo_plan_tier ||
+            parsed.organization.subscription_tier ||
+            parsed.organization.bank_info?.__saas_config?.subscription_tier ||
+            readDemoPlanCookie() ||
+            'growth'
+        );
+        if (
+          parsed.demo_plan_tier !== resolvedPlan ||
+          parsed.organization.subscription_tier !== resolvedPlan ||
+          !Array.isArray(parsed.organization.selected_modules)
+        ) {
+          syncDatabasePlanFields(parsed, resolvedPlan);
+          saveDb(parsed);
+        }
         return parsed;
       }
     }
   } catch {
     // Fallback
   }
-  const initial = buildInitialDemoDatabase('eventos_banqueteria');
+  const initialPlan = readDemoPlanCookie() || 'growth';
+  const initial = buildInitialDemoDatabase('eventos_banqueteria', initialPlan);
   saveDb(initial);
   return initial;
 }
@@ -249,31 +315,60 @@ export function isLocalDemoModeClient(): boolean {
   );
 }
 
-export function enableLocalDemoMode(industryType?: IndustryType) {
+export function enableLocalDemoMode(industryType?: IndustryType, planTier?: DemoPlanTier) {
   if (typeof window === 'undefined') return;
   document.cookie = `${LOCAL_DEMO_COOKIE}=1; path=/; max-age=86400; SameSite=Lax`;
   localStorage.setItem(LOCAL_DEMO_COOKIE, '1');
+
   if (industryType) {
+    const currentDb = loadDb();
+    const targetPlan = planTier
+      ? resolveDemoPlanTier(planTier)
+      : resolveDemoPlanTier(
+          readDemoPlanCookie() ||
+            currentDb.demo_plan_tier ||
+            currentDb.organization.subscription_tier ||
+            'growth'
+        );
     setDemoIndustryCookie(industryType);
-    switchLocalDemoIndustry(industryType);
-  } else {
-    const db = loadDb();
-    setDemoIndustryCookie(db.organization.industry_type || 'eventos_banqueteria');
+    setDemoPlanCookie(targetPlan);
+    const fresh = buildInitialDemoDatabase(industryType, targetPlan);
+    saveDb(fresh);
+    window.dispatchEvent(new Event('figura:org-updated'));
+    return;
   }
+
+  if (planTier) {
+    const currentDb = loadDb();
+    setDemoIndustryCookie(currentDb.organization.industry_type || 'eventos_banqueteria');
+    switchLocalDemoPlan(planTier);
+    return;
+  }
+
+  const db = loadDb();
+  setDemoIndustryCookie(db.organization.industry_type || 'eventos_banqueteria');
+  setDemoPlanCookie(
+    resolveDemoPlanTier(db.demo_plan_tier || db.organization.subscription_tier || 'growth')
+  );
 }
 
 export function disableLocalDemoMode() {
   if (typeof window === 'undefined') return;
   document.cookie = `${LOCAL_DEMO_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
   document.cookie = `${LOCAL_DEMO_INDUSTRY_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
+  document.cookie = `${LOCAL_DEMO_PLAN_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
   localStorage.removeItem(LOCAL_DEMO_COOKIE);
 }
 
-export function resetLocalDemoData(industryType?: IndustryType) {
+export function resetLocalDemoData(industryType?: IndustryType, planTier?: DemoPlanTier) {
   const current = loadDb();
   const targetIndustry = industryType || current.organization.industry_type || 'eventos_banqueteria';
+  const targetPlan = planTier
+    ? resolveDemoPlanTier(planTier)
+    : resolveDemoPlanTier(current.demo_plan_tier || current.organization.subscription_tier || 'growth');
   setDemoIndustryCookie(targetIndustry);
-  const fresh = buildInitialDemoDatabase(targetIndustry);
+  setDemoPlanCookie(targetPlan);
+  const fresh = buildInitialDemoDatabase(targetIndustry, targetPlan);
   saveDb(fresh);
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event('figura:org-updated'));
@@ -282,13 +377,38 @@ export function resetLocalDemoData(industryType?: IndustryType) {
 }
 
 export function switchLocalDemoIndustry(industryType: IndustryType) {
+  const current = loadDb();
+  const targetPlan = resolveDemoPlanTier(
+    current.demo_plan_tier || current.organization.subscription_tier || readDemoPlanCookie() || 'growth'
+  );
   setDemoIndustryCookie(industryType);
-  const fresh = buildInitialDemoDatabase(industryType);
+  setDemoPlanCookie(targetPlan);
+  const fresh = buildInitialDemoDatabase(industryType, targetPlan);
   saveDb(fresh);
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event('figura:org-updated'));
   }
   return fresh;
+}
+
+export function switchLocalDemoPlan(planTier: DemoPlanTier): LocalDemoDatabase {
+  const validTier = resolveDemoPlanTier(planTier);
+  const db = loadDb();
+  syncDatabasePlanFields(db, validTier);
+  setDemoPlanCookie(validTier);
+  saveDb(db);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('figura:org-updated'));
+  }
+  return db;
+}
+
+export function getLocalDemoConfig(): { industryType: IndustryType; planTier: DemoPlanTier } {
+  const db = loadDb();
+  return {
+    industryType: db.organization.industry_type || 'eventos_banqueteria',
+    planTier: resolveDemoPlanTier(db.demo_plan_tier || db.organization.subscription_tier || 'growth'),
+  };
 }
 
 export function updateLocalDemoRetentionPolicy(policy: HonorariosRetentionPolicy) {
@@ -328,6 +448,7 @@ export function getLocalDemoStats() {
     userItemsCount,
     maxItems: DEMO_MAX_ITEMS,
     industryType: db.organization.industry_type || 'eventos_banqueteria',
+    planTier: resolveDemoPlanTier(db.demo_plan_tier || db.organization.subscription_tier || 'growth'),
     retentionPolicy:
       db.organization.bank_info?.__saas_config?.honorarios_retention_policy || 'contractor',
   };

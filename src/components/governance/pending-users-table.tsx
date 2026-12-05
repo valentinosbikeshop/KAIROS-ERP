@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Select } from '@/components/ui/select';
 import type { Organization, Profile, ProfileRole } from '@/types';
 import type { RoleMetadata } from '@/lib/rbac';
+import { formatSantiagoLocaleDateTime } from '@/lib/santiago-date';
 import { Check, X, Loader2 } from 'lucide-react';
 
 interface PendingUsersTableProps {
@@ -135,7 +136,7 @@ export function PendingUsersTable({
                   <div className="font-medium text-sm">{user.email}</div>
                   <div className="text-xs text-muted-foreground">
                     Solicitado el{' '}
-                    {new Date(user.created_at || '').toLocaleDateString('es-CL', {
+                    {formatSantiagoLocaleDateTime(user.created_at || '', {
                       year: 'numeric',
                       month: 'short',
                       day: 'numeric',

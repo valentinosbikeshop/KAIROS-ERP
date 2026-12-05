@@ -9,7 +9,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { ChileanNumberInput } from '@/components/ui/chilean-number-input';
 import { Label } from '@/components/ui/label';
 import { EventItem } from '@/types';
 import { formatMoney } from '@/lib/finance-core';
@@ -58,23 +58,13 @@ export function DistributeInsumoDialog({
   const isOverAllocated = remainingStock < 0;
   const hasNoAllocation = totalAssigned <= 0;
 
-  const handleQtyChange = (parentId: string, valStr: string) => {
-    if (valStr === '') {
-      setAllocations((prev) => ({ ...prev, [parentId]: 0 }));
-      return;
-    }
-    const parsed = parseInt(valStr, 10);
-    const val = Number.isNaN(parsed) || parsed < 0 ? 0 : parsed;
+  const handleQtyChange = (parentId: string, nextVal: number | null) => {
+    const val = nextVal === null ? 0 : Math.max(0, Math.round(nextVal));
     setAllocations((prev) => ({ ...prev, [parentId]: val }));
   };
 
-  const handleStandaloneChange = (valStr: string) => {
-    if (valStr === '') {
-      setStandaloneSplit(0);
-      return;
-    }
-    const parsed = parseInt(valStr, 10);
-    const val = Number.isNaN(parsed) || parsed < 0 ? 0 : parsed;
+  const handleStandaloneChange = (nextVal: number | null) => {
+    const val = nextVal === null ? 0 : Math.max(0, Math.round(nextVal));
     setStandaloneSplit(val);
   };
 
@@ -220,27 +210,28 @@ export function DistributeInsumoDialog({
                                   type="button"
                                   onClick={() => {
                                     const curr = allocations[parent.id!] || 0;
-                                    if (curr > 0) handleQtyChange(parent.id!, String(curr - 1));
+                                    if (curr > 0) handleQtyChange(parent.id!, curr - 1);
                                   }}
                                   disabled={assigned <= 0}
                                   className="w-7 h-7 flex items-center justify-center rounded-lg border border-border bg-background hover:bg-muted text-foreground disabled:opacity-30 disabled:pointer-events-none font-bold text-xs"
                                 >
                                   -
                                 </button>
-                                <Input
-                                  type="number"
-                                  min="0"
+                                <ChileanNumberInput
+                                  decimals={0}
+                                  min={0}
                                   max={maxAvailable}
-                                  value={assigned === 0 ? '' : assigned}
+                                  emptyWhenZero
+                                  value={assigned}
                                   placeholder="0"
-                                  onChange={(e) => handleQtyChange(parent.id!, e.target.value)}
-                                  className="h-7 w-14 text-center font-bold text-sm rounded-lg px-1 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                  onValueChange={(val) => handleQtyChange(parent.id!, val)}
+                                  className="h-7 w-14 text-center font-bold text-sm rounded-lg px-1"
                                 />
                                 <button
                                   type="button"
                                   onClick={() => {
                                     const curr = allocations[parent.id!] || 0;
-                                    if (remainingStock > 0) handleQtyChange(parent.id!, String(curr + 1));
+                                    if (remainingStock > 0) handleQtyChange(parent.id!, curr + 1);
                                   }}
                                   disabled={remainingStock <= 0}
                                   className="w-7 h-7 flex items-center justify-center rounded-lg border border-border bg-background hover:bg-muted text-foreground disabled:opacity-30 disabled:pointer-events-none font-bold text-xs"
@@ -284,26 +275,27 @@ export function DistributeInsumoDialog({
                       <button
                         type="button"
                         onClick={() => {
-                          if (standaloneSplit > 0) handleStandaloneChange(String(standaloneSplit - 1));
+                          if (standaloneSplit > 0) handleStandaloneChange(standaloneSplit - 1);
                         }}
                         disabled={standaloneSplit <= 0}
                         className="w-7 h-7 flex items-center justify-center rounded-lg border border-border bg-background hover:bg-muted text-foreground disabled:opacity-30 disabled:pointer-events-none font-bold text-xs"
                       >
                         -
                       </button>
-                      <Input
-                        type="number"
-                        min="0"
+                      <ChileanNumberInput
+                        decimals={0}
+                        min={0}
                         max={maxAvailable}
-                        value={standaloneSplit === 0 ? '' : standaloneSplit}
+                        emptyWhenZero
+                        value={standaloneSplit}
                         placeholder="0"
-                        onChange={(e) => handleStandaloneChange(e.target.value)}
-                        className="h-7 w-14 text-center font-bold text-sm rounded-lg px-1 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        onValueChange={handleStandaloneChange}
+                        className="h-7 w-14 text-center font-bold text-sm rounded-lg px-1"
                       />
                       <button
                         type="button"
                         onClick={() => {
-                          if (remainingStock > 0) handleStandaloneChange(String(standaloneSplit + 1));
+                          if (remainingStock > 0) handleStandaloneChange(standaloneSplit + 1);
                         }}
                         disabled={remainingStock <= 0}
                         className="w-7 h-7 flex items-center justify-center rounded-lg border border-border bg-background hover:bg-muted text-foreground disabled:opacity-30 disabled:pointer-events-none font-bold text-xs"

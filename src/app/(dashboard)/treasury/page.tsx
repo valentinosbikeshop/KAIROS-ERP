@@ -19,10 +19,17 @@ import {
   Wallet,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { switchLocalDemoPlan } from '@/lib/supabase/local-demo-client';
 import { useUser } from '@/hooks/use-user';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import { CHILE_HONORARIOS_RETENTION_2026, EVENT_STATUS_LABELS } from '@/lib/constants';
+import { formatPercentageCL } from '@/lib/chilean-number';
 import { cn, formatCLP, formatDateCL, getMonthName, parseDateSafe } from '@/lib/utils';
+import {
+  diffSantiagoDays,
+  getSantiagoMonth,
+  getSantiagoYear,
+} from '@/lib/santiago-date';
 import {
   applyRetentionPolicy,
   computeF29Projection,
@@ -73,13 +80,13 @@ interface EventTreasurySummary {
 }
 
 export default function TreasuryPage() {
-  const { profile } = useUser();
+  const { profile, isDemo } = useUser();
   const { organization, entitlements, terms, loading: workspaceLoading } = useWorkspaceConfig();
   const [activeTab, setActiveTab] = useState<TreasuryTab>('cashflow');
   const [loading, setLoading] = useState(true);
   const [events, setEvents] = useState<(Event & { event_items?: EventItem[] })[]>([]);
-  const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
-  const [selectedMonth, setSelectedMonth] = useState(String(new Date().getMonth() + 1));
+  const [selectedYear, setSelectedYear] = useState(() => String(getSantiagoYear()));
+  const [selectedMonth, setSelectedMonth] = useState(() => String(getSantiagoMonth()));
 
   const hasTreasuryPlan = canUseTreasury(entitlements);
   const rbacTreasuryAllowed = can(profile, 'view_treasury', entitlements);
@@ -119,11 +126,6 @@ export default function TreasuryPage() {
     }
   }, [fetchTreasuryData, treasuryLocked, workspaceLoading]);
 
-  const nowDate = useMemo(() => {
-    const n = new Date();
-    return new Date(n.getFullYear(), n.getMonth(), n.getDate(), 12, 0, 0);
-  }, []);
-
   const summaries: EventTreasurySummary[] = useMemo(() => {
     return events
       .filter((e) => !e.deleted_at && e.quote_status !== 'rejected')
@@ -142,14 +144,7 @@ export default function TreasuryPage() {
         const abonosRecibidos = fin.executed.abonosBrutos;
         const gastosReales = fin.executed.gastosBrutos;
 
-        let daysUntilEvent: number | null = null;
-        if (ev.event_date) {
-          const p = parseDateSafe(ev.event_date);
-          if (p.year && p.month && p.day) {
-            const target = new Date(p.year, p.month - 1, p.day, 12, 0, 0);
-            daysUntilEvent = Math.round((target.getTime() - nowDate.getTime()) / (86400 * 1000));
-          }
-        }
+        const daysUntilEvent = ev.event_date ? diffSantiagoDays(ev.event_date) : null;
 
         const cxcPendiente = Math.max(0, presupuestadoVenta - abonosRecibidos);
         const costoPendiente = Math.max(0, presupuestadoCostoTotal - gastosReales);
@@ -167,7 +162,7 @@ export default function TreasuryPage() {
           daysUntilEvent,
         };
       });
-  }, [events, nowDate, orgTaxRegime, honorariosPolicy]);
+  }, [events, orgTaxRegime, honorariosPolicy]);
 
   const kpis = useMemo(() => {
     let cxcConfirmada = 0;
@@ -371,7 +366,7 @@ export default function TreasuryPage() {
       { Concepto: 'IVA Neto a Pagar (Débito - Crédito)', Monto_CLP: f29Consolidado.ivaAPagarReal },
       { Concepto: 'Remanente Crédito Fiscal a Favor', Monto_CLP: f29Consolidado.remanenteCreditoReal },
       {
-        Concepto: `Retención Honorarios ${Math.round(CHILE_HONORARIOS_RETENTION_2026 * 10000) / 100}%`,
+        Concepto: `Retención Honorarios ${formatPercentageCL(CHILE_HONORARIOS_RETENTION_2026 * 100, 2)}`,
         Monto_CLP: f29Consolidado.retencionHonorarios,
       },
       { Concepto: 'TOTAL ESTIMADO F29 A DECLARAR', Monto_CLP: f29Consolidado.totalF29Estimado },
@@ -395,7 +390,7 @@ export default function TreasuryPage() {
   };
 
   const yearOptions = useMemo(() => {
-    const cur = new Date().getFullYear();
+    const cur = getSantiagoYear();
     return [cur - 1, cur, cur + 1].map((y) => ({ value: String(y), label: String(y) }));
   }, []);
 
@@ -423,7 +418,7 @@ export default function TreasuryPage() {
         </div>
 
         {!treasuryLocked && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2" data-tour-id="treasury-tabs">
             <Button
               type="button"
               variant={activeTab === 'cashflow' ? 'default' : 'outline'}
@@ -481,7 +476,7 @@ export default function TreasuryPage() {
       ) : (
         <>
           {/* KPI Summary Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" data-tour-id="treasury-kpis">
             <Card className="glass-card">
               <CardContent className="p-4 space-y-1">
                 <span className="text-[11px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1.5">
@@ -556,7 +551,7 @@ export default function TreasuryPage() {
                 </div>
 
                 {/* Global F29 Tax Card */}
-                <Card className="glass-card flex flex-col justify-between">
+                <Card className="glass-card flex flex-col justify-between" data-tour-id="treasury-f29">
                   <CardHeader className="pb-3 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <CardTitle className="text-base font-semibold">
@@ -567,14 +562,32 @@ export default function TreasuryPage() {
                           type="button"
                           variant="outline"
                           size="sm"
+                          data-tour-id="treasury-f29-excel"
                           onClick={handleExportF29Excel}
                           className="gap-1.5 text-xs"
                         >
                           <Download className="h-3.5 w-3.5" />
                           Excel F29
                         </Button>
+                      ) : isDemo ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          data-tour-id="treasury-f29-excel"
+                          onClick={() => switchLocalDemoPlan('growth')}
+                          title="Disponible desde Plan Crecimiento Inteligente IA"
+                          className="gap-1.5 text-xs text-muted-foreground border-dashed"
+                        >
+                          <Lock className="h-3.5 w-3.5 text-amber-600" />
+                          Excel F29 (Growth)
+                        </Button>
                       ) : (
-                        <Link href="/billing" title="Disponible desde Plan Crecimiento Inteligente IA">
+                        <Link
+                          href="/billing"
+                          data-tour-id="treasury-f29-excel"
+                          title="Disponible desde Plan Crecimiento Inteligente IA"
+                        >
                           <Button
                             type="button"
                             variant="outline"
@@ -616,7 +629,7 @@ export default function TreasuryPage() {
                     </div>
                     <div className="flex justify-between py-1 border-b border-border/50">
                       <span className="text-muted-foreground">
-                        Ret. Honorarios ({Math.round(CHILE_HONORARIOS_RETENTION_2026 * 10000) / 100}%):
+                        Ret. Honorarios ({formatPercentageCL(CHILE_HONORARIOS_RETENTION_2026 * 100, 2)}):
                       </span>
                       <span className="font-mono font-semibold">
                         +{formatCLP(f29Consolidado.retencionHonorarios)}
@@ -661,7 +674,7 @@ export default function TreasuryPage() {
               </div>
 
               {/* Accounts Receivable Table */}
-              <Card>
+              <Card data-tour-id="treasury-cxc">
                 <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2">
                   <CardTitle className="text-base font-semibold">
                     Cuentas por Cobrar por {terms.projectSingular} ({cxcList.length})

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { jsPDF } from 'jspdf';
 import { EventItem, Event, QuoteCurrency } from '@/types';
 import { useUser } from '@/hooks/use-user';
@@ -11,8 +11,10 @@ import {
   computeItemFinancials,
   formatMoney,
   isBudgetLineItem,
+  type CurrencyRates,
 } from '@/lib/finance-core';
 import { brandingCapabilities } from '@/lib/plan-guards';
+import { canRenderOrgLogo, drawOrgLogoInPdf } from '@/lib/pdf-logo';
 import { evaluateMarginPolicy } from '@/lib/rbac';
 import { logAudit } from '@/lib/audit';
 import {
@@ -21,11 +23,36 @@ import {
   parsePaymentTerms,
   serializePaymentTerms,
 } from '@/components/events/project-helpers';
-import { formatCLP, formatCurrencyAmount, formatDateCL } from '@/lib/utils';
-import { tryAddOrgLogoToPdf } from '@/lib/pdf-logo';
+import {
+  formatCLP,
+  formatCurrencyAmount,
+  formatDateCL,
+  formatPercentageCL,
+  formatRutCL,
+} from '@/lib/utils';
+import {
+  formatSantiagoLocaleDate,
+  getSantiagoDateString,
+} from '@/lib/santiago-date';
+import {
+  mergeQuoteStyleProfiles,
+  type QuoteDaySummaryRow,
+  type QuoteMultiOptionRow,
+  type QuotePdfMetadata,
+  type QuotePricingMode,
+  type QuoteScheduleRow,
+  type QuoteTechSpecRow,
+} from '@/lib/quote-style';
+import {
+  getDemoQuoteExamplesLocal,
+  getOrganizationQuoteExamples,
+  getOrganizationRepresentative,
+} from '@/lib/quote-examples-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ChileanNumberInput } from '@/components/ui/chilean-number-input';
 import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
 import {
   Dialog,
   DialogDescription,
@@ -46,6 +73,10 @@ import {
   AlertTriangle,
   Lock,
   Landmark,
+  Sparkles,
+  LayoutTemplate,
+  Wrench,
+  UserCheck,
 } from 'lucide-react';
 
 interface ClientQuotePdfDialogProps {
@@ -84,6 +115,130 @@ const DEFAULT_VIDEO_PRESETS: VideoPreset[] = [
   },
 ];
 
+const LAYOUT_OPTIONS: Array<{
+  id: QuotePricingMode;
+  label: string;
+  desc: string;
+}> = [
+  {
+    id: 'itemized',
+    label: 'Desglose por ítem',
+    desc: 'Tabla detallada por servicio/equipo con Cantidad o Duración y nota al pie.',
+  },
+  {
+    id: 'consolidated',
+    label: 'Consolidado',
+    desc: 'Propuesta global sin desglose por ítem (Neto, IVA 19% y Total).',
+  },
+  {
+    id: 'multi_option',
+    label: 'Multi-opción c/dcto',
+    desc: 'Alternativas comparables (A–E) con columna opcional de % descuento.',
+  },
+  {
+    id: 'narrative_schedule',
+    label: 'Narrativo + Cronograma',
+    desc: 'Relato, cronograma minuto a minuto y resumen por días/jornadas.',
+  },
+];
+
+function formatPdfMoney(
+  amountClp: number,
+  currency: QuoteCurrency,
+  rates: CurrencyRates
+): string {
+  return currency === 'CLP'
+    ? formatCLP(amountClp)
+    : formatMoney(amountClp, currency, rates);
+}
+
+export function sanitizeHttpUrl(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveClientQuotePdfFooterLine(params: {
+  customFooter?: string | null;
+  isWhiteLabelOrFounder: boolean;
+  includeCompanyBankDetails: boolean;
+  orgLegalName: string;
+  orgName: string;
+  orgLocation: string;
+}): string {
+  const trimmedCustom = params.customFooter?.trim();
+  if (trimmedCustom) return trimmedCustom;
+  const footerEntityName = params.includeCompanyBankDetails
+    ? params.orgLegalName
+    : params.orgName;
+  return params.isWhiteLabelOrFounder
+    ? `${footerEntityName} • ${params.orgLocation}`
+    : `${footerEntityName} • ${params.orgLocation} • Emitido vía FIGURA ERP`;
+}
+
+function buildDefaultTechSpecs(
+  isEventos: boolean,
+  industryShortName: string,
+  sections?: string[]
+): QuoteTechSpecRow[] {
+  if (sections && sections.length > 0) {
+    return sections.slice(0, 8).map((sec) => ({
+      label: sec,
+      value: isEventos
+        ? `Provisión y coordinación integral de ${sec.toLowerCase()} según pauta acordada.`
+        : `Especificación técnica de ${sec.toLowerCase()} bajo estándar ${industryShortName}.`,
+    }));
+  }
+
+  if (isEventos) {
+    return [
+      {
+        label: 'Músicos / Personal',
+        value: 'Intérpretes profesionales y staff técnico de montaje debidamente acreditados.',
+      },
+      {
+        label: 'Equipo de sonido',
+        value: 'Amplificación profesional propia e inalámbrica dimensionada a la acústica del recinto.',
+      },
+      {
+        label: 'Atriles y mobiliario',
+        value: 'Atriles profesionales de concierto, banquetas e iluminación autónoma de partituras.',
+      },
+      {
+        label: 'Vestimenta',
+        value: 'Etiqueta formal institucional acorde a la solemnidad de la actividad.',
+      },
+    ];
+  }
+
+  return [
+    {
+      label: 'Equipo profesional',
+      value: `Especialistas acreditados y supervisión asignada bajo estándares de ${industryShortName}.`,
+    },
+    {
+      label: 'Alcance e insumos',
+      value: 'Provisión integral de materiales, equipamiento y recursos conforme a partidas.',
+    },
+    {
+      label: 'Supervisión y calidad',
+      value: 'Coordinación operativa continua, control de cumplimiento y trazabilidad en terreno.',
+    },
+    {
+      label: 'Respaldo tributario',
+      value: 'Documentación tributaria SII vigente y cumplimiento normativo.',
+    },
+  ];
+}
+
 export function ClientQuotePdfDialog({
   event,
   items,
@@ -91,9 +246,10 @@ export function ClientQuotePdfDialog({
   onEventUpdated,
 }: ClientQuotePdfDialogProps) {
   const { organization, profile } = useUser();
-  const { entitlements, industry, terms, plans } = useWorkspaceConfig();
+  const { entitlements, industry, terms, plans, isDemo } = useWorkspaceConfig();
   const isFounder = isFounderOrg(organization);
   const caps = brandingCapabilities(entitlements);
+  const allowLogoInPdf = canRenderOrgLogo(entitlements);
   const planName = (tier: string) => plans.find((p) => p.id === tier)?.name || tier;
 
   const orgName = organization?.name || 'FIGURA';
@@ -108,6 +264,22 @@ export function ClientQuotePdfDialog({
   const secondaryAccounts = Array.isArray(organization?.secondary_accounts)
     ? organization.secondary_accounts
     : [];
+  const orgRep = useMemo(() => getOrganizationRepresentative(organization), [organization]);
+
+  // Learned QuoteStyleProfile from saved examples
+  const savedExamples = useMemo(() => {
+    const fromOrg = getOrganizationQuoteExamples(organization);
+    if (fromOrg.length > 0) return fromOrg;
+    if (isDemo && typeof window !== 'undefined') {
+      return getDemoQuoteExamplesLocal();
+    }
+    return [];
+  }, [organization, isDemo]);
+
+  const learnedStyle = useMemo(
+    () => mergeQuoteStyleProfiles(savedExamples),
+    [savedExamples]
+  );
 
   const [isOpen, setIsOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -116,76 +288,21 @@ export function ClientQuotePdfDialog({
 
   const isEventosMusic = isFounder || industry.id === 'eventos_banqueteria';
   const effectiveTaxRegime = event.tax_regime || organization?.tax_regime || 'afecto_iva';
+  const appliesIva =
+    effectiveTaxRegime !== 'sociedad_profesionales' &&
+    effectiveTaxRegime !== 'exportacion_turismo';
 
   const initialParsedTerms = useMemo(
     () => parsePaymentTerms(event.payment_terms),
     [event.payment_terms]
   );
 
-  // Form states
-  const [clientName, setClientName] = useState(event.client_company || event.name || '');
-  const [clientRut, setClientRut] = useState('');
-  const [eventLocation, setEventLocation] = useState(event.location || orgLocation);
-  const [eventDate, setEventDate] = useState(
-    event.event_date ? formatDateCL(event.event_date) : ''
-  );
-  const [eventDuration, setEventDuration] = useState(
-    isEventosMusic ? '2 horas de servicio musical' : 'Según cronograma acordado'
-  );
-  const [eventSchedule] = useState(
-    isEventosMusic
-      ? 'Horario a coordinar según pauta'
-      : 'Coordinación de inicio según pauta del cliente'
-  );
-  const [eventCalltime] = useState(
-    isEventosMusic
-      ? 'Llegada previa 45-60 min para montaje y prueba de sonido'
-      : 'Coordinación logística previa según planificación operativa'
-  );
-  const [eventRepertoire, setEventRepertoire] = useState(
-    isEventosMusic
-      ? 'Repertorio personalizado y selección de estilos según la ocasión'
-      : 'Alcance técnico y partidas detalladas según propuesta económica'
+  const savedMeta = useMemo(
+    () => (event.quote_metadata || null) as Partial<QuotePdfMetadata> | null,
+    [event.quote_metadata]
   );
 
-  // Payment terms & validity state
-  const [paymentPresetId, setPaymentPresetId] = useState<PaymentTermPreset['id']>(
-    initialParsedTerms.presetId
-  );
-  const [depositPctInput, setDepositPctInput] = useState<string>(
-    String(Math.round(initialParsedTerms.depositPct * 100))
-  );
-  const [paymentClausesText, setPaymentClausesText] = useState<string>(
-    initialParsedTerms.clauses.join('\n')
-  );
-  const [validityDaysInput, setValidityDaysInput] = useState<string>(
-    String(initialParsedTerms.validityDays || 7)
-  );
-
-  useEffect(() => {
-    const parsed = parsePaymentTerms(event.payment_terms);
-    setPaymentPresetId(parsed.presetId);
-    setDepositPctInput(String(Math.round(parsed.depositPct * 100)));
-    setPaymentClausesText(parsed.clauses.join('\n'));
-    setValidityDaysInput(String(parsed.validityDays || 7));
-  }, [event.payment_terms]);
-
-  const validityDays = Math.max(1, Math.min(90, parseInt(validityDaysInput, 10) || 7));
-  const depositPctNum = Math.max(
-    0,
-    Math.min(100, Number(depositPctInput === '' ? 0 : depositPctInput) || 0)
-  );
-
-  // Política de margen unificada (excluye pass-through vía finance-core)
-  const marginPolicy = useMemo(
-    () => evaluateMarginPolicy(event, organization, items, profile, entitlements),
-    [event, organization, items, profile, entitlements]
-  );
-  const isMarginBlocked = marginPolicy.blockedForUser;
-  const minMarginFloor = marginPolicy.minMarginPct;
-  const currentProjectMargin = marginPolicy.currentMarginPct;
-
-  // Partidas cotizables (aprobadas, no insumo, no abono/gasto, nivel superior para evitar doble conteo de hijos)
+  // Partidas cotizables
   const nonInsumoItems = useMemo(
     () =>
       items.filter(
@@ -198,6 +315,259 @@ export function ClientQuotePdfDialog({
     [items]
   );
 
+  const detectedDiscountFromEvent = useMemo(() => {
+    const text = `${event.name || ''} ${event.description || ''}`;
+    const match = text.match(/(?:^|\s)(\d{1,2})\s*%\s*(?:de\s*)?(?:dcto\.?|descuento)/i);
+    if (!match) return 0;
+    const pct = Number(match[1]);
+    return Number.isFinite(pct) && pct > 0 && pct <= 90 ? pct : 0;
+  }, [event.name, event.description]);
+
+  const buildSeededMultiOptions = useCallback((): QuoteMultiOptionRow[] => {
+    if (nonInsumoItems.length === 0) {
+      return [
+        {
+          id: 'opt-a',
+          code: 'Opción A',
+          title: 'Formato Estándar',
+          detail: 'Servicio base según alcance acordado',
+          netClp: 350000,
+        },
+        {
+          id: 'opt-b',
+          code: 'Opción B',
+          title: 'Formato Extendido',
+          detail: 'Servicio ampliado con equipo adicional',
+          netClp: 520000,
+        },
+      ];
+    }
+    const codes = ['Opción A', 'Opción B', 'Opción C', 'Opción D', 'Opción E'];
+    return nonInsumoItems.slice(0, 5).map((it, idx) => {
+      const fin = computeItemFinancials(it, { taxRegime: effectiveTaxRegime });
+      return {
+        id: it.id || `opt-${idx}`,
+        code: codes[idx] || `Opción ${idx + 1}`,
+        title: it.servicio || `Alternativa ${idx + 1}`,
+        detail: it.detalle || 'Servicio integral según ficha técnica',
+        netClp: Math.round(fin.ventaNeta),
+      };
+    });
+  }, [nonInsumoItems, effectiveTaxRegime]);
+
+  const buildSeededDaySummaries = useCallback((): QuoteDaySummaryRow[] => {
+    if (nonInsumoItems.length === 0) {
+      return [
+        { label: 'Día 1', detail: 'Jornada inicial de ejecución', netClp: 450000 },
+        { label: 'Día 2', detail: 'Segunda jornada / cierre', netClp: 450000 },
+      ];
+    }
+    return nonInsumoItems.map((it, idx) => {
+      const fin = computeItemFinancials(it, { taxRegime: effectiveTaxRegime });
+      return {
+        label: it.servicio?.slice(0, 24) || `Día ${idx + 1}`,
+        detail: it.detalle || `Jornada ${idx + 1}`,
+        netClp: Math.round(fin.ventaNeta),
+      };
+    });
+  }, [nonInsumoItems, effectiveTaxRegime]);
+
+  // Header & Style state
+  const [quoteLayout, setQuoteLayout] = useState<QuotePricingMode>(
+    savedMeta?.quoteLayout || learnedStyle?.pricingMode || 'itemized'
+  );
+  const [quoteTitle, setQuoteTitle] = useState<string>(
+    savedMeta?.quoteTitle || learnedStyle?.titlePattern || `Cotización ${orgName}`
+  );
+  const [discountSubtitle, setDiscountSubtitle] = useState<string>(
+    savedMeta?.discountSubtitle || learnedStyle?.discountSubtitle || ''
+  );
+  const [discountPct, setDiscountPct] = useState<number | null>(() => {
+    if (savedMeta?.discountPct !== undefined) return savedMeta.discountPct;
+    if (learnedStyle?.discountSubtitle) {
+      const sub = learnedStyle.discountSubtitle;
+      if (/(?:^|\s)\d{3,}\s*%/.test(sub)) return 0;
+      const pctMatch = sub.match(/(?:^|\s)(\d{1,2})\s*%/);
+      const pct = pctMatch ? Number(pctMatch[1]) : 10;
+      return Number.isFinite(pct) && pct > 0 && pct < 100 ? pct : 0;
+    }
+    return detectedDiscountFromEvent;
+  });
+  const [greetingSalutation, setGreetingSalutation] = useState<string>(
+    savedMeta?.greetingSalutation ||
+      learnedStyle?.greetingStyle ||
+      `Estimado/a ${event.client_company || event.name || terms.clientLabel},`
+  );
+  const [greetingBody, setGreetingBody] = useState<string>(
+    savedMeta?.greetingBody ||
+      `Agradecemos la oportunidad de presentar nuestra propuesta técnica y económica para "${event.name}". Ponemos a su disposición nuestro equipo y compromiso de excelencia para asegurar un resultado impecable:`
+  );
+
+  // Tabla 1: Datos del evento (all editable)
+  const [clientName, setClientName] = useState(event.client_company || event.name || '');
+  const [clientRut, setClientRut] = useState('');
+  const [eventType, setEventType] = useState(
+    savedMeta?.eventType || event.project_type || terms.projectSingular
+  );
+  const [eventDate, setEventDate] = useState(
+    savedMeta?.eventDateText || (event.event_date ? formatDateCL(event.event_date) : '')
+  );
+  const [eventDuration, setEventDuration] = useState(
+    savedMeta?.eventDuration ||
+      (isEventosMusic ? '2 horas de servicio musical' : 'Según cronograma acordado')
+  );
+  const [eventLocation, setEventLocation] = useState(
+    savedMeta?.eventLocation || event.location || orgLocation
+  );
+  const [eventSchedule, setEventSchedule] = useState(
+    savedMeta?.eventSchedule ||
+      (isEventosMusic
+        ? 'Horario a coordinar según pauta'
+        : 'Coordinación de inicio según pauta del cliente')
+  );
+  const [eventCalltime, setEventCalltime] = useState(
+    savedMeta?.eventCalltime ||
+      (isEventosMusic
+        ? 'Llegada previa 45-60 min para montaje y prueba de sonido'
+        : 'Coordinación logística previa según planificación operativa')
+  );
+  const [eventGuests, setEventGuests] = useState(
+    savedMeta?.eventGuests ||
+      (event.base_quantity
+        ? `${event.base_quantity} PAX / Repertorio personalizado`
+        : isEventosMusic
+        ? 'Repertorio personalizado y selección de estilos según la ocasión'
+        : 'Alcance técnico y partidas detalladas según propuesta económica')
+  );
+
+  // Tabla 2: Ficha técnica adaptable
+  const [techSpecs, setTechSpecs] = useState<QuoteTechSpecRow[]>(
+    savedMeta?.techSpecs && savedMeta.techSpecs.length > 0
+      ? savedMeta.techSpecs
+      : buildDefaultTechSpecs(isEventosMusic, industry.shortName, learnedStyle?.technicalSections)
+  );
+  const [weatherNote, setWeatherNote] = useState<string>(
+    savedMeta?.weatherNote ||
+      (isEventosMusic
+        ? 'Nota climática y técnica: En locaciones exteriores, se requiere espacio protegido de lluvia o sol directo y punto eléctrico 220V a menos de 15 m.'
+        : 'Nota técnica: Las condiciones operativas y accesos al recinto deben encontrarse habilitados al horario de llegada.')
+  );
+
+  // Mode-specific editors
+  const [unitColumnMode, setUnitColumnMode] = useState<'cantidad' | 'duracion'>(
+    savedMeta?.unitColumnMode || 'cantidad'
+  );
+  const [itemDurations, setItemDurations] = useState<Record<string, string>>(
+    savedMeta?.itemDurations || {}
+  );
+  const [tableFootnote, setTableFootnote] = useState<string>(
+    savedMeta?.tableFootnote || ''
+  );
+
+  const multiOptionsEditedRef = useRef(Boolean(savedMeta?.multiOptions && savedMeta.multiOptions.length > 0));
+  const [multiOptions, setMultiOptions] = useState<QuoteMultiOptionRow[]>(() =>
+    savedMeta?.multiOptions && savedMeta.multiOptions.length > 0
+      ? savedMeta.multiOptions
+      : buildSeededMultiOptions()
+  );
+
+  const [narrativeText, setNarrativeText] = useState<string>(
+    savedMeta?.narrativeText ||
+      `Propuesta diseñada por bloques operativos para ${event.name}, integrando coordinación técnica continua y cumplimiento por jornada.`
+  );
+  const [scheduleRows, setScheduleRows] = useState<QuoteScheduleRow[]>(
+    savedMeta?.scheduleRows && savedMeta.scheduleRows.length > 0
+      ? savedMeta.scheduleRows
+      : [
+          { time: '09:00', activity: 'Montaje y pruebas', detail: 'Llegada de equipo y chequeo técnico' },
+          { time: '10:00', activity: 'Bloque principal', detail: 'Ejecución de programa / intervención' },
+          { time: '12:00', activity: 'Cierre y desmontaje', detail: 'Término de jornada y retiro ordenado' },
+        ]
+  );
+  const daySummariesEditedRef = useRef(Boolean(savedMeta?.daySummaries && savedMeta.daySummaries.length > 0));
+  const [daySummaries, setDaySummaries] = useState<QuoteDaySummaryRow[]>(() =>
+    savedMeta?.daySummaries && savedMeta.daySummaries.length > 0
+      ? savedMeta.daySummaries
+      : buildSeededDaySummaries()
+  );
+
+  useEffect(() => {
+    if (!multiOptionsEditedRef.current && (!savedMeta?.multiOptions || savedMeta.multiOptions.length === 0)) {
+      setMultiOptions(buildSeededMultiOptions());
+    }
+  }, [buildSeededMultiOptions, savedMeta?.multiOptions]);
+
+  useEffect(() => {
+    if (!daySummariesEditedRef.current && (!savedMeta?.daySummaries || savedMeta.daySummaries.length === 0)) {
+      setDaySummaries(buildSeededDaySummaries());
+    }
+  }, [buildSeededDaySummaries, savedMeta?.daySummaries]);
+
+  // Unchecked-by-default corporate billing & bank details opt-in
+  const [includeCompanyBankDetails, setIncludeCompanyBankDetails] = useState<boolean>(
+    Boolean(event.include_company_bank_details)
+  );
+
+  // Representative sign-off
+  const [representativeName, setRepresentativeName] = useState<string>(
+    savedMeta?.representativeName || orgRep.name || profile?.full_name || orgName
+  );
+  const [representativeRole, setRepresentativeRole] = useState<string>(
+    savedMeta?.representativeRole || orgRep.role || 'Dirección Comercial'
+  );
+  const [closingNote, setClosingNote] = useState<string>(
+    savedMeta?.closingNote ||
+      learnedStyle?.closingSignature ||
+      `Quedamos a su entera disposición para resolver cualquier duda o ajustar detalles de esta propuesta. Atentamente, ${orgName}.`
+  );
+
+  // Payment terms & validity state (ChileanNumberInput numeric state)
+  const [paymentPresetId, setPaymentPresetId] = useState<PaymentTermPreset['id']>(
+    initialParsedTerms.presetId
+  );
+  const [depositPctInput, setDepositPctInput] = useState<number | null>(
+    Math.round(initialParsedTerms.depositPct * 100)
+  );
+  const [paymentClausesText, setPaymentClausesText] = useState<string>(
+    initialParsedTerms.clauses.join('\n')
+  );
+  const [validityDaysInput, setValidityDaysInput] = useState<number | null>(
+    initialParsedTerms.validityDays || 7
+  );
+
+  useEffect(() => {
+    const parsed = parsePaymentTerms(event.payment_terms);
+    setPaymentPresetId(parsed.presetId);
+    setDepositPctInput(Math.round(parsed.depositPct * 100));
+    setPaymentClausesText(parsed.clauses.join('\n'));
+    setValidityDaysInput(parsed.validityDays || 7);
+  }, [event.payment_terms]);
+
+  useEffect(() => {
+    setIncludeCompanyBankDetails(Boolean(event.include_company_bank_details));
+  }, [isOpen, event.include_company_bank_details]);
+
+  const handleDialogOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      setIncludeCompanyBankDetails(Boolean(event.include_company_bank_details));
+      setIsOpen(nextOpen);
+    },
+    [event.include_company_bank_details]
+  );
+
+  const validityDays = Math.max(1, Math.min(90, Math.round(validityDaysInput ?? 7)));
+  const depositPctNum = Math.max(0, Math.min(100, Math.round(depositPctInput ?? 0)));
+  const effectiveDiscountPct = Math.max(0, Math.min(90, discountPct ?? 0));
+
+  // Política de margen unificada
+  const marginPolicy = useMemo(
+    () => evaluateMarginPolicy(event, organization, items, profile, entitlements),
+    [event, organization, items, profile, entitlements]
+  );
+  const isMarginBlocked = marginPolicy.blockedForUser;
+  const minMarginFloor = marginPolicy.minMarginPct;
+  const currentProjectMargin = marginPolicy.currentMarginPct;
+
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>(() =>
     nonInsumoItems.map((it) => it.id).filter(Boolean) as string[]
   );
@@ -205,7 +575,6 @@ export function ClientQuotePdfDialog({
     new Set(nonInsumoItems.map((it) => it.id).filter(Boolean) as string[])
   );
 
-  // Re-sincronizar automáticamente cuando se aprueban nuevos ítems en Borrador o cambia el listado
   useEffect(() => {
     const currentIds = nonInsumoItems.map((it) => it.id).filter(Boolean) as string[];
     const currentSet = new Set(currentIds);
@@ -230,11 +599,57 @@ export function ClientQuotePdfDialog({
   const [newCustomTitle, setNewCustomTitle] = useState('');
   const [newCustomUrl, setNewCustomUrl] = useState('');
 
+  const handleApplyLearnedStyle = useCallback(() => {
+    if (!learnedStyle) return;
+    setQuoteLayout(learnedStyle.pricingMode);
+    if (learnedStyle.titlePattern) setQuoteTitle(learnedStyle.titlePattern);
+    if (learnedStyle.discountSubtitle) {
+      setDiscountSubtitle(learnedStyle.discountSubtitle);
+      const pctMatch = learnedStyle.discountSubtitle.match(/(\d+)\s*%/);
+      if (pctMatch) setDiscountPct(Number(pctMatch[1]));
+    }
+    if (learnedStyle.greetingStyle) setGreetingSalutation(learnedStyle.greetingStyle);
+    if (learnedStyle.technicalSections.length > 0) {
+      setTechSpecs(
+        buildDefaultTechSpecs(
+          isEventosMusic,
+          industry.shortName,
+          learnedStyle.technicalSections
+        )
+      );
+    }
+    if (typeof learnedStyle.depositClausePct === 'number') {
+      setDepositPctInput(learnedStyle.depositClausePct);
+      setPaymentPresetId(learnedStyle.depositClausePct === 50 ? '50_50' : 'custom');
+    }
+    if (learnedStyle.closingSignature) {
+      setClosingNote(learnedStyle.closingSignature);
+    }
+    setStatusNote('Estilo aprendido de ejemplos aplicado a esta cotización.');
+    setTimeout(() => setStatusNote(null), 2600);
+  }, [learnedStyle, isEventosMusic, industry.shortName]);
+
+  const handleSeedOptionsFromItems = () => {
+    if (quoteSummary.selected.length === 0) return;
+    const codes = ['Opción A', 'Opción B', 'Opción C', 'Opción D', 'Opción E'];
+    const seeded = quoteSummary.selected.slice(0, 5).map((it, idx) => {
+      const fin = computeItemFinancials(it, { taxRegime: effectiveTaxRegime });
+      return {
+        id: it.id || `opt-${idx}`,
+        code: codes[idx] || `Opción ${idx + 1}`,
+        title: it.servicio || `Alternativa ${idx + 1}`,
+        detail: it.detalle || 'Servicio integral según ficha técnica',
+        netClp: Math.round(fin.ventaNeta),
+      };
+    });
+    setMultiOptions(seeded);
+  };
+
   const handleSelectPreset = (presetId: PaymentTermPreset['id']) => {
     setPaymentPresetId(presetId);
     const preset = PAYMENT_TERM_PRESETS.find((p) => p.id === presetId);
     if (preset) {
-      setDepositPctInput(String(Math.round(preset.depositPct * 100)));
+      setDepositPctInput(Math.round(preset.depositPct * 100));
       setPaymentClausesText(preset.clauses.join('\n'));
     }
   };
@@ -256,25 +671,78 @@ export function ClientQuotePdfDialog({
     });
   };
 
-  const persistPaymentTermsIfNeeded = async () => {
-    const serialized = buildSerializedTerms();
-    if (serialized === (event.payment_terms || '')) return;
+  const buildQuoteMetadata = (): QuotePdfMetadata => ({
+    quoteLayout,
+    quoteTitle: quoteTitle.trim() || `Cotización ${orgName}`,
+    ...(discountSubtitle.trim() ? { discountSubtitle: discountSubtitle.trim() } : {}),
+    discountPct: effectiveDiscountPct,
+    greetingSalutation: greetingSalutation.trim(),
+    greetingBody: greetingBody.trim(),
+    eventType: eventType.trim(),
+    eventLocation: eventLocation.trim(),
+    eventDateText: eventDate.trim(),
+    eventDuration: eventDuration.trim(),
+    eventSchedule: eventSchedule.trim(),
+    eventCalltime: eventCalltime.trim(),
+    eventGuests: eventGuests.trim(),
+    techSpecs: techSpecs.filter((r) => r.label.trim() || r.value.trim()),
+    weatherNote: weatherNote.trim(),
+    unitColumnMode,
+    itemDurations,
+    tableFootnote: tableFootnote.trim(),
+    multiOptions,
+    narrativeText: narrativeText.trim(),
+    scheduleRows: scheduleRows.filter((r) => r.time.trim() || r.activity.trim()),
+    daySummaries,
+    representativeName: representativeName.trim(),
+    representativeRole: representativeRole.trim(),
+    closingNote: closingNote.trim(),
+  });
 
+  const persistQuoteConfigIfNeeded = async () => {
+    const serialized = buildSerializedTerms();
+    const metadata = buildQuoteMetadata();
     setSavingTerms(true);
     try {
       const supabase = createClient();
-      const { error } = await (supabase.from('events') as any)
-        .update({ payment_terms: serialized })
+      const updatePayload: Record<string, unknown> = {
+        payment_terms: serialized,
+        include_company_bank_details: includeCompanyBankDetails,
+        quote_metadata: metadata,
+      };
+      let { error } = await (supabase.from('events') as any)
+        .update(updatePayload)
         .eq('id', event.id);
 
+      if (
+        error &&
+        (error.code === 'PGRST204' ||
+          error.message?.includes('include_company_bank_details') ||
+          error.message?.includes('quote_metadata'))
+      ) {
+        const retry = await (supabase.from('events') as any)
+          .update({ payment_terms: serialized })
+          .eq('id', event.id);
+        error = retry.error;
+      }
+
       if (!error) {
-        onEventUpdated?.({ ...event, payment_terms: serialized });
-        setStatusNote('Condiciones de pago guardadas en el proyecto.');
+        onEventUpdated?.({
+          ...event,
+          payment_terms: serialized,
+          include_company_bank_details: includeCompanyBankDetails,
+          quote_metadata: metadata as unknown as Record<string, unknown>,
+        });
+        setStatusNote('Configuración y condiciones guardadas en el proyecto.');
         setTimeout(() => setStatusNote(null), 2600);
         await logAudit('update', 'event', {
           entityId: event.id,
           before: { payment_terms: event.payment_terms || null },
-          after: { payment_terms: serialized },
+          after: {
+            payment_terms: serialized,
+            include_company_bank_details: includeCompanyBankDetails,
+            quote_layout: quoteLayout,
+          },
           metadata: { source: 'client_quote_pdf_dialog' },
         });
       }
@@ -287,9 +755,17 @@ export function ClientQuotePdfDialog({
 
   const handleAddCustomVideo = () => {
     if (!newCustomTitle.trim() || !newCustomUrl.trim()) return;
+    const safeUrl = sanitizeHttpUrl(newCustomUrl);
+    if (!safeUrl) {
+      setStatusNote(
+        'URL de enlace inválida: solo se permiten URLs válidas con protocolo http:// o https://.'
+      );
+      return;
+    }
+    setStatusNote(null);
     setCustomVideos((prev) => [
       ...prev,
-      { title: newCustomTitle.trim(), url: newCustomUrl.trim() },
+      { title: newCustomTitle.trim(), url: safeUrl },
     ]);
     setNewCustomTitle('');
     setNewCustomUrl('');
@@ -319,7 +795,7 @@ export function ClientQuotePdfDialog({
     );
   };
 
-  // Totales en vivo de los ítems seleccionados (para previsualización y PDF)
+  // Totales en vivo de los ítems seleccionados
   const quoteSummary = useMemo(() => {
     const selected = nonInsumoItems.filter((it) => it.id && selectedItemIds.includes(it.id));
     let subtotalAfectoNeto = 0;
@@ -356,7 +832,7 @@ export function ClientQuotePdfDialog({
   const currency: QuoteCurrency = event.currency || 'CLP';
   const exchangeRate = Number(event.exchange_rate || 1);
   const hasForeignCurrency = currency !== 'CLP' && exchangeRate > 1;
-  const currencyRates = useMemo(
+  const currencyRates: CurrencyRates = useMemo(
     () => ({
       uf: currency === 'UF' ? exchangeRate : organization?.uf_rate_clp,
       usd: currency === 'USD' ? exchangeRate : organization?.usd_rate_clp,
@@ -364,22 +840,58 @@ export function ClientQuotePdfDialog({
     [currency, exchangeRate, organization?.uf_rate_clp, organization?.usd_rate_clp]
   );
 
+  // Active total for deposit banner & summary (supports multi_option & narrative_schedule)
+  const effectiveQuoteTotals = useMemo<{
+    neto: number;
+    iva: number;
+    total: number;
+    minTotal?: number;
+    maxTotal?: number;
+  }>(() => {
+    if (quoteLayout === 'multi_option' && multiOptions.length > 0) {
+      const discFactor = 1 - effectiveDiscountPct / 100;
+      const validOptions = multiOptions.filter((o) => Number(o.netClp || 0) > 0);
+      const sourceOptions = validOptions.length > 0 ? validOptions : multiOptions;
+      const optionTotals = sourceOptions.map((opt) => {
+        const net = Math.round(Math.max(0, Number(opt.netClp || 0)) * discFactor);
+        const iva = appliesIva ? Math.round(net * 0.19) : 0;
+        return { neto: net, iva, total: net + iva };
+      });
+      const sorted = [...optionTotals].sort((a, b) => a.total - b.total);
+      const minOpt = sorted[0];
+      const maxOpt = sorted[sorted.length - 1];
+      return {
+        neto: minOpt.neto,
+        iva: minOpt.iva,
+        total: minOpt.total,
+        minTotal: minOpt.total,
+        maxTotal: maxOpt.total,
+      };
+    }
+    if (quoteLayout === 'narrative_schedule' && daySummaries.length > 0) {
+      const neto = daySummaries.reduce((s, d) => s + Math.max(0, d.netClp || 0), 0);
+      const iva = appliesIva ? Math.round(neto * 0.19) : 0;
+      return { neto, iva, total: neto + iva };
+    }
+    return {
+      neto: quoteSummary.subtotalNeto,
+      iva: quoteSummary.totalIva,
+      total: quoteSummary.totalGeneral,
+    };
+  }, [quoteLayout, multiOptions, effectiveDiscountPct, daySummaries, appliesIva, quoteSummary]);
+
   const handleGeneratePDF = async () => {
     setGenerating(true);
     try {
-      await persistPaymentTermsIfNeeded();
+      await persistQuoteConfigIfNeeded();
 
       const doc = new jsPDF('p', 'mm', 'letter');
       const pageWidth = 215.9;
       const marginX = 16;
       const contentWidth = pageWidth - marginX * 2;
-      const todayStr = new Date().toLocaleDateString('es-CL', {
-        day: '2-digit',
-        month: 'long',
-        year: 'numeric',
-      });
+      const todayStr = formatSantiagoLocaleDate(new Date(), 'long-month');
 
-      let currentY = 18;
+      let currentY = 16;
 
       const checkPageBreak = (neededHeight: number) => {
         if (currentY + neededHeight > 258) {
@@ -395,391 +907,798 @@ export function ClientQuotePdfDialog({
         }
       };
 
-      // 1. HEADER INSTITUCIONAL (Logo solo si el plan lo habilita)
-      const hasLogo = caps.logo
-        ? tryAddOrgLogoToPdf(doc, organization?.logo_url, marginX, currentY - 6, 13)
-        : false;
-      const headerTextX = hasLogo ? marginX + 16 : marginX;
+      // 1. HEADER CON LOGO EN ESQUINA SUPERIOR IZQUIERDA (aspect-ratio) + TÍTULO CENTRADO
+      if (allowLogoInPdf) {
+        await drawOrgLogoInPdf(doc, organization?.logo_url, marginX, currentY - 4, 28, 14);
+      }
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(19);
+      doc.setFontSize(14);
       doc.setTextColor(18, 28, 48);
-      doc.text(orgName.toUpperCase(), headerTextX, currentY);
+      doc.text(
+        (quoteTitle.trim() || `Cotización ${orgName}`).slice(0, 52),
+        pageWidth / 2,
+        currentY + 2,
+        { align: 'center' }
+      );
+
+      if (discountSubtitle.trim()) {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(16, 110, 72);
+        doc.text(discountSubtitle.trim().slice(0, 72), pageWidth / 2, currentY + 7.5, {
+          align: 'center',
+        });
+      } else {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(90, 105, 125);
+        doc.text(orgSubtitle.toUpperCase().slice(0, 62), pageWidth / 2, currentY + 7, {
+          align: 'center',
+        });
+      }
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
-      doc.setTextColor(90, 105, 125);
-      doc.text(orgSubtitle.toUpperCase(), headerTextX, currentY + 5);
-
-      // Bloque derecho de cotización
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(11);
-      doc.setTextColor(18, 28, 48);
-      doc.text('COTIZACIÓN FORMAL', marginX + contentWidth, currentY, { align: 'right' });
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
+      doc.setFontSize(8);
       doc.setTextColor(100, 115, 130);
-      doc.text(`Fecha: ${todayStr}`, marginX + contentWidth, currentY + 5, { align: 'right' });
-      doc.text(`Validez: ${validityDays} días hábiles`, marginX + contentWidth, currentY + 9, {
+      doc.text(`Fecha: ${todayStr}`, marginX + contentWidth, currentY + 1, { align: 'right' });
+      doc.text(`Validez: ${validityDays} días hábiles`, marginX + contentWidth, currentY + 5.5, {
         align: 'right',
       });
 
-      currentY += 14;
+      currentY += 15;
       doc.setDrawColor(200, 210, 220);
       doc.setLineWidth(0.6);
       doc.line(marginX, currentY, marginX + contentWidth, currentY);
-      currentY += 8;
+      currentY += 7;
 
-      // 2. SALUDO FORMAL (sin clichés de "evento")
+      // 2. SALUDO Y APERTURA FORMAL Y CERCANA (es-CL)
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(10.5);
       doc.setTextColor(24, 34, 54);
-      doc.text(
-        `Estimado/a ${clientName || terms.clientLabel}${clientRut ? ` (RUT ${clientRut})` : ''}:`,
-        marginX,
-        currentY
-      );
+      const salutation =
+        greetingSalutation.trim() ||
+        `Estimado/a ${clientName || terms.clientLabel}${clientRut ? ` (RUT ${formatRutCL(clientRut)})` : ''},`;
+      doc.text(salutation, marginX, currentY);
       currentY += 5;
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
       doc.setTextColor(60, 75, 95);
-      const greetingParagraph = `Como equipo ${orgName} agradecemos la oportunidad de presentar nuestra propuesta técnica y económica para el desarrollo de ${terms.projectSingular.toLowerCase()} "${event.name}". A continuación detallamos los alcances, partidas y condiciones comerciales:`;
-      const splitGreeting = doc.splitTextToSize(greetingParagraph, contentWidth);
-      doc.text(splitGreeting, marginX, currentY);
-      currentY += splitGreeting.length * 4.2 + 4;
+      const greetingLines = doc.splitTextToSize(greetingBody.trim(), contentWidth);
+      doc.text(greetingLines, marginX, currentY);
+      currentY += greetingLines.length * 4.2 + 4;
 
-      // 3. CUADRO DE ANTECEDENTES GENERALES
-      checkPageBreak(38);
-      doc.setFillColor(248, 250, 252);
-      doc.setDrawColor(226, 232, 240);
-      doc.setLineWidth(0.3);
-      doc.roundedRect(marginX, currentY, contentWidth, 34, 2, 2, 'FD');
+      // 3. TABLA 1: DATOS DEL EVENTO / PROYECTO (2 columnas estructuradas)
+      const eventRows: Array<[string, string]> = [
+        [`Tipo de ${terms.projectSingular}`, eventType || terms.projectSingular],
+        ['Cliente / Empresa', `${clientName || 'Por definir'}${clientRut ? ` · RUT ${formatRutCL(clientRut)}` : ''}`],
+        ['Fecha', eventDate || 'Por definir'],
+        ['Duración', eventDuration || 'Según cronograma acordado'],
+        [terms.locationLabel, eventLocation || orgLocation],
+        ['Horario de evento', eventSchedule || 'A coordinar según pauta'],
+        ['Horario de llegada del equipo', eventCalltime || '45-60 min previo al inicio'],
+        [isEventosMusic ? 'Invitados / Repertorio' : 'Alcance / Referencia', eventGuests || 'Según pauta'],
+      ];
 
+      checkPageBreak(12 + eventRows.length * 6);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9);
-      doc.setTextColor(30, 41, 59);
-      doc.text(`ANTECEDENTES DE ${terms.projectSingular.toUpperCase()}`, marginX + 4, currentY + 6);
+      doc.setTextColor(26, 38, 57);
+      doc.text(`DATOS DEL ${terms.projectSingular.toUpperCase()}`, marginX, currentY);
+      currentY += 3;
 
-      const colLeftX = marginX + 4;
-      const colRightX = marginX + contentWidth / 2 + 2;
+      eventRows.forEach(([k, v], idx) => {
+        const valLines = doc.splitTextToSize(v, contentWidth - 58);
+        const rh = Math.max(6, valLines.length * 4 + 2);
+        checkPageBreak(rh + 2);
+        doc.setFillColor(idx % 2 === 0 ? 248 : 255, idx % 2 === 0 ? 250 : 255, idx % 2 === 0 ? 252 : 255);
+        doc.setDrawColor(222, 229, 238);
+        doc.rect(marginX, currentY, contentWidth, rh, 'FD');
+        doc.line(marginX + 52, currentY, marginX + 52, currentY + rh);
 
-      doc.setFontSize(8.5);
-      doc.setFont('helvetica', 'bold');
-      doc.text(`${terms.projectSingular}:`, colLeftX, currentY + 13);
-      doc.setFont('helvetica', 'normal');
-      doc.text((event.name || terms.projectSingular).substring(0, 36), colLeftX + 24, currentY + 13);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8);
+        doc.setTextColor(35, 48, 68);
+        doc.text(k, marginX + 3, currentY + 4.2);
 
-      doc.setFont('helvetica', 'bold');
-      doc.text('Fecha:', colLeftX, currentY + 19);
-      doc.setFont('helvetica', 'normal');
-      doc.text(eventDate || 'Por definir', colLeftX + 13, currentY + 19);
-
-      doc.setFont('helvetica', 'bold');
-      doc.text(`${terms.locationLabel}:`, colLeftX, currentY + 25);
-      doc.setFont('helvetica', 'normal');
-      doc.text((eventLocation || orgLocation).substring(0, 32), colLeftX + 22, currentY + 25);
-
-      doc.setFont('helvetica', 'bold');
-      doc.text('Plazo / Duración:', colLeftX, currentY + 31);
-      doc.setFont('helvetica', 'normal');
-      doc.text((eventDuration || 'Según cronograma').substring(0, 28), colLeftX + 28, currentY + 31);
-
-      // Columna Derecha
-      doc.setFont('helvetica', 'bold');
-      doc.text('Coordinación:', colRightX, currentY + 13);
-      doc.setFont('helvetica', 'normal');
-      doc.text((eventSchedule || 'Por coordinar').substring(0, 34), colRightX + 23, currentY + 13);
-
-      doc.setFont('helvetica', 'bold');
-      doc.text(isEventosMusic ? 'Montaje:' : 'Inicio:', colRightX, currentY + 19);
-      doc.setFont('helvetica', 'normal');
-      doc.text(eventCalltime.substring(0, 36), colRightX + 16, currentY + 19);
-
-      doc.setFont('helvetica', 'bold');
-      doc.text(isEventosMusic ? 'Repertorio:' : 'Alcance:', colRightX, currentY + 25);
-      doc.setFont('helvetica', 'normal');
-      const repLines = doc.splitTextToSize(
-        eventRepertoire || 'Según especificaciones detalladas',
-        contentWidth / 2 - 22
-      );
-      doc.text(repLines.slice(0, 2), colRightX + 20, currentY + 25);
-
-      currentY += 40;
-
-      // 4. FICHA TÉCNICA Y PROTOCOLO OPERATIVO
-      checkPageBreak(28);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9);
-      doc.setTextColor(30, 41, 59);
-      doc.text('ALCANCE TÉCNICO & ESTÁNDARES DE SERVICIO', marginX, currentY);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(60, 75, 95);
+        doc.text(valLines, marginX + 55, currentY + 4.2);
+        currentY += rh;
+      });
       currentY += 5;
 
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
-      doc.setTextColor(70, 85, 105);
-      const technicalBullets = isFounder
-        ? [
-            '• Personal y Músicos: Intérpretes profesionales egresados de conservatorio y staff técnico capacitado.',
-            '• Equipamiento de Sonido: Amplificación profesional propia e inalámbrica según la acústica del recinto.',
-            '• Mobiliario & Atriles: Atriles profesionales de concierto, banquetas e iluminación autónoma de partituras.',
-            '• Vestimenta: Rigurosa etiqueta formal institucional acorde a la solemnidad de la actividad.',
-            '• Requisitos de Instalación: Punto eléctrico 220V a menos de 15 metros y espacio protegido de lluvia o sol directo.',
-          ]
-        : [
-            `• Equipo Profesional: Especialistas acreditados y supervisión asignada bajo estándares de ${industry.shortName}.`,
-            '• Alcance e Insumos: Provisión integral de materiales, recursos o servicios conforme a partidas detalladas.',
-            '• Supervisión & Calidad: Coordinación operativa continua, control de cumplimiento y trazabilidad en terreno.',
-            '• Respaldo Tributario: Documentación tributaria SII vigente y estricto cumplimiento normativo laboral.',
-          ];
-      technicalBullets.forEach((bullet) => {
-        doc.text(bullet, marginX + 2, currentY);
-        currentY += 4.2;
-      });
-      currentY += 4;
+      // 4. TABLA 2: FICHA TÉCNICA ADAPTABLE + NOTA EXPOSICIÓN CLIMÁTICA
+      const validTechRows = techSpecs.filter((r) => r.label.trim() || r.value.trim());
+      if (validTechRows.length > 0) {
+        checkPageBreak(16 + validTechRows.length * 6);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(26, 38, 57);
+        doc.text('FICHA TÉCNICA Y REQUERIMIENTOS OPERATIVOS', marginX, currentY);
+        currentY += 3;
 
-      // 5. TABLA DE PROPUESTA ECONÓMICA (VALORES CLIENTE + EXENTOS + MONEDA)
-      checkPageBreak(32);
+        validTechRows.forEach((row, idx) => {
+          const valLines = doc.splitTextToSize(row.value || '—', contentWidth - 54);
+          const rh = Math.max(6, valLines.length * 4 + 2);
+          checkPageBreak(rh + 2);
+          doc.setFillColor(idx % 2 === 0 ? 250 : 255, idx % 2 === 0 ? 252 : 255, 255);
+          doc.setDrawColor(222, 229, 238);
+          doc.rect(marginX, currentY, contentWidth, rh, 'FD');
+          doc.line(marginX + 48, currentY, marginX + 48, currentY + rh);
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8);
+          doc.setTextColor(35, 48, 68);
+          doc.text((row.label || 'Ítem').slice(0, 26), marginX + 3, currentY + 4.2);
+
+          doc.setFont('helvetica', 'normal');
+          doc.setTextColor(65, 80, 100);
+          doc.text(valLines, marginX + 51, currentY + 4.2);
+          currentY += rh;
+        });
+
+        if (weatherNote.trim()) {
+          currentY += 2.5;
+          const wnLines = doc.splitTextToSize(weatherNote.trim(), contentWidth - 4);
+          checkPageBreak(wnLines.length * 4 + 3);
+          doc.setFont('helvetica', 'italic');
+          doc.setFontSize(7.8);
+          doc.setTextColor(95, 105, 120);
+          doc.text(wnLines, marginX + 2, currentY + 2);
+          currentY += wnLines.length * 3.8 + 2;
+        }
+        currentY += 4;
+      }
+
+      // 5. BLOQUE ECONÓMICO (4 MODALIDADES DUO PRODUCCIONES)
+      checkPageBreak(28);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9.5);
       doc.setTextColor(18, 28, 48);
-      doc.text('PROPUESTA ECONÓMICA DE SERVICIOS Y PARTIDAS', marginX, currentY);
+      doc.text('PROPUESTA ECONÓMICA', marginX, currentY);
       currentY += 4;
 
-      doc.setFillColor(26, 38, 57);
-      doc.rect(marginX, currentY, contentWidth, 7, 'F');
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor(255, 255, 255);
-      doc.text('N°', marginX + 3, currentY + 4.8);
-      doc.text('Partida / Servicio', marginX + 10, currentY + 4.8);
-      doc.text('Cant.', marginX + 104, currentY + 4.8, { align: 'center' });
-      doc.text('Unit. Neto', marginX + 130, currentY + 4.8, { align: 'right' });
-      doc.text('IVA', marginX + 150, currentY + 4.8, { align: 'right' });
-      doc.text(
-        hasForeignCurrency ? `Subtotal (${currency})` : 'Total c/IVA',
-        marginX + contentWidth - 4,
-        currentY + 4.8,
-        { align: 'right' }
-      );
-      currentY += 7;
-
-      quoteSummary.selected.forEach((item, index) => {
-        checkPageBreak(12);
-        const fin = computeItemFinancials(item, { taxRegime: effectiveTaxRegime });
-        const rowHeight = hasForeignCurrency ? 10 : 7.5;
-
-        doc.setFillColor(index % 2 === 0 ? 255 : 248, index % 2 === 0 ? 255 : 250, index % 2 === 0 ? 255 : 252);
-        doc.rect(marginX, currentY, contentWidth, rowHeight, 'F');
-        doc.setDrawColor(235, 240, 245);
-        doc.line(marginX, currentY + rowHeight, marginX + contentWidth, currentY + rowHeight);
-
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8);
-        doc.setTextColor(40, 50, 65);
-
-        const title = `${item.servicio || 'Servicio'}${fin.isPassthrough ? ' [Reemb.]' : fin.isExemptSale ? ' [Exento]' : ''}`;
-        doc.text(String(index + 1), marginX + 3, currentY + 4.8);
-        doc.text(title.substring(0, 44), marginX + 10, currentY + 4.8);
-        doc.text(String(fin.cantidad), marginX + 104, currentY + 4.8, { align: 'center' });
-        doc.text(formatCLP(fin.ventaNetaUnit), marginX + 130, currentY + 4.8, { align: 'right' });
-        doc.text(
-          fin.ivaDebito > 0 ? formatCLP(fin.ivaDebito) : 'Exento',
-          marginX + 150,
-          currentY + 4.8,
-          { align: 'right' }
-        );
+      if (quoteLayout === 'consolidated') {
+        // Variante A: Consolidado sin desglose por ítem
+        doc.setFillColor(26, 38, 57);
+        doc.rect(marginX, currentY, contentWidth, 7, 'F');
         doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8);
+        doc.setTextColor(255, 255, 255);
+        doc.text('Servicio Integral Consolidado', marginX + 4, currentY + 4.8);
+        doc.text('Valor Neto', marginX + 122, currentY + 4.8, { align: 'right' });
+        doc.text('IVA (19%)', marginX + 150, currentY + 4.8, { align: 'right' });
         doc.text(
-          hasForeignCurrency
-            ? formatMoney(fin.ventaTotal, currency, currencyRates)
-            : formatCLP(fin.ventaTotal),
+          hasForeignCurrency ? `Valor Total (${currency})` : 'Valor Total',
           marginX + contentWidth - 4,
           currentY + 4.8,
           { align: 'right' }
         );
+        currentY += 7;
 
-        if (hasForeignCurrency) {
+        const summaryConcept = `${event.name} — Propuesta integral (${quoteSummary.selected.length} componente(s) incluidos)`;
+        const conceptLines = doc.splitTextToSize(summaryConcept, 88);
+        const rh = Math.max(9, conceptLines.length * 4 + 4);
+        doc.setFillColor(248, 250, 252);
+        doc.setDrawColor(220, 228, 238);
+        doc.rect(marginX, currentY, contentWidth, rh, 'FD');
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.2);
+        doc.setTextColor(35, 48, 68);
+        doc.text(conceptLines, marginX + 4, currentY + 4.8);
+        doc.text(
+          formatPdfMoney(quoteSummary.subtotalNeto, currency, currencyRates),
+          marginX + 122,
+          currentY + 5,
+          { align: 'right' }
+        );
+        doc.text(
+          quoteSummary.totalIva > 0
+            ? formatPdfMoney(quoteSummary.totalIva, currency, currencyRates)
+            : 'Exento',
+          marginX + 150,
+          currentY + 5,
+          { align: 'right' }
+        );
+        doc.setFont('helvetica', 'bold');
+        doc.text(
+          formatPdfMoney(quoteSummary.totalGeneral, currency, currencyRates),
+          marginX + contentWidth - 4,
+          currentY + 5,
+          { align: 'right' }
+        );
+        currentY += rh + 4;
+      } else if (quoteLayout === 'multi_option') {
+        // Variante B: Multi-opción con comparación y descuento opcional
+        const hasDiscount = effectiveDiscountPct > 0;
+        doc.setFillColor(26, 38, 57);
+        doc.rect(marginX, currentY, contentWidth, 7.5, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.8);
+        doc.setTextColor(255, 255, 255);
+        doc.text('Opción', marginX + 3, currentY + 5);
+        doc.text('Servicio / Detalle', marginX + 26, currentY + 5);
+
+        if (hasDiscount) {
+          doc.text('Sin descuento', marginX + 135, currentY + 5, { align: 'right' });
+          doc.text(
+            `Con ${formatPercentageCL(effectiveDiscountPct, 0)} dcto`,
+            marginX + contentWidth - 4,
+            currentY + 5,
+            { align: 'right' }
+          );
+        } else {
+          doc.text('Valor Neto', marginX + 126, currentY + 5, { align: 'right' });
+          doc.text('IVA (19%)', marginX + 152, currentY + 5, { align: 'right' });
+          doc.text('Valor Total', marginX + contentWidth - 4, currentY + 5, { align: 'right' });
+        }
+        currentY += 7.5;
+
+        multiOptions.forEach((opt, idx) => {
+          const baseNet = Math.max(0, Math.round(opt.netClp || 0));
+          const baseIva = appliesIva ? Math.round(baseNet * 0.19) : 0;
+          const baseTotal = baseNet + baseIva;
+          const discFactor = 1 - effectiveDiscountPct / 100;
+          const discNet = Math.round(baseNet * discFactor);
+          const discIva = appliesIva ? Math.round(discNet * 0.19) : 0;
+          const discTotal = discNet + discIva;
+
+          const detailLines = doc.splitTextToSize(`${opt.title} — ${opt.detail}`, 72);
+          const rh = Math.max(11, detailLines.length * 3.8 + 4);
+          checkPageBreak(rh + 2);
+
+          doc.setFillColor(idx % 2 === 0 ? 255 : 248, idx % 2 === 0 ? 255 : 250, idx % 2 === 0 ? 255 : 252);
+          doc.setDrawColor(225, 232, 240);
+          doc.rect(marginX, currentY, contentWidth, rh, 'FD');
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8);
+          doc.setTextColor(30, 41, 59);
+          doc.text((opt.code || `Opción ${idx + 1}`).slice(0, 12), marginX + 3, currentY + 5);
+
           doc.setFont('helvetica', 'normal');
-          doc.setFontSize(6.8);
-          doc.setTextColor(110, 120, 135);
-          doc.text(`Ref: ${formatCLP(fin.ventaTotal)}`, marginX + contentWidth - 4, currentY + 8.5, {
-            align: 'right',
-          });
+          doc.setTextColor(55, 70, 90);
+          doc.text(detailLines, marginX + 26, currentY + 4.5);
+
+          if (hasDiscount) {
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(7.8);
+            doc.setTextColor(100, 115, 130);
+            doc.text(
+              `Total: ${formatPdfMoney(baseTotal, currency, currencyRates)}`,
+              marginX + 135,
+              currentY + 4.5,
+              { align: 'right' }
+            );
+            doc.setFontSize(7);
+            doc.text(
+              `Neto: ${formatPdfMoney(baseNet, currency, currencyRates)}`,
+              marginX + 135,
+              currentY + 8.5,
+              { align: 'right' }
+            );
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(8.2);
+            doc.setTextColor(16, 110, 72);
+            doc.text(
+              `Total c/IVA: ${formatPdfMoney(discTotal, currency, currencyRates)}`,
+              marginX + contentWidth - 4,
+              currentY + 4.5,
+              { align: 'right' }
+            );
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(7.2);
+            doc.setTextColor(65, 80, 100);
+            doc.text(
+              `Neto: ${formatPdfMoney(discNet, currency, currencyRates)}`,
+              marginX + contentWidth - 4,
+              currentY + 8.5,
+              { align: 'right' }
+            );
+          } else {
+            doc.setFontSize(8);
+            doc.text(
+              formatPdfMoney(baseNet, currency, currencyRates),
+              marginX + 126,
+              currentY + 5.5,
+              { align: 'right' }
+            );
+            doc.text(
+              appliesIva ? formatPdfMoney(baseIva, currency, currencyRates) : 'Exento',
+              marginX + 152,
+              currentY + 5.5,
+              { align: 'right' }
+            );
+            doc.setFont('helvetica', 'bold');
+            doc.text(
+              formatPdfMoney(baseTotal, currency, currencyRates),
+              marginX + contentWidth - 4,
+              currentY + 5.5,
+              { align: 'right' }
+            );
+          }
+          currentY += rh;
+        });
+        currentY += 4;
+      } else if (quoteLayout === 'narrative_schedule') {
+        // Variante D: Propuesta narrativa + cronograma minuto a minuto + resumen por días
+        if (narrativeText.trim()) {
+          const narLines = doc.splitTextToSize(narrativeText.trim(), contentWidth);
+          checkPageBreak(narLines.length * 4.2 + 4);
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(8.5);
+          doc.setTextColor(50, 65, 85);
+          doc.text(narLines, marginX, currentY + 1);
+          currentY += narLines.length * 4.2 + 4;
         }
 
-        currentY += rowHeight;
-      });
+        const validSchedule = scheduleRows.filter((r) => r.time.trim() || r.activity.trim());
+        if (validSchedule.length > 0) {
+          checkPageBreak(20 + validSchedule.length * 6);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8.5);
+          doc.setTextColor(26, 38, 57);
+          doc.text('CRONOGRAMA MINUTO A MINUTO', marginX, currentY + 3.5);
+          currentY += 5.5;
 
-      // Cuadro de Totales
-      currentY += 3;
-      const showMixedBreakdown =
-        quoteSummary.subtotalAfectoNeto > 0 &&
-        (quoteSummary.subtotalExentoNeto > 0 || quoteSummary.subtotalReembolsable > 0);
-      const boxLines =
-        (showMixedBreakdown ? 2 : 0) + (hasForeignCurrency ? 1 : 0) + 3;
-      const boxHeight = 8 + boxLines * 5.6;
+          doc.setFillColor(26, 38, 57);
+          doc.rect(marginX, currentY, contentWidth, 6.5, 'F');
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.8);
+          doc.setTextColor(255, 255, 255);
+          doc.text('Horario', marginX + 3, currentY + 4.5);
+          doc.text('Actividad / Bloque', marginX + 28, currentY + 4.5);
+          doc.text('Detalle Operativo', marginX + 86, currentY + 4.5);
+          currentY += 6.5;
 
-      checkPageBreak(boxHeight + 8);
-      const totalsBoxWidth = 96;
-      const totalsBoxX = marginX + contentWidth - totalsBoxWidth;
+          validSchedule.forEach((row, idx) => {
+            const detLines = doc.splitTextToSize(row.detail || '—', contentWidth - 90);
+            const rh = Math.max(6.5, detLines.length * 3.8 + 2.5);
+            checkPageBreak(rh + 2);
+            doc.setFillColor(idx % 2 === 0 ? 255 : 248, idx % 2 === 0 ? 255 : 250, 252);
+            doc.setDrawColor(225, 232, 240);
+            doc.rect(marginX, currentY, contentWidth, rh, 'FD');
 
-      doc.setFillColor(245, 248, 252);
-      doc.setDrawColor(215, 225, 235);
-      doc.roundedRect(totalsBoxX, currentY, totalsBoxWidth, boxHeight, 2, 2, 'FD');
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(7.8);
+            doc.setTextColor(30, 41, 59);
+            doc.text(row.time.slice(0, 12), marginX + 3, currentY + 4.2);
+            doc.text(row.activity.slice(0, 28), marginX + 28, currentY + 4.2);
 
-      let ty = currentY + 6;
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
-      doc.setTextColor(60, 75, 95);
+            doc.setFont('helvetica', 'normal');
+            doc.setTextColor(65, 80, 100);
+            doc.text(detLines, marginX + 86, currentY + 4.2);
+            currentY += rh;
+          });
+          currentY += 4;
+        }
 
-      if (showMixedBreakdown) {
-        doc.text('Neto Afecto:', totalsBoxX + 5, ty);
-        doc.text(formatCLP(quoteSummary.subtotalAfectoNeto), totalsBoxX + totalsBoxWidth - 5, ty, {
-          align: 'right',
+        // Tabla resumen por días / unidades
+        if (daySummaries.length > 0) {
+          checkPageBreak(24 + daySummaries.length * 7);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8.5);
+          doc.setTextColor(26, 38, 57);
+          doc.text('RESUMEN POR DÍAS / JORNADAS', marginX, currentY + 3.5);
+          currentY += 5.5;
+
+          doc.setFillColor(26, 38, 57);
+          doc.rect(marginX, currentY, contentWidth, 7, 'F');
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.8);
+          doc.setTextColor(255, 255, 255);
+          doc.text('Jornada / Bloque', marginX + 3, currentY + 4.8);
+          doc.text('Detalle', marginX + 38, currentY + 4.8);
+          doc.text('Valor Neto', marginX + 125, currentY + 4.8, { align: 'right' });
+          doc.text('IVA 19%', marginX + 150, currentY + 4.8, { align: 'right' });
+          doc.text('TOTAL', marginX + contentWidth - 4, currentY + 4.8, { align: 'right' });
+          currentY += 7;
+
+          daySummaries.forEach((d, idx) => {
+            const net = Math.max(0, Math.round(d.netClp || 0));
+            const iva = appliesIva ? Math.round(net * 0.19) : 0;
+            const tot = net + iva;
+            checkPageBreak(8);
+            doc.setFillColor(idx % 2 === 0 ? 255 : 248, idx % 2 === 0 ? 255 : 250, 252);
+            doc.setDrawColor(225, 232, 240);
+            doc.rect(marginX, currentY, contentWidth, 7, 'FD');
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(8);
+            doc.setTextColor(30, 41, 59);
+            doc.text(d.label.slice(0, 18), marginX + 3, currentY + 4.8);
+            doc.setFont('helvetica', 'normal');
+            doc.text((d.detail || '—').slice(0, 36), marginX + 38, currentY + 4.8);
+            doc.text(formatPdfMoney(net, currency, currencyRates), marginX + 125, currentY + 4.8, {
+              align: 'right',
+            });
+            doc.text(
+              appliesIva ? formatPdfMoney(iva, currency, currencyRates) : 'Exento',
+              marginX + 150,
+              currentY + 4.8,
+              { align: 'right' }
+            );
+            doc.setFont('helvetica', 'bold');
+            doc.text(
+              formatPdfMoney(tot, currency, currencyRates),
+              marginX + contentWidth - 4,
+              currentY + 4.8,
+              { align: 'right' }
+            );
+            currentY += 7;
+          });
+          currentY += 2;
+        }
+      } else {
+        // Variante C: Desglose por ítem/equipo (Cantidad o Duración + footnote)
+        doc.setFillColor(26, 38, 57);
+        doc.rect(marginX, currentY, contentWidth, 7, 'F');
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.8);
+        doc.setTextColor(255, 255, 255);
+        doc.text('N°', marginX + 3, currentY + 4.8);
+        doc.text('Partida / Servicio', marginX + 10, currentY + 4.8);
+        doc.text(unitColumnMode === 'duracion' ? 'Duración' : 'Cant.', marginX + 94, currentY + 4.8, {
+          align: 'center',
         });
-        ty += 5.4;
-
-        doc.text('Exento / Reembolsable:', totalsBoxX + 5, ty);
+        doc.text('Unit. Neto', marginX + 120, currentY + 4.8, { align: 'right' });
+        doc.text('Valor Neto', marginX + 143, currentY + 4.8, { align: 'right' });
+        doc.text('IVA 19%', marginX + 162, currentY + 4.8, { align: 'right' });
         doc.text(
-          formatCLP(quoteSummary.subtotalExentoNeto + quoteSummary.subtotalReembolsable),
+          hasForeignCurrency ? `Total (${currency})` : 'Valor Total',
+          marginX + contentWidth - 4,
+          currentY + 4.8,
+          { align: 'right' }
+        );
+        currentY += 7;
+
+        quoteSummary.selected.forEach((item, index) => {
+          checkPageBreak(12);
+          const fin = computeItemFinancials(item, { taxRegime: effectiveTaxRegime });
+          const cleanDetalle =
+            item.detalle &&
+            item.detalle.trim() &&
+            item.detalle.trim() !== 'Extraído automáticamente (modo respaldo local)'
+              ? item.detalle.trim()
+              : '';
+          const rowHeight = hasForeignCurrency || cleanDetalle ? 10.5 : 7.5;
+
+          doc.setFillColor(
+            index % 2 === 0 ? 255 : 248,
+            index % 2 === 0 ? 255 : 250,
+            index % 2 === 0 ? 255 : 252
+          );
+          doc.rect(marginX, currentY, contentWidth, rowHeight, 'F');
+          doc.setDrawColor(235, 240, 245);
+          doc.line(marginX, currentY + rowHeight, marginX + contentWidth, currentY + rowHeight);
+
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7.8);
+          doc.setTextColor(40, 50, 65);
+
+          const title = `${item.servicio || 'Servicio'}${
+            fin.isPassthrough ? ' [Reemb.]' : fin.isExemptSale ? ' [Exento]' : ''
+          }`;
+          const extractedDuration = cleanDetalle.match(
+            /(\d{1,3}\s*(?:horas?|hrs?|minutos?|min|d[ií]as?))/i
+          )?.[1];
+          const col3Val =
+            unitColumnMode === 'duracion'
+              ? (item.id && itemDurations[item.id]) || extractedDuration || `${fin.cantidad} un.`
+              : String(fin.cantidad);
+
+          doc.text(String(index + 1), marginX + 3, currentY + 4.8);
+          doc.text(title.substring(0, 38), marginX + 10, currentY + 4.8);
+          if (cleanDetalle) {
+            doc.setFontSize(6.6);
+            doc.setTextColor(105, 115, 130);
+            doc.text(cleanDetalle.substring(0, 56), marginX + 10, currentY + 8.6);
+            doc.setFontSize(7.8);
+            doc.setTextColor(40, 50, 65);
+          }
+          doc.text(col3Val.slice(0, 14), marginX + 94, currentY + 4.8, { align: 'center' });
+          doc.text(
+            formatPdfMoney(fin.ventaNetaUnit, currency, currencyRates),
+            marginX + 120,
+            currentY + 4.8,
+            { align: 'right' }
+          );
+          doc.text(
+            formatPdfMoney(fin.ventaNeta, currency, currencyRates),
+            marginX + 143,
+            currentY + 4.8,
+            { align: 'right' }
+          );
+          doc.text(
+            fin.ivaDebito > 0
+              ? formatPdfMoney(fin.ivaDebito, currency, currencyRates)
+              : 'Exento',
+            marginX + 162,
+            currentY + 4.8,
+            { align: 'right' }
+          );
+          doc.setFont('helvetica', 'bold');
+          doc.text(
+            formatPdfMoney(fin.ventaTotal, currency, currencyRates),
+            marginX + contentWidth - 4,
+            currentY + 4.8,
+            { align: 'right' }
+          );
+
+          if (hasForeignCurrency) {
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(6.6);
+            doc.setTextColor(110, 120, 135);
+            doc.text(`Ref: ${formatCLP(fin.ventaTotal)}`, marginX + contentWidth - 4, currentY + 8.5, {
+              align: 'right',
+            });
+          }
+
+          currentY += rowHeight;
+        });
+
+        if (tableFootnote.trim()) {
+          currentY += 2.5;
+          const fnLines = doc.splitTextToSize(`* ${tableFootnote.trim()}`, contentWidth);
+          checkPageBreak(fnLines.length * 4);
+          doc.setFont('helvetica', 'italic');
+          doc.setFontSize(7.6);
+          doc.setTextColor(95, 105, 120);
+          doc.text(fnLines, marginX + 2, currentY + 2);
+          currentY += fnLines.length * 3.8 + 2;
+        }
+      }
+
+      // Cuadro de Totales (para itemized, consolidated y narrative_schedule)
+      if (quoteLayout !== 'multi_option') {
+        currentY += 3;
+        const showMixedBreakdown =
+          quoteLayout === 'itemized' &&
+          quoteSummary.subtotalAfectoNeto > 0 &&
+          (quoteSummary.subtotalExentoNeto > 0 || quoteSummary.subtotalReembolsable > 0);
+        const boxLines =
+          (showMixedBreakdown ? 2 : 0) + (hasForeignCurrency ? 1 : 0) + 3;
+        const boxHeight = 8 + boxLines * 5.6;
+
+        checkPageBreak(boxHeight + 8);
+        const totalsBoxWidth = 98;
+        const totalsBoxX = marginX + contentWidth - totalsBoxWidth;
+
+        doc.setFillColor(245, 248, 252);
+        doc.setDrawColor(215, 225, 235);
+        doc.roundedRect(totalsBoxX, currentY, totalsBoxWidth, boxHeight, 2, 2, 'FD');
+
+        let ty = currentY + 6;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.5);
+        doc.setTextColor(60, 75, 95);
+
+        if (showMixedBreakdown) {
+          doc.text('Neto Afecto:', totalsBoxX + 5, ty);
+          doc.text(
+            formatPdfMoney(quoteSummary.subtotalAfectoNeto, currency, currencyRates),
+            totalsBoxX + totalsBoxWidth - 5,
+            ty,
+            { align: 'right' }
+          );
+          ty += 5.4;
+
+          doc.text('Exento / Reembolsable:', totalsBoxX + 5, ty);
+          doc.text(
+            formatPdfMoney(
+              quoteSummary.subtotalExentoNeto + quoteSummary.subtotalReembolsable,
+              currency,
+              currencyRates
+            ),
+            totalsBoxX + totalsBoxWidth - 5,
+            ty,
+            { align: 'right' }
+          );
+          ty += 5.4;
+        }
+
+        doc.text('Total Neto:', totalsBoxX + 5, ty);
+        doc.text(
+          formatPdfMoney(effectiveQuoteTotals.neto, currency, currencyRates),
           totalsBoxX + totalsBoxWidth - 5,
           ty,
           { align: 'right' }
         );
-        ty += 5.4;
+        ty += 5.6;
+
+        doc.text(
+          effectiveQuoteTotals.iva > 0 ? 'IVA Débito (19%):' : 'IVA (Exento SII):',
+          totalsBoxX + 5,
+          ty
+        );
+        doc.text(
+          formatPdfMoney(effectiveQuoteTotals.iva, currency, currencyRates),
+          totalsBoxX + totalsBoxWidth - 5,
+          ty,
+          { align: 'right' }
+        );
+        ty += 6.6;
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10);
+        doc.setTextColor(18, 28, 48);
+        doc.text(`VALOR TOTAL (${currency}):`, totalsBoxX + 5, ty);
+        doc.setTextColor(16, 120, 70);
+        doc.text(
+          formatPdfMoney(effectiveQuoteTotals.total, currency, currencyRates),
+          totalsBoxX + totalsBoxWidth - 5,
+          ty,
+          { align: 'right' }
+        );
+
+        if (hasForeignCurrency) {
+          ty += 5.8;
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7.8);
+          doc.setTextColor(74, 96, 122);
+          const eqText = `Ref: ${formatCLP(effectiveQuoteTotals.total)} (1 ${currency} = ${formatCLP(
+            exchangeRate
+          )})`;
+          doc.text(eqText, totalsBoxX + totalsBoxWidth - 5, ty, { align: 'right' });
+        }
+
+        currentY += boxHeight + 6;
       }
 
-      doc.text('Total Neto:', totalsBoxX + 5, ty);
-      doc.text(formatCLP(quoteSummary.subtotalNeto), totalsBoxX + totalsBoxWidth - 5, ty, {
-        align: 'right',
-      });
-      ty += 5.6;
-
-      doc.text(quoteSummary.totalIva > 0 ? 'IVA Débito (19%):' : 'IVA (Exento SII):', totalsBoxX + 5, ty);
-      doc.text(formatCLP(quoteSummary.totalIva), totalsBoxX + totalsBoxWidth - 5, ty, {
-        align: 'right',
-      });
-      ty += 6.6;
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
-      doc.setTextColor(18, 28, 48);
-      doc.text('VALOR TOTAL (CLP):', totalsBoxX + 5, ty);
-      doc.setTextColor(16, 120, 70);
-      doc.text(formatCLP(quoteSummary.totalGeneral), totalsBoxX + totalsBoxWidth - 5, ty, {
-        align: 'right',
-      });
-
-      if (hasForeignCurrency) {
-        ty += 5.8;
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8);
-        doc.setTextColor(74, 96, 122);
-        const eqText = `${formatCurrencyAmount(quoteSummary.totalGeneral, currency, exchangeRate)} (1 ${currency} = ${formatCLP(exchangeRate)})`;
-        doc.text(eqText, totalsBoxX + totalsBoxWidth - 5, ty, { align: 'right' });
-      }
-
-      currentY += boxHeight + 6;
-
-      // 6. CONDICIONES COMERCIALES CONFIGURABLES
+      // 6. CLÁUSULA DE RESERVA Y CONDICIONES DE PAGO
       const parsedClauses = paymentClausesText
         .split('\n')
         .map((c) => c.trim())
         .filter(Boolean);
+      const depositAmountClp = Math.round(effectiveQuoteTotals.total * (depositPctNum / 100));
       const conditionsToRender = [
         ...parsedClauses.map((c, idx) => `${idx + 1}. ${c}`),
-        `${parsedClauses.length + 1}. Validez de Oferta: Esta cotización mantiene sus valores vigentes durante ${validityDays} días hábiles desde su emisión.`,
+        `${parsedClauses.length + 1}. Reserva de Fecha: Para confirmar disponibilidad y asegurar agenda se solicita abono del ${depositPctNum}%${
+          quoteLayout !== 'multi_option' && depositPctNum > 0
+            ? ` (${formatPdfMoney(depositAmountClp, currency, currencyRates)})`
+            : ''
+        }.`,
+        `${parsedClauses.length + 2}. Validez de Oferta: Valores vigentes por ${validityDays} días hábiles desde su emisión.`,
       ];
 
       checkPageBreak(14 + conditionsToRender.length * 5);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9);
       doc.setTextColor(18, 28, 48);
-      doc.text('CONDICIONES COMERCIALES & FORMA DE PAGO', marginX, currentY);
+      doc.text('RESERVA DE FECHA Y CONDICIONES DE PAGO', marginX, currentY);
       currentY += 4.5;
 
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
-      doc.setTextColor(60, 75, 95);
       conditionsToRender.forEach((cond) => {
         const lines = doc.splitTextToSize(cond, contentWidth - 4);
         checkPageBreak(lines.length * 4.2 + 2);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9.5);
+        doc.setTextColor(60, 75, 95);
         doc.text(lines, marginX + 2, currentY);
         currentY += lines.length * 4.2;
       });
       currentY += 4;
 
-      // 7. CUADRO BANCARIO (solo si plan incluye caps.bankInfo)
-      if (caps.bankInfo) {
-        const accountsToPrint = [
-          {
-            label: 'Cuenta Principal',
-            banco: bankInfo.banco,
-            tipo_cuenta: bankInfo.tipo_cuenta,
-            numero_cuenta: bankInfo.numero_cuenta,
-            titular: bankInfo.titular || orgLegalName,
-            rut: bankInfo.rut || orgRut,
-            email: bankInfo.email || orgEmail,
-          },
-          ...(caps.multipleBankAccounts
-            ? secondaryAccounts.map((acc, idx) => ({
-                label: `Cuenta Adicional ${idx + 1}`,
-                banco: acc.banco,
-                tipo_cuenta: acc.tipo_cuenta,
-                numero_cuenta: acc.numero_cuenta,
-                titular: acc.titular || orgLegalName,
-                rut: acc.rut || orgRut,
-                email: acc.email || orgEmail,
-              }))
-            : []),
-        ];
+      // 7. BLOQUE OPCIONAL DE DATOS DE FACTURACIÓN Y PAGO (SOLO SI EL USUARIO LO MARCA EXPLÍCITAMENTE)
+      if (includeCompanyBankDetails) {
+        checkPageBreak(36);
+        doc.setFillColor(248, 250, 252);
+        doc.setDrawColor(195, 210, 228);
+        doc.setLineWidth(0.4);
+        doc.roundedRect(marginX, currentY, contentWidth, 22, 2, 2, 'FD');
 
-        accountsToPrint.forEach((acc, accIdx) => {
-          checkPageBreak(28);
-          doc.setFillColor(250, 250, 252);
-          doc.setDrawColor(200, 215, 230);
-          doc.setLineWidth(0.4);
-          doc.roundedRect(marginX, currentY, contentWidth, 24, 2, 2, 'FD');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.5);
+        doc.setTextColor(18, 28, 48);
+        doc.text('DATOS DE FACTURACIÓN DE LA EMPRESA', marginX + 5, currentY + 5.5);
 
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(8.5);
-          doc.setTextColor(18, 28, 48);
-          const bankHeading =
-            accIdx === 0
-              ? `DATOS OFICIALES PARA TRANSFERENCIA BANCARIA${
-                  depositPctNum > 0
-                    ? ` (ANTICIPO ${depositPctNum}%: ${formatCLP(
-                        Math.round(quoteSummary.totalGeneral * (depositPctNum / 100))
-                      )})`
-                    : ''
-                }`
-              : `${acc.label.toUpperCase()} PARA TRANSFERENCIA`;
-          doc.text(bankHeading, marginX + 5, currentY + 5.5);
-
-          doc.setFontSize(8);
-          doc.setFont('helvetica', 'normal');
-          doc.setTextColor(50, 65, 85);
-
-          doc.text(`• Banco: ${acc.banco || 'Por definir'}`, marginX + 5, currentY + 11);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(50, 65, 85);
+        doc.text(`• Razón Social: ${orgLegalName}`, marginX + 5, currentY + 11);
+        doc.text(
+          `• RUT: ${orgRut ? formatRutCL(orgRut) : '—'}`,
+          marginX + 5,
+          currentY + 16
+        );
+        doc.text(`• Giro: ${orgSubtitle.slice(0, 44)}`, marginX + 95, currentY + 11);
+        if (quoteLayout !== 'multi_option') {
           doc.text(
-            `• Tipo de Cuenta: ${acc.tipo_cuenta || 'Cuenta Corriente'}`,
-            marginX + 5,
+            `• Valor Neto / Total: ${formatPdfMoney(
+              effectiveQuoteTotals.neto,
+              currency,
+              currencyRates
+            )} / ${formatPdfMoney(effectiveQuoteTotals.total, currency, currencyRates)}`,
+            marginX + 95,
             currentY + 16
           );
-          doc.text(`• N° de Cuenta: ${acc.numero_cuenta || 'Por definir'}`, marginX + 5, currentY + 21);
+        }
+        currentY += 25;
 
-          doc.text(`• Titular: ${acc.titular || orgLegalName}`, marginX + 90, currentY + 11);
-          doc.text(`• RUT: ${acc.rut || orgRut || '—'}`, marginX + 90, currentY + 16);
-          doc.text(
-            `• Correo comprobantes: ${acc.email || orgEmail || '—'}`,
-            marginX + 90,
-            currentY + 21
-          );
+        if (caps.bankInfo) {
+          const accountsToPrint = [
+            {
+              label: 'Cuenta Principal',
+              banco: bankInfo.banco,
+              tipo_cuenta: bankInfo.tipo_cuenta,
+              numero_cuenta: bankInfo.numero_cuenta,
+              titular: bankInfo.titular || orgLegalName,
+              rut: bankInfo.rut || orgRut,
+              email: bankInfo.email || orgEmail,
+            },
+            ...(caps.multipleBankAccounts
+              ? secondaryAccounts.map((acc, idx) => ({
+                  label: `Cuenta Adicional ${idx + 1}`,
+                  banco: acc.banco,
+                  tipo_cuenta: acc.tipo_cuenta,
+                  numero_cuenta: acc.numero_cuenta,
+                  titular: acc.titular || orgLegalName,
+                  rut: acc.rut || orgRut,
+                  email: acc.email || orgEmail,
+                }))
+              : []),
+          ];
 
-          currentY += 28;
-        });
+          accountsToPrint.forEach((acc, accIdx) => {
+            checkPageBreak(28);
+            doc.setFillColor(250, 250, 252);
+            doc.setDrawColor(200, 215, 230);
+            doc.setLineWidth(0.4);
+            doc.roundedRect(marginX, currentY, contentWidth, 24, 2, 2, 'FD');
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(8.5);
+            doc.setTextColor(18, 28, 48);
+            const bankHeading =
+              accIdx === 0
+                ? `DATOS PARA TRANSFERENCIA BANCARIA${
+                    depositPctNum > 0 && quoteLayout !== 'multi_option'
+                      ? ` (ABONO ${depositPctNum}%: ${formatPdfMoney(
+                          depositAmountClp,
+                          currency,
+                          currencyRates
+                        )})`
+                      : ''
+                  }`
+                : `${acc.label.toUpperCase()} PARA TRANSFERENCIA`;
+            doc.text(bankHeading, marginX + 5, currentY + 5.5);
+
+            doc.setFontSize(8);
+            doc.setFont('helvetica', 'normal');
+            doc.setTextColor(50, 65, 85);
+
+            doc.text(`• Banco: ${acc.banco || 'Por definir'}`, marginX + 5, currentY + 11);
+            doc.text(
+              `• Tipo de Cuenta: ${acc.tipo_cuenta || 'Cuenta Corriente'}`,
+              marginX + 5,
+              currentY + 16
+            );
+            doc.text(
+              `• N° de Cuenta: ${acc.numero_cuenta || 'Por definir'}`,
+              marginX + 5,
+              currentY + 21
+            );
+
+            doc.text(`• Titular: ${acc.titular || orgLegalName}`, marginX + 90, currentY + 11);
+            doc.text(
+              `• RUT: ${acc.rut ? formatRutCL(acc.rut) : orgRut ? formatRutCL(orgRut) : '—'}`,
+              marginX + 90,
+              currentY + 16
+            );
+            doc.text(
+              `• Correo comprobantes: ${acc.email || orgEmail || '—'}`,
+              marginX + 90,
+              currentY + 21
+            );
+
+            currentY += 28;
+          });
+        }
       }
 
       // 8. ANEXOS DIGITALES / REFERENCIAS OPCIONALES
@@ -790,7 +1709,12 @@ export function ClientQuotePdfDialog({
         const allVideosToInclude = [
           ...activePresets.map((p) => ({ title: p.title, url: p.url })),
           ...customVideos,
-        ];
+        ]
+          .map((video) => {
+            const safeUrl = sanitizeHttpUrl(video.url);
+            return safeUrl ? { title: video.title, url: safeUrl } : null;
+          })
+          .filter((video): video is { title: string; url: string } => video !== null);
 
         if (allVideosToInclude.length > 0) {
           checkPageBreak(20 + allVideosToInclude.length * 5.5);
@@ -833,38 +1757,60 @@ export function ClientQuotePdfDialog({
         }
       }
 
-      // 9. PIE DE PÁGINA FINAL (respeta Marca Blanca Corporativo & Escala)
-      checkPageBreak(18);
-      currentY += 4;
-      doc.setFont('helvetica', 'italic');
-      doc.setFontSize(8);
-      doc.setTextColor(110, 125, 140);
+      // 9. CIERRE CON CONTACTO DEL REPRESENTANTE, AGRADECIMIENTO Y FIRMA DE LA EMPRESA
+      const closingLines = doc.splitTextToSize(closingNote.trim(), contentWidth);
+      checkPageBreak(26 + closingLines.length * 4.2);
+      currentY += 2;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(50, 65, 85);
+      doc.text(closingLines, marginX, currentY);
+      currentY += closingLines.length * 4.2 + 5;
 
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(18, 28, 48);
+      doc.text(representativeName.trim() || orgName, marginX, currentY);
+      currentY += 4.2;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(80, 95, 115);
+      doc.text(
+        `${representativeRole.trim() || 'Dirección Comercial'} · ${orgName}`,
+        marginX,
+        currentY
+      );
+      currentY += 4;
+      doc.text(
+        `Contacto: ${orgEmail || '—'}${orgPhone ? ` | ${orgPhone}` : ''} · ${orgLocation}`,
+        marginX,
+        currentY
+      );
+      currentY += 7;
+
+      // Pie legal (respeta Marca Blanca Corporativo & Escala)
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(7.8);
+      doc.setTextColor(120, 130, 145);
       const isWhiteLabel = caps.whiteLabel && organization?.hide_figura_branding !== false;
       const customFooter = caps.customLegalFooter
         ? organization?.white_label_footer?.trim()
         : '';
 
-      if (customFooter) {
-        doc.text(customFooter, marginX + contentWidth / 2, currentY, { align: 'center' });
-      } else {
-        doc.text(
-          `${orgLegalName} • ${orgLocation}`,
-          marginX + contentWidth / 2,
-          currentY,
-          { align: 'center' }
-        );
-      }
-
-      const contactLine = isWhiteLabel || isFounder
-        ? `Contacto Comercial: ${orgEmail || '—'}${orgPhone ? ` | ${orgPhone}` : ''}`
-        : `Contacto: ${orgEmail || '—'}${orgPhone ? ` | ${orgPhone}` : ''} • Emitido vía FIGURA ERP`;
-      doc.text(contactLine, marginX + contentWidth / 2, currentY + 4.5, { align: 'center' });
+      const footerLine = resolveClientQuotePdfFooterLine({
+        customFooter,
+        isWhiteLabelOrFounder: isWhiteLabel || isFounder,
+        includeCompanyBankDetails,
+        orgLegalName,
+        orgName,
+        orgLocation,
+      });
+      doc.text(footerLine, marginX + contentWidth / 2, currentY, { align: 'center' });
 
       const sanitizedName = (clientName || 'Cliente').replace(/[^a-zA-Z0-9_-]/g, '_');
       const orgPrefix = (orgName || 'FIGURA').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 16);
       doc.save(
-        `Cotizacion_${orgPrefix}_${sanitizedName}_${new Date().toISOString().slice(0, 10)}.pdf`
+        `Cotizacion_${orgPrefix}_${sanitizedName}_${getSantiagoDateString()}.pdf`
       );
       setIsOpen(false);
     } catch (err: any) {
@@ -878,13 +1824,13 @@ export function ClientQuotePdfDialog({
   return (
     <>
       {triggerButton ? (
-        <span onClick={() => setIsOpen(true)} className="cursor-pointer inline-flex">
+        <span onClick={() => handleDialogOpenChange(true)} className="cursor-pointer inline-flex">
           {triggerButton}
         </span>
       ) : (
         <Button
           type="button"
-          onClick={() => setIsOpen(true)}
+          onClick={() => handleDialogOpenChange(true)}
           variant="default"
           size="sm"
           className="h-8 gap-1.5 text-xs bg-[#4A607A] hover:bg-[#3F536B] text-white shadow-xs font-medium cursor-pointer"
@@ -894,46 +1840,158 @@ export function ClientQuotePdfDialog({
         </Button>
       )}
 
-      <Dialog open={isOpen} onOpenChange={setIsOpen} className="max-w-2xl max-h-[90vh]">
+      <Dialog open={isOpen} onOpenChange={handleDialogOpenChange} className="max-w-3xl max-h-[90vh]">
         <DialogHeader>
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-lg bg-[#4A607A]/12 border border-[#4A607A]/25 text-[#3B4F66]">
-              <FileText className="h-4 w-4" />
+          <div className="flex items-center justify-between gap-2 flex-wrap pr-6">
+            <div className="flex items-center gap-2">
+              <div className="p-2 rounded-lg bg-[#4A607A]/12 border border-[#4A607A]/25 text-[#3B4F66]">
+                <FileText className="h-4 w-4" />
+              </div>
+              <div>
+                <DialogTitle className="text-base font-bold text-foreground">
+                  Generador de Cotización Formal para {terms.clientLabel}
+                </DialogTitle>
+                <DialogDescription className="text-xs text-muted-foreground mt-0.5">
+                  Emite un PDF formal de {orgName} en {currency} (
+                  {quoteLayout === 'multi_option' &&
+                  effectiveQuoteTotals.minTotal !== undefined &&
+                  effectiveQuoteTotals.maxTotal !== undefined &&
+                  effectiveQuoteTotals.minTotal !== effectiveQuoteTotals.maxTotal
+                    ? `${formatPdfMoney(effectiveQuoteTotals.minTotal, currency, currencyRates)} – ${formatPdfMoney(effectiveQuoteTotals.maxTotal, currency, currencyRates)}`
+                    : formatPdfMoney(effectiveQuoteTotals.total, currency, currencyRates)}
+                  ) ocultando costos y márgenes internos.
+                </DialogDescription>
+              </div>
             </div>
-            <div>
-              <DialogTitle className="text-base font-bold text-foreground">
-                Generador de Cotización Formal para {terms.clientLabel}
-              </DialogTitle>
-              <DialogDescription className="text-xs text-muted-foreground mt-0.5">
-                Emite un PDF formal de {orgName} ocultando costos y márgenes internos.
-              </DialogDescription>
-            </div>
+            {learnedStyle && (
+              <div className="flex items-center gap-1.5">
+                <Badge variant="secondary" className="text-[10px] gap-1">
+                  <Sparkles className="h-3 w-3 text-[#4A607A]" />
+                  Estilo IA ({savedExamples.length})
+                </Badge>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleApplyLearnedStyle}
+                  className="h-7 text-[11px]"
+                >
+                  Aplicar estilo guardado
+                </Button>
+              </div>
+            )}
           </div>
         </DialogHeader>
 
         <DialogBody className="space-y-4 pt-3">
           {/* Aviso de capacidades de branding según plan */}
-          {(!caps.logo || !caps.bankInfo || !caps.whiteLabel) && (
+          {(!allowLogoInPdf || !caps.bankInfo || !caps.whiteLabel) && (
             <div className="rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground flex flex-wrap items-center gap-2">
               <Lock className="h-3.5 w-3.5 shrink-0 text-amber-600" />
               <span>
                 Branding activo:
                 {!caps.bankInfo &&
                   ` Datos bancarios desde ${planName(caps.requiredPlanForBankInfo)}.`}
-                {!caps.logo && ` Logotipo desde ${planName(caps.requiredPlanForLogo)}.`}
+                {!allowLogoInPdf && ` Logotipo propio desde ${planName(caps.requiredPlanForLogo)}.`}
                 {!caps.whiteLabel &&
                   ` Marca blanca sin sello FIGURA en ${planName(caps.requiredPlanForWhiteLabel)}.`}
               </span>
             </div>
           )}
 
-          {/* Bloque 1: Datos del Cliente */}
+          {/* Bloque 0: Selector de Modalidad de Estructura Económica (4 modos DUO PDF) */}
+          <div className="border border-border/70 rounded-xl p-4 space-y-3 bg-muted/20">
+            <h4 className="text-xs font-semibold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+              <LayoutTemplate className="h-3.5 w-3.5 text-primary" />
+              Estructura de Propuesta Económica y Encabezado
+            </h4>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {LAYOUT_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setQuoteLayout(opt.id)}
+                  className={`text-left p-2.5 rounded-lg border transition-colors ${
+                    quoteLayout === opt.id
+                      ? 'bg-primary/10 border-primary text-foreground'
+                      : 'bg-background border-border/70 text-muted-foreground hover:bg-muted/40'
+                  }`}
+                >
+                  <p className="text-xs font-semibold text-foreground">{opt.label}</p>
+                  <p className="text-[10px] leading-snug mt-0.5">{opt.desc}</p>
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+              <div className="sm:col-span-2">
+                <Label className="text-[11px] text-muted-foreground">Título Centrado del PDF</Label>
+                <Input
+                  value={quoteTitle}
+                  onChange={(e) => setQuoteTitle(e.target.value)}
+                  placeholder={`Cotización ${orgName}`}
+                  className="h-8 text-xs mt-1"
+                />
+              </div>
+              <div>
+                <Label className="text-[11px] text-muted-foreground">Descuento Promocional %</Label>
+                <ChileanNumberInput
+                  decimals={0}
+                  min={0}
+                  max={90}
+                  value={discountPct}
+                  onValueChange={setDiscountPct}
+                  className="h-8 text-xs mt-1"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <Label className="text-[11px] text-muted-foreground">
+                  Subtítulo Opcional (ej. Cotización Cyber: valores con 10% de descuento)
+                </Label>
+                <Input
+                  value={discountSubtitle}
+                  onChange={(e) => setDiscountSubtitle(e.target.value)}
+                  placeholder="Dejar vacío para usar giro comercial"
+                  className="h-8 text-xs mt-1"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Bloque 1: Saludo y Tabla 1 Datos del Evento (Todos editables) */}
           <div className="bg-muted/30 border border-border/70 rounded-xl p-4 space-y-3">
             <h4 className="text-xs font-semibold text-foreground uppercase tracking-wider flex items-center gap-1.5">
               <Building2 className="h-3.5 w-3.5 text-primary" />
-              Información de {terms.clientLabel} y {terms.projectSingular}
+              Saludo y Datos del {terms.projectSingular} (Tabla 1)
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <Label className="text-[11px] text-muted-foreground">Saludo Inicial</Label>
+                <Input
+                  value={greetingSalutation}
+                  onChange={(e) => setGreetingSalutation(e.target.value)}
+                  className="h-8 text-xs mt-1"
+                />
+              </div>
+              <div>
+                <Label className="text-[11px] text-muted-foreground">
+                  Tipo de {terms.projectSingular}
+                </Label>
+                <Input
+                  value={eventType}
+                  onChange={(e) => setEventType(e.target.value)}
+                  className="h-8 text-xs mt-1"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <Label className="text-[11px] text-muted-foreground">Párrafo de Apertura</Label>
+                <textarea
+                  rows={2}
+                  value={greetingBody}
+                  onChange={(e) => setGreetingBody(e.target.value)}
+                  className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-xs mt-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                />
+              </div>
               <div>
                 <Label className="text-[11px] text-muted-foreground">
                   Nombre {terms.clientLabel} / Empresa
@@ -941,16 +1999,32 @@ export function ClientQuotePdfDialog({
                 <Input
                   value={clientName}
                   onChange={(e) => setClientName(e.target.value)}
-                  placeholder="Ej: Constructora / Empresa S.A."
                   className="h-8 text-xs mt-1"
                 />
               </div>
               <div>
-                <Label className="text-[11px] text-muted-foreground">RUT (Opcional)</Label>
+                <Label className="text-[11px] text-muted-foreground">RUT Cliente (Opcional)</Label>
                 <Input
                   value={clientRut}
                   onChange={(e) => setClientRut(e.target.value)}
-                  placeholder="Ej: 76.123.456-7"
+                  placeholder="76.123.456-7"
+                  className="h-8 text-xs mt-1"
+                />
+              </div>
+              <div>
+                <Label className="text-[11px] text-muted-foreground">Fecha</Label>
+                <Input
+                  value={eventDate}
+                  onChange={(e) => setEventDate(e.target.value)}
+                  placeholder="15 de Diciembre de 2026"
+                  className="h-8 text-xs mt-1"
+                />
+              </div>
+              <div>
+                <Label className="text-[11px] text-muted-foreground">Duración</Label>
+                <Input
+                  value={eventDuration}
+                  onChange={(e) => setEventDuration(e.target.value)}
                   className="h-8 text-xs mt-1"
                 />
               </div>
@@ -959,134 +2033,405 @@ export function ClientQuotePdfDialog({
                 <Input
                   value={eventLocation}
                   onChange={(e) => setEventLocation(e.target.value)}
-                  placeholder="Ej: Av. Apoquindo 4500, Las Condes / Región Metropolitana"
                   className="h-8 text-xs mt-1"
                 />
               </div>
               <div>
-                <Label className="text-[11px] text-muted-foreground">Fecha Programada</Label>
+                <Label className="text-[11px] text-muted-foreground">Horario de Evento</Label>
                 <Input
-                  value={eventDate}
-                  onChange={(e) => setEventDate(e.target.value)}
-                  placeholder="Ej: 15 de Diciembre de 2026"
+                  value={eventSchedule}
+                  onChange={(e) => setEventSchedule(e.target.value)}
+                  className="h-8 text-xs mt-1"
+                />
+              </div>
+              <div>
+                <Label className="text-[11px] text-muted-foreground">
+                  Horario de Llegada del Equipo
+                </Label>
+                <Input
+                  value={eventCalltime}
+                  onChange={(e) => setEventCalltime(e.target.value)}
+                  className="h-8 text-xs mt-1"
+                />
+              </div>
+              <div>
+                <Label className="text-[11px] text-muted-foreground">
+                  {isEventosMusic ? 'Invitados / Repertorio' : 'Alcance / Participantes'}
+                </Label>
+                <Input
+                  value={eventGuests}
+                  onChange={(e) => setEventGuests(e.target.value)}
                   className="h-8 text-xs mt-1"
                 />
               </div>
             </div>
           </div>
 
-          {/* Bloque 2: Especificaciones Técnicas & Condiciones Comerciales */}
-          <div className="bg-muted/30 border border-border/70 rounded-xl p-4 space-y-3">
-            <h4 className="text-xs font-semibold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-              <Clock className="h-3.5 w-3.5 text-primary" />
-              Especificaciones y Condiciones de Pago
-            </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="sm:col-span-2">
-                <Label className="text-[11px] text-muted-foreground">Plazo / Duración del Servicio</Label>
-                <Input
-                  value={eventDuration}
-                  onChange={(e) => setEventDuration(e.target.value)}
-                  placeholder="Ej: 30 días corridos / Jornada completa"
-                  className="h-8 text-xs mt-1"
-                />
-              </div>
-              <div>
-                <Label className="text-[11px] text-muted-foreground">Validez (Días)</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={90}
-                  value={validityDaysInput}
-                  onChange={(e) => setValidityDaysInput(e.target.value)}
-                  className="h-8 text-xs mt-1"
-                />
-              </div>
-              <div className="sm:col-span-3">
-                <Label className="text-[11px] text-muted-foreground">
-                  {isEventosMusic ? 'Curaduría Musical / Repertorio' : 'Alcance & Notas Técnicas'}
-                </Label>
-                <Input
-                  value={eventRepertoire}
-                  onChange={(e) => setEventRepertoire(e.target.value)}
-                  placeholder={
-                    isEventosMusic
-                      ? 'Ej: Repertorio clásico en ceremonia y jazz contemporáneo en recepción'
-                      : 'Ej: Especificaciones de entrega, hitos y estándares técnicos acordados'
-                  }
-                  className="h-8 text-xs mt-1"
-                />
-              </div>
+          {/* Bloque 2: Tabla 2 Ficha Técnica Adaptable */}
+          <div className="bg-muted/30 border border-border/70 rounded-xl p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-xs font-semibold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <Wrench className="h-3.5 w-3.5 text-primary" />
+                Ficha Técnica Adaptable (Tabla 2)
+              </h4>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setTechSpecs((prev) => [...prev, { label: '', value: '' }])
+                }
+                className="h-7 text-[11px] gap-1"
+              >
+                <Plus className="h-3 w-3" />
+                Agregar Fila
+              </Button>
             </div>
-
-            {/* Condiciones de pago configurables */}
-            <div className="pt-2 border-t border-border/50 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Label className="text-[11px] font-semibold text-foreground flex items-center gap-1.5">
-                  <Landmark className="h-3.5 w-3.5 text-primary" />
-                  Modalidad de Pago (se sincroniza con el Portal Cliente)
-                </Label>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-muted-foreground">Anticipo %:</span>
+            <div className="space-y-2">
+              {techSpecs.map((spec, idx) => (
+                <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
                   <Input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={depositPctInput}
-                    onChange={(e) => {
-                      setDepositPctInput(e.target.value);
-                      setPaymentPresetId('custom');
-                    }}
-                    className="h-7 w-16 text-xs text-right font-mono"
+                    value={spec.label}
+                    onChange={(e) =>
+                      setTechSpecs((prev) =>
+                        prev.map((r, i) => (i === idx ? { ...r, label: e.target.value } : r))
+                      )
+                    }
+                    placeholder="Sección (ej. Sonido)"
+                    className="sm:col-span-4 h-8 text-xs"
                   />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {PAYMENT_TERM_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
+                  <Input
+                    value={spec.value}
+                    onChange={(e) =>
+                      setTechSpecs((prev) =>
+                        prev.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r))
+                      )
+                    }
+                    placeholder="Descripción técnica..."
+                    className="sm:col-span-7 h-8 text-xs"
+                  />
+                  <Button
                     type="button"
-                    onClick={() => handleSelectPreset(preset.id)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors ${
-                      paymentPresetId === preset.id
-                        ? 'bg-primary text-primary-foreground border-primary'
-                        : 'bg-background border-border text-muted-foreground hover:text-foreground'
-                    }`}
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      setTechSpecs((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    className="sm:col-span-1 h-8 px-2 text-destructive"
                   >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-
-              <textarea
-                rows={3}
-                value={paymentClausesText}
-                onChange={(e) => {
-                  setPaymentClausesText(e.target.value);
-                  setPaymentPresetId('custom');
-                }}
-                placeholder="Una cláusula por línea..."
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <div>
+              <Label className="text-[11px] text-muted-foreground">
+                Nota de Exposición Climática / Requisitos del Recinto
+              </Label>
+              <Input
+                value={weatherNote}
+                onChange={(e) => setWeatherNote(e.target.value)}
+                className="h-8 text-xs mt-1"
               />
             </div>
           </div>
 
-          {/* Bloque 3: Selección de Ítems a Cotizar */}
+          {/* Bloque 2B: Editores específicos de variante Multi-Opción o Narrativo + Cronograma */}
+          {quoteLayout === 'multi_option' && (
+            <div className="border border-border/70 rounded-xl p-4 space-y-2.5 bg-muted/20">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h4 className="text-xs font-semibold text-foreground uppercase tracking-wider">
+                  Opciones Comparativas (Bloques A–E)
+                </h4>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleSeedOptionsFromItems}
+                    className="h-7 text-[11px]"
+                  >
+                    Cargar desde partidas
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={multiOptions.length >= 6}
+                    onClick={() => {
+                      multiOptionsEditedRef.current = true;
+                      setMultiOptions((prev) => [
+                        ...prev,
+                        {
+                          id: `opt-${Date.now()}`,
+                          code: `Opción ${String.fromCharCode(65 + prev.length)}`,
+                          title: '',
+                          detail: '',
+                          netClp: 0,
+                        },
+                      ]);
+                    }}
+                    className="h-7 text-[11px] gap-1"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Agregar Opción
+                  </Button>
+                </div>
+              </div>
+              {multiOptions.map((opt, idx) => (
+                <div
+                  key={opt.id}
+                  className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-2 rounded-lg border bg-background"
+                >
+                  <Input
+                    value={opt.code}
+                    onChange={(e) => {
+                      multiOptionsEditedRef.current = true;
+                      setMultiOptions((prev) =>
+                        prev.map((o, i) => (i === idx ? { ...o, code: e.target.value } : o))
+                      );
+                    }}
+                    placeholder="Opción A"
+                    className="sm:col-span-2 h-8 text-xs"
+                  />
+                  <Input
+                    value={opt.title}
+                    onChange={(e) => {
+                      multiOptionsEditedRef.current = true;
+                      setMultiOptions((prev) =>
+                        prev.map((o, i) => (i === idx ? { ...o, title: e.target.value } : o))
+                      );
+                    }}
+                    placeholder="Servicio"
+                    className="sm:col-span-3 h-8 text-xs"
+                  />
+                  <Input
+                    value={opt.detail}
+                    onChange={(e) => {
+                      multiOptionsEditedRef.current = true;
+                      setMultiOptions((prev) =>
+                        prev.map((o, i) => (i === idx ? { ...o, detail: e.target.value } : o))
+                      );
+                    }}
+                    placeholder="Detalle / Músicos"
+                    className="sm:col-span-4 h-8 text-xs"
+                  />
+                  <div className="sm:col-span-2">
+                    <ChileanNumberInput
+                      decimals={0}
+                      min={0}
+                      value={opt.netClp}
+                      onValueChange={(val) => {
+                        multiOptionsEditedRef.current = true;
+                        setMultiOptions((prev) =>
+                          prev.map((o, i) => (i === idx ? { ...o, netClp: val ?? 0 } : o))
+                        );
+                      }}
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      multiOptionsEditedRef.current = true;
+                      setMultiOptions((prev) => prev.filter((_, i) => i !== idx));
+                    }}
+                    className="sm:col-span-1 h-8 px-2 text-destructive"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {quoteLayout === 'narrative_schedule' && (
+            <div className="border border-border/70 rounded-xl p-4 space-y-3 bg-muted/20">
+              <h4 className="text-xs font-semibold text-foreground uppercase tracking-wider">
+                Narrativa, Cronograma Minuto a Minuto y Resumen por Días
+              </h4>
+              <div>
+                <Label className="text-[11px] text-muted-foreground">Propuesta Narrativa</Label>
+                <textarea
+                  rows={2}
+                  value={narrativeText}
+                  onChange={(e) => setNarrativeText(e.target.value)}
+                  className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-xs mt-1"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-[11px] font-semibold">Cronograma Minuto a Minuto</Label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      setScheduleRows((prev) => [...prev, { time: '', activity: '', detail: '' }])
+                    }
+                    className="h-7 text-[11px] gap-1"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Hito
+                  </Button>
+                </div>
+                {scheduleRows.map((row, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                    <Input
+                      value={row.time}
+                      onChange={(e) =>
+                        setScheduleRows((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, time: e.target.value } : r))
+                        )
+                      }
+                      placeholder="10:00"
+                      className="col-span-2 h-8 text-xs"
+                    />
+                    <Input
+                      value={row.activity}
+                      onChange={(e) =>
+                        setScheduleRows((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, activity: e.target.value } : r))
+                        )
+                      }
+                      placeholder="Actividad"
+                      className="col-span-4 h-8 text-xs"
+                    />
+                    <Input
+                      value={row.detail}
+                      onChange={(e) =>
+                        setScheduleRows((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, detail: e.target.value } : r))
+                        )
+                      }
+                      placeholder="Detalle / curso"
+                      className="col-span-5 h-8 text-xs"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        setScheduleRows((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="col-span-1 h-8 px-1 text-destructive"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-1.5 pt-2 border-t">
+                <div className="flex items-center justify-between">
+                  <Label className="text-[11px] font-semibold">Resumen por Días / Unidades (Neto CLP)</Label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      daySummariesEditedRef.current = true;
+                      setDaySummaries((prev) => [
+                        ...prev,
+                        { label: `Día ${prev.length + 1}`, detail: '', netClp: 0 },
+                      ]);
+                    }}
+                    className="h-7 text-[11px] gap-1"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Día
+                  </Button>
+                </div>
+                {daySummaries.map((d, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                    <Input
+                      value={d.label}
+                      onChange={(e) => {
+                        daySummariesEditedRef.current = true;
+                        setDaySummaries((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, label: e.target.value } : r))
+                        );
+                      }}
+                      placeholder="Día 1"
+                      className="col-span-3 h-8 text-xs"
+                    />
+                    <Input
+                      value={d.detail}
+                      onChange={(e) => {
+                        daySummariesEditedRef.current = true;
+                        setDaySummaries((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, detail: e.target.value } : r))
+                        );
+                      }}
+                      placeholder="Descripción jornada"
+                      className="col-span-5 h-8 text-xs"
+                    />
+                    <div className="col-span-3">
+                      <ChileanNumberInput
+                        decimals={0}
+                        min={0}
+                        value={d.netClp}
+                        onValueChange={(val) => {
+                          daySummariesEditedRef.current = true;
+                          setDaySummaries((prev) =>
+                            prev.map((r, i) => (i === idx ? { ...r, netClp: val ?? 0 } : r))
+                          );
+                        }}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        daySummariesEditedRef.current = true;
+                        setDaySummaries((prev) => prev.filter((_, i) => i !== idx));
+                      }}
+                      className="col-span-1 h-8 px-1 text-destructive"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Bloque 3: Partidas a Incluir + Opciones de Desglose */}
           <div className="border border-border/70 rounded-xl p-4 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between flex-wrap gap-2">
               <h4 className="text-xs font-semibold text-foreground uppercase tracking-wider">
                 Partidas a Incluir ({selectedItemIds.length}/{nonInsumoItems.length})
               </h4>
-              <button
-                type="button"
-                onClick={toggleAllItems}
-                className="text-[11px] text-primary hover:underline font-medium"
-              >
-                {selectedItemIds.length === nonInsumoItems.length
-                  ? 'Deseleccionar todos'
-                  : 'Seleccionar todos'}
-              </button>
+              <div className="flex items-center gap-3">
+                {quoteLayout === 'itemized' && (
+                  <div className="flex items-center gap-1 text-[11px]">
+                    <span className="text-muted-foreground">Columna 3:</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setUnitColumnMode((m) => (m === 'cantidad' ? 'duracion' : 'cantidad'))
+                      }
+                      className="px-2 py-0.5 rounded border bg-background text-foreground font-medium"
+                    >
+                      {unitColumnMode === 'duracion' ? 'Duración' : 'Cantidad'}
+                    </button>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={toggleAllItems}
+                  className="text-[11px] text-primary hover:underline font-medium"
+                >
+                  {selectedItemIds.length === nonInsumoItems.length
+                    ? 'Deseleccionar todos'
+                    : 'Seleccionar todos'}
+                </button>
+              </div>
             </div>
 
             {nonInsumoItems.length === 0 ? (
@@ -1099,35 +2444,43 @@ export function ClientQuotePdfDialog({
                   const isSelected = item.id ? selectedItemIds.includes(item.id) : false;
                   const fin = computeItemFinancials(item, { taxRegime: effectiveTaxRegime });
                   return (
-                    <label
+                    <div
                       key={item.id}
-                      className={`flex items-center justify-between p-2 rounded-lg border text-xs cursor-pointer transition-colors ${
+                      className={`flex items-center justify-between gap-2 p-2 rounded-lg border text-xs transition-colors ${
                         isSelected
                           ? 'bg-primary/5 border-primary/30 text-foreground'
                           : 'bg-background border-border/60 text-muted-foreground hover:bg-muted/40'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5">
+                      <label className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0">
                         <input
                           type="checkbox"
                           checked={isSelected}
                           onChange={() => item.id && toggleItemSelection(item.id)}
                           className="h-3.5 w-3.5 rounded border-gray-300 text-primary focus:ring-primary"
                         />
-                        <div>
+                        <div className="truncate">
                           <span className="font-semibold text-foreground">{item.servicio}</span>
                           {fin.cantidad > 1 && (
                             <span className="text-[11px] text-muted-foreground ml-1.5">
                               × {fin.cantidad}
                             </span>
                           )}
-                          {item.detalle && (
-                            <span className="text-[11px] text-muted-foreground ml-2">
-                              ({item.detalle})
-                            </span>
-                          )}
                         </div>
-                      </div>
+                      </label>
+                      {quoteLayout === 'itemized' && unitColumnMode === 'duracion' && item.id && (
+                        <Input
+                          value={itemDurations[item.id] || ''}
+                          onChange={(e) =>
+                            setItemDurations((prev) => ({
+                              ...prev,
+                              [item.id!]: e.target.value,
+                            }))
+                          }
+                          placeholder="Ej: 2 hrs"
+                          className="h-6 w-24 text-[11px]"
+                        />
+                      )}
                       <div className="text-right shrink-0 ml-2">
                         <span className="font-semibold text-foreground font-mono">
                           {hasForeignCurrency
@@ -1140,28 +2493,163 @@ export function ClientQuotePdfDialog({
                               : ' + IVA'}
                         </span>
                       </div>
-                    </label>
+                    </div>
                   );
                 })}
               </div>
             )}
 
+            {quoteLayout === 'itemized' && (
+              <Input
+                value={tableFootnote}
+                onChange={(e) => setTableFootnote(e.target.value)}
+                placeholder="Nota al pie de la tabla (opcional, ej. Incluye traslado dentro de Santiago)"
+                className="h-8 text-xs"
+              />
+            )}
+
             {quoteSummary.selected.length > 0 && (
               <div className="pt-2 border-t border-border/60 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-muted-foreground">
-                  Neto: <strong className="text-foreground">{formatCLP(quoteSummary.subtotalNeto)}</strong> ·
-                  IVA: <strong className="text-foreground">{formatCLP(quoteSummary.totalIva)}</strong>
+                  Neto:{' '}
+                  <strong className="text-foreground">
+                    {formatPdfMoney(effectiveQuoteTotals.neto, currency, currencyRates)}
+                  </strong>{' '}
+                  · IVA:{' '}
+                  <strong className="text-foreground">
+                    {formatPdfMoney(effectiveQuoteTotals.iva, currency, currencyRates)}
+                  </strong>
                 </span>
                 <span className="font-bold text-foreground font-mono">
-                  Total: {formatCLP(quoteSummary.totalGeneral)}
-                  {hasForeignCurrency &&
-                    ` · ${formatMoney(quoteSummary.totalGeneral, currency, currencyRates)}`}
+                  Total: {formatPdfMoney(effectiveQuoteTotals.total, currency, currencyRates)}
+                  {hasForeignCurrency && ` (${formatCLP(effectiveQuoteTotals.total)})`}
                 </span>
               </div>
             )}
           </div>
 
-          {/* Bloque 4: Anexos / Enlaces Demostrativos (Opcional) */}
+          {/* Bloque 4: Condiciones de Pago, Reserva 50% y Casilla Opcional de Empresa/Banco */}
+          <div className="bg-muted/30 border border-border/70 rounded-xl p-4 space-y-3">
+            <h4 className="text-xs font-semibold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+              <Clock className="h-3.5 w-3.5 text-primary" />
+              Reserva de Fecha, Validez y Datos de Facturación
+            </h4>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <Label className="text-[11px] text-muted-foreground">Validez de Oferta (Días)</Label>
+                <ChileanNumberInput
+                  decimals={0}
+                  min={1}
+                  max={90}
+                  value={validityDaysInput}
+                  onValueChange={setValidityDaysInput}
+                  className="h-8 text-xs mt-1"
+                />
+              </div>
+              <div>
+                <Label className="text-[11px] text-muted-foreground">Anticipo / Reserva (%)</Label>
+                <ChileanNumberInput
+                  decimals={0}
+                  min={0}
+                  max={100}
+                  value={depositPctInput}
+                  onValueChange={(val) => {
+                    setDepositPctInput(val);
+                    setPaymentPresetId('custom');
+                  }}
+                  className="h-8 text-xs mt-1 text-right font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {PAYMENT_TERM_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleSelectPreset(preset.id)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors ${
+                    paymentPresetId === preset.id
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'bg-background border-border text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            <textarea
+              rows={2}
+              value={paymentClausesText}
+              onChange={(e) => {
+                setPaymentClausesText(e.target.value);
+                setPaymentPresetId('custom');
+              }}
+              placeholder="Una cláusula por línea..."
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            />
+
+            {/* Casilla opcional desmarcada por defecto */}
+            <label
+              htmlFor="pdf_include_company_bank_details"
+              className="flex items-start gap-3 p-3 rounded-lg border bg-background cursor-pointer"
+            >
+              <input
+                type="checkbox"
+                id="pdf_include_company_bank_details"
+                checked={includeCompanyBankDetails}
+                onChange={(e) => setIncludeCompanyBankDetails(e.target.checked)}
+                className="h-4 w-4 mt-0.5 rounded border-gray-300 text-primary focus:ring-primary"
+              />
+              <div className="space-y-0.5">
+                <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                  <Landmark className="h-3.5 w-3.5 text-primary" />
+                  Incluir datos de facturación y cuenta bancaria de {orgName} en este PDF
+                </span>
+                <p className="text-[11px] text-muted-foreground">
+                  Desmarcado por defecto. Al activarlo se añaden Razón Social ({orgLegalName}), RUT, Giro y datos de transferencia bancaria.
+                </p>
+              </div>
+            </label>
+          </div>
+
+          {/* Bloque 5: Cierre y Representante */}
+          <div className="border border-border/70 rounded-xl p-4 space-y-3 bg-muted/20">
+            <h4 className="text-xs font-semibold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+              <UserCheck className="h-3.5 w-3.5 text-primary" />
+              Cierre y Firma del Representante
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <Label className="text-[11px] text-muted-foreground">Representante</Label>
+                <Input
+                  value={representativeName}
+                  onChange={(e) => setRepresentativeName(e.target.value)}
+                  className="h-8 text-xs mt-1"
+                />
+              </div>
+              <div>
+                <Label className="text-[11px] text-muted-foreground">Cargo</Label>
+                <Input
+                  value={representativeRole}
+                  onChange={(e) => setRepresentativeRole(e.target.value)}
+                  className="h-8 text-xs mt-1"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <Label className="text-[11px] text-muted-foreground">Mensaje de Cierre</Label>
+                <Input
+                  value={closingNote}
+                  onChange={(e) => setClosingNote(e.target.value)}
+                  className="h-8 text-xs mt-1"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Bloque 6: Anexos / Enlaces Demostrativos (Opcional) */}
           <div className="border border-border/70 rounded-xl p-4 space-y-3 bg-muted/20">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -1312,7 +2800,7 @@ export function ClientQuotePdfDialog({
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() => setIsOpen(false)}
+            onClick={() => handleDialogOpenChange(false)}
             className="text-xs text-muted-foreground"
           >
             Cancelar
@@ -1322,7 +2810,13 @@ export function ClientQuotePdfDialog({
             variant="default"
             size="sm"
             onClick={handleGeneratePDF}
-            disabled={generating || savingTerms || selectedItemIds.length === 0 || isMarginBlocked}
+            disabled={
+              generating ||
+              savingTerms ||
+              (quoteLayout === 'itemized' && selectedItemIds.length === 0) ||
+              (quoteLayout === 'consolidated' && selectedItemIds.length === 0) ||
+              isMarginBlocked
+            }
             className="h-9 px-4 text-xs font-semibold bg-[#4A607A] hover:bg-[#3F536B] text-white gap-2 shadow-sm"
           >
             {generating ? (

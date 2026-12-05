@@ -1,9 +1,19 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getAuthenticatedContext } from '@/lib/supabase/admin';
-import { calculateCheckoutAmountClp, isDuoProducciones } from '@/lib/entitlements';
+import {
+  calculateAnnualUfRenewalClp,
+  calculateCheckoutAmountClp,
+  DEFAULT_UF_BASELINE_CLP,
+  getAnnualRenewalWindow,
+  isDuoProducciones,
+  isSameSubscriptionSelection,
+  SUBSCRIPTION_RENEWAL_RULE,
+} from '@/lib/entitlements';
 import {
   fetchPlansAndAddonsServer,
+  hydrateOrganizationSaas,
   recordBillingPayment,
   updateOrganizationSaasConfig,
 } from '@/lib/saas-storage';
@@ -83,6 +93,9 @@ export async function POST(req: NextRequest) {
         subscription_status: 'active',
         selected_modules: [],
         current_period_end: null,
+        subscription_annual_anchor_at: null,
+        subscription_uf_baseline: null,
+        subscription_locked_price_clp: null,
       });
 
       return NextResponse.json({
@@ -93,7 +106,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 2. Calcular monto exacto EN EL SERVIDOR filtrando módulos activos reales
+    // 2. Calcular monto exacto EN EL SERVIDOR filtrando módulos activos reales y regla anual UF observada
     const { plans, addons } = await fetchPlansAndAddonsServer();
     const activeModuleIds = new Set(
       addons.filter((a) => a.category === 'module' && a.is_active !== false).map((a) => a.id)
@@ -102,18 +115,69 @@ export async function POST(req: NextRequest) {
       activeModuleIds.has(m)
     ) as ModuleKey[];
 
-    const amountClp = calculateCheckoutAmountClp(tier, uniqueModules, plans, addons);
+    const catalogAmountClp = calculateCheckoutAmountClp(tier, uniqueModules, plans, addons);
 
-    if (amountClp <= 0) {
+    if (catalogAmountClp <= 0) {
       return NextResponse.json({ error: 'Monto de suscripción inválido.' }, { status: 400 });
     }
+
+    const hydratedOrg = hydrateOrganizationSaas(ctx.organization) || ctx.organization;
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const currentUfRate =
+      hydratedOrg.uf_rate_clp && hydratedOrg.uf_rate_clp > 1
+        ? hydratedOrg.uf_rate_clp
+        : DEFAULT_UF_BASELINE_CLP;
+    const isPlanOrModuleChange = !isSameSubscriptionSelection(
+      hydratedOrg.subscription_tier,
+      hydratedOrg.selected_modules,
+      tier,
+      uniqueModules
+    );
+    const annualWindow = getAnnualRenewalWindow(hydratedOrg.subscription_annual_anchor_at, now);
+    const hasValidBaseline = Boolean(
+      hydratedOrg.subscription_uf_baseline && hydratedOrg.subscription_uf_baseline > 1
+    );
+    const isAnnualUfAdjustment = Boolean(
+      !isPlanOrModuleChange &&
+        annualWindow.hasAnchor &&
+        annualWindow.isAnnualAdjustmentDue &&
+        hasValidBaseline
+    );
+    const currentCycleBaseClp =
+      !isPlanOrModuleChange &&
+      hydratedOrg.subscription_locked_price_clp &&
+      hydratedOrg.subscription_locked_price_clp > 0
+        ? hydratedOrg.subscription_locked_price_clp
+        : catalogAmountClp;
+
+    const amountClp = isAnnualUfAdjustment
+      ? calculateAnnualUfRenewalClp(
+          currentCycleBaseClp,
+          hydratedOrg.subscription_uf_baseline as number,
+          currentUfRate
+        )
+      : currentCycleBaseClp;
+
+    const shouldResetAnnualCycle =
+      isPlanOrModuleChange ||
+      !annualWindow.hasAnchor ||
+      annualWindow.isAnnualAdjustmentDue ||
+      !hasValidBaseline;
+    const nextAnnualAnchorAt = shouldResetAnnualCycle
+      ? nowIso
+      : hydratedOrg.subscription_annual_anchor_at!;
+    const nextUfBaseline = shouldResetAnnualCycle
+      ? currentUfRate
+      : (hydratedOrg.subscription_uf_baseline as number);
+    const nextLockedPriceClp = amountClp;
 
     const planName =
       tier === 'custom'
         ? `Plan A tu Medida (${uniqueModules.length} módulos)`
         : plans.find((p) => p.id === tier)?.name || tier;
 
-    const transactionId = `FIGURA-${ctx.organization.id.slice(0, 8).toUpperCase()}-${Date.now()}`;
+    const transactionId = `FIGURA-${ctx.organization.id.slice(0, 8).toUpperCase()}-${Date.now()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
     const origin =
       process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, '') || req.nextUrl.origin;
     const returnUrl = `${origin}/billing?payment=success&tx=${encodeURIComponent(transactionId)}`;
@@ -127,7 +191,6 @@ export async function POST(req: NextRequest) {
     // 3. Simulación controlada exclusiva para SuperAdmin cuando aún no hay llave Khipu en .env
     if (!isKhipuConfigured()) {
       if (simulateSuperAdminPayment && isSuperAdmin) {
-        const now = new Date();
         const periodEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
 
         await recordBillingPayment({
@@ -141,23 +204,30 @@ export async function POST(req: NextRequest) {
           status: 'paid',
           payment_url: null,
           payer_email: ctx.email,
-          period_start: now.toISOString(),
+          period_start: nowIso,
           period_end: periodEnd.toISOString(),
-          paid_at: now.toISOString(),
+          paid_at: nowIso,
         });
 
         const updated = await updateOrganizationSaasConfig(ctx.organization.id, {
           subscription_tier: tier,
           subscription_status: 'active',
           selected_modules: uniqueModules,
-          current_period_start: now.toISOString(),
+          current_period_start: nowIso,
           current_period_end: periodEnd.toISOString(),
+          subscription_annual_anchor_at: nextAnnualAnchorAt,
+          subscription_uf_baseline: nextUfBaseline,
+          subscription_locked_price_clp: nextLockedPriceClp,
         });
 
         return NextResponse.json({
           activated: true,
           simulated: true,
           amountClp,
+          lockedPriceClp: nextLockedPriceClp,
+          renewalRule: SUBSCRIPTION_RENEWAL_RULE,
+          ufBaselineClp: nextUfBaseline,
+          annualUfAdjusted: isAnnualUfAdjustment,
           organization: updated,
           message: `Suscripción "${planName}" activada en modo verificación SuperAdmin.`,
         });
@@ -171,6 +241,7 @@ export async function POST(req: NextRequest) {
             : 'Los pagos en línea están temporalmente en mantenimiento. Contacta a soporte para activar tu plan.',
           amountClp,
           planName,
+          renewalRule: SUBSCRIPTION_RENEWAL_RULE,
         },
         { status: 503 }
       );
@@ -180,7 +251,7 @@ export async function POST(req: NextRequest) {
     const khipuRes = await createKhipuPayment({
       amountClp,
       subject: `FIGURA — Suscripción Mensual: ${planName}`,
-      body: `Renovación mensual (${ctx.organization.name}) · Plan ${planName}. Acceso inmediato tras confirmación bancaria Khipu.`,
+      body: `Renovación mensual (${ctx.organization.name}) · Plan ${planName}. CLP fijo 12 meses con renovación anual ajustada por UF observada (Ref. UF $${currentUfRate.toLocaleString('es-CL')}). Acceso inmediato tras confirmación bancaria Khipu.`,
       transactionId,
       returnUrl,
       cancelUrl,
@@ -209,7 +280,11 @@ export async function POST(req: NextRequest) {
       paymentUrl: khipuRes.payment_url,
       transactionId,
       amountClp,
+      lockedPriceClp: nextLockedPriceClp,
       planName,
+      renewalRule: SUBSCRIPTION_RENEWAL_RULE,
+      ufBaselineClp: nextUfBaseline,
+      annualUfAdjusted: isAnnualUfAdjustment,
     });
   } catch (err: any) {
     console.error('Error POST /api/billing/checkout:', err);

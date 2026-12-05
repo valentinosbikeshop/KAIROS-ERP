@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { FiguraLogo, CompanyLogoMark } from '@/components/ui/figura-logo';
 import { Button } from '@/components/ui/button';
-import { CreditCard, Lock, LogOut } from 'lucide-react';
+import { Building2, CreditCard, Lock, LogOut } from 'lucide-react';
 import { navLinks, adminLinks } from './nav-links';
 import { canUseAnalytics, canUseTreasury } from '@/lib/plan-guards';
 import { can } from '@/lib/rbac';
@@ -134,6 +134,38 @@ export function Sidebar({
             );
           })}
         </nav>
+
+        <div className="mt-6">
+          <h4 className="px-6.5 mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/80">
+            Cuenta
+          </h4>
+          <nav className="px-3.5 space-y-1">
+            <Link
+              href="/account"
+              data-tour-id="nav-account"
+              className={cn(
+                'relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 tactile-press',
+                pathname.startsWith('/account')
+                  ? 'bg-white/90 text-foreground font-semibold shadow-2xs border border-slate-200/80'
+                  : 'text-muted-foreground hover:bg-white/60 hover:text-foreground'
+              )}
+            >
+              {pathname.startsWith('/account') && (
+                <span
+                  className="absolute left-0 top-2 bottom-2 w-[2.5px] rounded-r-full bg-[#4A607A]"
+                  aria-hidden="true"
+                />
+              )}
+              <Building2
+                className={cn(
+                  'h-4 w-4 shrink-0 transition-colors',
+                  pathname.startsWith('/account') && 'text-[#4A607A]'
+                )}
+              />
+              <span className="truncate">Mi Cuenta / Empresa</span>
+            </Link>
+          </nav>
+        </div>
 
         {/* En Modo Demo NO se muestra la sección Administración */}
         {!isDemo && (isAdmin || isSuperAdmin) && visibleAdminLinks.length > 0 && (

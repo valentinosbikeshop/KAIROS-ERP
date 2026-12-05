@@ -20,14 +20,17 @@ import type {
   Organization,
   OrganizationBankInfo,
 } from '@/types';
+import { DEFAULT_UF_RATE_CLP, DEFAULT_USD_RATE_CLP } from '@/lib/constants';
 import { isDuoProducciones, resolveOrgEntitlements } from '@/lib/entitlements';
 import { brandingCapabilities } from '@/lib/plan-guards';
+import { canRenderOrgLogo } from '@/lib/pdf-logo';
 import { logAudit } from '@/lib/audit';
 import { fileToNormalizedPngDataUrl } from '@/lib/image-to-png';
 import { CompanyLogoMark } from '@/components/ui/figura-logo';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ChileanNumberInput } from '@/components/ui/chilean-number-input';
 import { Select } from '@/components/ui/select';
 import {
   Dialog,
@@ -43,6 +46,7 @@ interface LogoUploadFieldProps {
   logoUrl: string;
   onChange: (nextUrl: string) => void;
   disabled?: boolean;
+  allowUploadWhenLocked?: boolean;
   lockedNotice?: string;
 }
 
@@ -51,13 +55,15 @@ export function LogoUploadField({
   logoUrl,
   onChange,
   disabled = false,
+  allowUploadWhenLocked = false,
   lockedNotice,
 }: LogoUploadFieldProps) {
   const [processing, setProcessing] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const uploadBlocked = disabled && !allowUploadWhenLocked;
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (disabled) return;
+    if (uploadBlocked) return;
     const file = e.target.files?.[0];
     if (!file) return;
     setProcessing(true);
@@ -99,11 +105,11 @@ export function LogoUploadField({
         <div className="flex items-center gap-1.5 shrink-0">
           <label
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-medium transition-colors ${
-              disabled
+              uploadBlocked
                 ? 'bg-muted text-muted-foreground opacity-50 cursor-not-allowed'
                 : 'bg-background hover:bg-accent cursor-pointer'
             }`}
-            aria-disabled={disabled}
+            aria-disabled={uploadBlocked}
           >
             {processing ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -115,11 +121,11 @@ export function LogoUploadField({
               type="file"
               accept="image/png,image/jpeg,image/webp"
               onChange={handleFileChange}
-              disabled={processing || disabled}
+              disabled={processing || uploadBlocked}
               className="hidden"
             />
           </label>
-          {logoUrl && !disabled && (
+          {logoUrl && !uploadBlocked && (
             <Button
               type="button"
               variant="ghost"
@@ -180,7 +186,7 @@ export function CompanyBrandingDialog({
 
   const targetIsExempt = Boolean(isDuoExempt || isDuoProducciones(company));
   const canEditBank = isSuperAdmin || targetIsExempt || caps.bankInfo;
-  const canEditLogo = isSuperAdmin || targetIsExempt || caps.logo;
+  const canEditLogo = isSuperAdmin || targetIsExempt || canRenderOrgLogo(targetEntitlements);
   const canEditWhiteLabel = isSuperAdmin || targetIsExempt || caps.whiteLabel;
 
   const [saving, setSaving] = useState(false);
@@ -195,9 +201,9 @@ export function CompanyBrandingDialog({
   const [contactPhone, setContactPhone] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
   const [bankInfo, setBankInfo] = useState<OrganizationBankInfo>({});
-  const [minMarginPct, setMinMarginPct] = useState('15');
-  const [ufRateClp, setUfRateClp] = useState('41405');
-  const [usdRateClp, setUsdRateClp] = useState('1025');
+  const [minMarginPct, setMinMarginPct] = useState<number | null>(15);
+  const [ufRateClp, setUfRateClp] = useState<number | null>(DEFAULT_UF_RATE_CLP);
+  const [usdRateClp, setUsdRateClp] = useState<number | null>(DEFAULT_USD_RATE_CLP);
   const [retentionPolicy, setRetentionPolicy] =
     useState<HonorariosRetentionPolicy>('contractor');
   const [hideFiguraBranding, setHideFiguraBranding] = useState(false);
@@ -224,13 +230,21 @@ export function CompanyBrandingDialog({
         email: company.bank_info?.email || '',
       });
       setMinMarginPct(
-        String(company.min_margin_pct ?? company.bank_info?.__saas_config?.min_margin_pct ?? 15)
+        Number(company.min_margin_pct ?? company.bank_info?.__saas_config?.min_margin_pct ?? 15)
       );
       setUfRateClp(
-        String(company.uf_rate_clp ?? company.bank_info?.__saas_config?.uf_rate_clp ?? 41405)
+        Number(
+          company.uf_rate_clp ??
+            company.bank_info?.__saas_config?.uf_rate_clp ??
+            DEFAULT_UF_RATE_CLP
+        )
       );
       setUsdRateClp(
-        String(company.usd_rate_clp ?? company.bank_info?.__saas_config?.usd_rate_clp ?? 1025)
+        Number(
+          company.usd_rate_clp ??
+            company.bank_info?.__saas_config?.usd_rate_clp ??
+            DEFAULT_USD_RATE_CLP
+        )
       );
       setRetentionPolicy(
         company.honorarios_retention_policy ||
@@ -272,15 +286,16 @@ export function CompanyBrandingDialog({
     e.preventDefault();
     if (!company) return;
 
-    const rawMargin = minMarginPct.trim();
-    const rawUf = ufRateClp.trim();
-    const rawUsd = usdRateClp.trim();
     const parsedMinMargin =
-      rawMargin === '' ? 15 : Math.min(95, Math.max(0, Number(rawMargin)));
+      minMarginPct === null ? 15 : Math.min(95, Math.max(0, Math.round(minMarginPct * 10) / 10));
     const parsedUfRate =
-      rawUf === '' ? 41405 : Math.min(500000, Math.max(1000, Math.round(Number(rawUf))));
+      ufRateClp === null
+        ? DEFAULT_UF_RATE_CLP
+        : Math.min(500000, Math.max(1000, Math.round(ufRateClp * 100) / 100));
     const parsedUsdRate =
-      rawUsd === '' ? 1025 : Math.min(10000, Math.max(100, Math.round(Number(rawUsd))));
+      usdRateClp === null
+        ? DEFAULT_USD_RATE_CLP
+        : Math.min(10000, Math.max(100, Math.round(usdRateClp * 100) / 100));
 
     if (
       Number.isNaN(parsedMinMargin) ||
@@ -304,6 +319,8 @@ export function CompanyBrandingDialog({
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed?.organization) {
+            const prevBank = parsed.organization.bank_info || {};
+            const prevSaas = prevBank.__saas_config || {};
             parsed.organization = {
               ...parsed.organization,
               name: name.trim(),
@@ -314,19 +331,48 @@ export function CompanyBrandingDialog({
               contact_email: contactEmail.trim() || null,
               contact_phone: contactPhone.trim() || null,
               ...(canEditLogo ? { logo_url: logoUrl.trim() || null } : {}),
-              bank_info: {
-                ...(parsed.organization.bank_info || {}),
-                ...(canEditBank ? bankInfo : {}),
-              },
               min_margin_pct: parsedMinMargin,
               uf_rate_clp: parsedUfRate,
               usd_rate_clp: parsedUsdRate,
               honorarios_retention_policy: retentionPolicy,
+              ...(canEditWhiteLabel
+                ? {
+                    hide_figura_branding: hideFiguraBranding,
+                    white_label_footer: whiteLabelFooter.trim() || null,
+                    secondary_accounts: cleanedSecondary,
+                  }
+                : {}),
+              bank_info: {
+                ...prevBank,
+                ...(canEditBank ? bankInfo : {}),
+                ...(canEditWhiteLabel
+                  ? {
+                      hide_figura_branding: hideFiguraBranding,
+                      white_label_footer: whiteLabelFooter.trim() || null,
+                      secondary_accounts: cleanedSecondary,
+                    }
+                  : {}),
+                __saas_config: {
+                  ...prevSaas,
+                  min_margin_pct: parsedMinMargin,
+                  uf_rate_clp: parsedUfRate,
+                  usd_rate_clp: parsedUsdRate,
+                  honorarios_retention_policy: retentionPolicy,
+                  ...(canEditWhiteLabel
+                    ? {
+                        hide_figura_branding: hideFiguraBranding,
+                        white_label_footer: whiteLabelFooter.trim() || null,
+                        secondary_accounts: cleanedSecondary,
+                      }
+                    : {}),
+                },
+              },
             };
             window.localStorage.setItem('figura_real_erp_demo_v4', JSON.stringify(parsed));
           }
         }
         window.dispatchEvent(new Event('figura:org-updated'));
+        window.dispatchEvent(new Event('figura:local-db-changed'));
         onOpenChange(false);
         onSaved(`Configuración de "${name.trim()}" guardada en Sandbox Local.`);
         return;
@@ -477,7 +523,7 @@ export function CompanyBrandingDialog({
             logoUrl={logoUrl}
             onChange={setLogoUrl}
             disabled={!canEditLogo}
-            lockedNotice="El logo corporativo en PDF y Portal /q se desbloquea desde Crecimiento Inteligente IA ($69.990/mes)."
+            lockedNotice="El logo corporativo en PDF y Portal /q se desbloquea desde Crecimiento Inteligente IA ($79.990/mes)."
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -544,13 +590,13 @@ export function CompanyBrandingDialog({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-xs font-medium">Piso de Margen Mínimo (%)</label>
-                <Input
-                  type="number"
+                <ChileanNumberInput
+                  decimals={1}
                   min={0}
                   max={95}
                   step={0.5}
                   value={minMarginPct}
-                  onChange={(e) => setMinMarginPct(e.target.value)}
+                  onValueChange={setMinMarginPct}
                 />
                 <p className="text-[10px] text-muted-foreground">
                   Bloquea envío/aceptación bajo este margen hasta aprobación gerencial.
@@ -584,24 +630,24 @@ export function CompanyBrandingDialog({
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium">Valor UF Referencia (CLP)</label>
-                <Input
-                  type="number"
+                <ChileanNumberInput
+                  decimals={2}
                   min={1000}
                   max={500000}
-                  step={1}
+                  step={0.01}
                   value={ufRateClp}
-                  onChange={(e) => setUfRateClp(e.target.value)}
+                  onValueChange={setUfRateClp}
                 />
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-medium">Valor USD Referencia (CLP)</label>
-                <Input
-                  type="number"
+                <ChileanNumberInput
+                  decimals={2}
                   min={100}
                   max={10000}
-                  step={1}
+                  step={0.01}
                   value={usdRateClp}
-                  onChange={(e) => setUsdRateClp(e.target.value)}
+                  onValueChange={setUsdRateClp}
                 />
               </div>
             </div>
@@ -628,7 +674,7 @@ export function CompanyBrandingDialog({
             {!canEditBank && (
               <div className="p-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-[11px] text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
                 <span>
-                  Los datos bancarios en cotizaciones se desbloquean desde <strong>Operación Esencial ($34.990/mes)</strong>.
+                  Los datos bancarios en cotizaciones se desbloquean desde <strong>Operación Esencial ($39.990/mes)</strong>.
                 </span>
                 <Link href="/billing" className="underline font-semibold shrink-0">
                   Ver planes
@@ -712,7 +758,7 @@ export function CompanyBrandingDialog({
               <div className="p-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-[11px] text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
                 <span>
                   Elimine la huella &ldquo;FIGURA&rdquo;, defina su pie legal propio y agregue cuentas USD/SWIFT en{' '}
-                  <strong>Corporativo &amp; Escala ($119.990/mes)</strong>.
+                  <strong>Corporativo &amp; Escala ($139.990/mes)</strong>.
                 </span>
                 <Link href="/billing" className="underline font-semibold shrink-0">
                   Mejorar Plan

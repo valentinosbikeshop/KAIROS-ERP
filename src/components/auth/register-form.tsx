@@ -334,6 +334,17 @@ export function RegisterForm() {
               ? 'Crear Cuenta y Personalizar ERP'
               : 'Enviar Solicitud de Acceso'}
           </Button>
+          <p className="text-[11px] leading-relaxed text-center text-slate-500">
+            Al crear una cuenta o solicitar acceso, aceptas nuestros{' '}
+            <Link href="/terms" className="underline underline-offset-2 font-medium text-slate-700 hover:text-slate-950">
+              Términos de Servicio
+            </Link>{' '}
+            (precios en CLP fijos por 12 meses con renovación anual según UF observada) y la{' '}
+            <Link href="/privacy" className="underline underline-offset-2 font-medium text-slate-700 hover:text-slate-950">
+              Política de Privacidad
+            </Link>
+            .
+          </p>
           <div className="flex items-center justify-between w-full text-xs text-slate-500">
             <Link href="/welcome" className="inline-flex items-center gap-1 hover:text-slate-900 transition-colors">
               <ArrowLeft className="h-3 w-3" />

@@ -27,6 +27,8 @@ import {
 } from '@/lib/utils';
 import { DEFAULT_PLANS, resolveOrgEntitlements } from '@/lib/entitlements';
 import { computeItemFinancials, formatMoney } from '@/lib/finance-core';
+import { canRenderOrgLogo } from '@/lib/pdf-logo';
+import { formatSantiagoLocaleDateTime } from '@/lib/santiago-date';
 import { brandingCapabilities } from '@/lib/plan-guards';
 import { parsePaymentTerms } from '@/components/events/project-helpers';
 import { LOCAL_DEMO_STORAGE_KEY } from '@/lib/supabase/local-demo-client';
@@ -79,6 +81,8 @@ interface PublicQuoteData {
     exchange_rate: number;
     payment_terms?: string | null;
     tax_regime?: TaxRegime;
+    include_company_bank_details?: boolean;
+    quote_metadata?: Record<string, unknown> | null;
   };
   organization: {
     name: string;
@@ -161,6 +165,8 @@ export default function PublicQuotePortalPage() {
           const org = parsed.organization || null;
           const entitlements = resolveOrgEntitlements(org, DEFAULT_PLANS);
           const caps = brandingCapabilities(entitlements);
+          const allowLogo = canRenderOrgLogo(entitlements);
+          const includeBankAndBilling = Boolean(ev.include_company_bank_details);
           const eventTaxRegime: TaxRegime = ev.tax_regime || org?.tax_regime || 'afecto_iva';
 
           const publicItems: PublicQuoteItem[] = (parsed.event_items || [])
@@ -217,38 +223,51 @@ export default function PublicQuotePortalPage() {
               exchange_rate: Number(ev.exchange_rate || 1),
               payment_terms: ev.payment_terms || null,
               tax_regime: eventTaxRegime,
+              include_company_bank_details: includeBankAndBilling,
+              quote_metadata: ev.quote_metadata || null,
             },
             organization: org
               ? {
                   name: org.name,
-                  legal_name: org.legal_name,
-                  rut: org.rut,
+                  legal_name: includeBankAndBilling ? org.legal_name : null,
+                  rut: includeBankAndBilling ? org.rut : null,
                   subtitle: org.subtitle,
                   location: org.location,
                   contact_email: org.contact_email,
                   contact_phone: org.contact_phone,
-                  logo_url: caps.logo ? org.logo_url || null : null,
-                  bank_info: caps.bankInfo
-                    ? {
-                        banco: org.bank_info?.banco || 'Banco de Chile',
-                        tipo_cuenta: org.bank_info?.tipo_cuenta || 'Cuenta Corriente',
-                        numero_cuenta: org.bank_info?.numero_cuenta || '00-123-45678-90',
-                        titular: org.bank_info?.titular || org.legal_name || org.name,
-                        rut: org.bank_info?.rut || org.rut || '',
-                        email: org.bank_info?.email || org.contact_email || '',
-                      }
-                    : null,
-                  secondary_accounts: caps.multipleBankAccounts ? org.secondary_accounts || [] : [],
+                  logo_url: allowLogo ? org.logo_url || null : null,
+                  bank_info:
+                    caps.bankInfo && includeBankAndBilling
+                      ? {
+                          banco: typeof org.bank_info?.banco === 'string' ? org.bank_info.banco : '',
+                          tipo_cuenta:
+                            typeof org.bank_info?.tipo_cuenta === 'string'
+                              ? org.bank_info.tipo_cuenta
+                              : '',
+                          numero_cuenta:
+                            typeof org.bank_info?.numero_cuenta === 'string'
+                              ? org.bank_info.numero_cuenta
+                              : '',
+                          titular:
+                            typeof org.bank_info?.titular === 'string' ? org.bank_info.titular : '',
+                          rut: typeof org.bank_info?.rut === 'string' ? org.bank_info.rut : '',
+                          email: typeof org.bank_info?.email === 'string' ? org.bank_info.email : '',
+                        }
+                      : null,
+                  secondary_accounts:
+                    caps.multipleBankAccounts && includeBankAndBilling
+                      ? org.secondary_accounts || []
+                      : [],
                   white_label_footer: caps.customLegalFooter ? org.white_label_footer || null : null,
                   hide_figura_branding: caps.whiteLabel && Boolean(org.hide_figura_branding ?? true),
                 }
               : null,
             branding: {
-              bankInfo: caps.bankInfo,
-              logo: caps.logo,
+              bankInfo: caps.bankInfo && includeBankAndBilling,
+              logo: allowLogo,
               whiteLabel: caps.whiteLabel,
               customLegalFooter: caps.customLegalFooter,
-              multipleBankAccounts: caps.multipleBankAccounts,
+              multipleBankAccounts: caps.multipleBankAccounts && includeBankAndBilling,
             },
             items: publicItems,
             totals: {
@@ -448,7 +467,11 @@ export default function PublicQuotePortalPage() {
   const depositPct = parsedTerms.depositPct;
   const suggestedDepositClp =
     depositPct > 0 ? Math.round(totals.valorTotal * depositPct) : totals.valorTotal;
-  const showBankCard = branding?.bankInfo !== false && Boolean(organization?.bank_info);
+  const includeBankAndBilling = Boolean(event.include_company_bank_details);
+  const showBankCard =
+    includeBankAndBilling &&
+    branding?.bankInfo !== false &&
+    Boolean(organization?.bank_info);
   const isWhiteLabel = Boolean(branding?.whiteLabel && organization?.hide_figura_branding);
   const isAccepted = event.quote_status === 'accepted';
   const isRejected = event.quote_status === 'rejected';
@@ -488,7 +511,7 @@ export default function PublicQuotePortalPage() {
                   <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
                     {organization?.name || 'FIGURA'}
                   </h1>
-                  {(organization?.legal_name || organization?.rut) && (
+                  {includeBankAndBilling && (organization?.legal_name || organization?.rut) && (
                     <p className="text-xs text-muted-foreground">
                       {organization.legal_name}
                       {organization.rut ? ` · RUT ${organization.rut}` : ''}
@@ -701,7 +724,10 @@ export default function PublicQuotePortalPage() {
                   </p>
                   {event.quote_accepted_at && (
                     <p className="text-[11px] text-emerald-700 font-mono">
-                      Timbre digital: {new Date(event.quote_accepted_at).toLocaleString('es-CL')}
+                      Timbre digital: {formatSantiagoLocaleDateTime(event.quote_accepted_at, {
+                        dateStyle: 'short',
+                        timeStyle: 'medium',
+                      })}
                     </p>
                   )}
                 </div>

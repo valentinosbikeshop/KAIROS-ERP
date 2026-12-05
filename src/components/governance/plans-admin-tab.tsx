@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import {
+  CalendarClock,
   CheckCircle2,
   CreditCard,
   Loader2,
@@ -18,8 +19,9 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Select } from '@/components/ui/select';
 import { DUO_ORG_SLUG } from '@/lib/constants';
+import { DEFAULT_UF_BASELINE_CLP, SUBSCRIPTION_RENEWAL_RULE } from '@/lib/entitlements';
 import { hydrateOrganizationSaas } from '@/lib/saas-storage-client';
-import { formatCLP, formatDateCL, cn } from '@/lib/utils';
+import { formatChileanNumber, formatCLP, formatDateCL, cn } from '@/lib/utils';
 import type {
   Organization,
   SubscriptionAddon,
@@ -250,11 +252,17 @@ export function PlansAdminTab({ companies, onRefreshCompanies }: PlansAdminTabPr
 
       {/* Editor de Planes Mensuales */}
       <div className="space-y-4">
-        <div>
-          <h3 className="text-lg font-bold">Planes Mensuales (Gratis + 3 Suscripciones)</h3>
-          <p className="text-xs text-muted-foreground">
-            Edita precios en CLP, descripciones, cuotas y marca qué plan se destaca como Recomendado.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="text-lg font-bold">Planes Mensuales (Gratis + 3 Suscripciones)</h3>
+            <p className="text-xs text-muted-foreground">
+              Edita precios en CLP, descripciones, cuotas y marca qué plan se destaca como Recomendado.
+            </p>
+          </div>
+          <Badge variant="outline" className="text-[11px] bg-amber-50/80 text-amber-950 border-amber-200 gap-1.5">
+            <CalendarClock className="h-3.5 w-3.5 text-amber-700" />
+            CLP fijo 12 meses · Renovación anual UF observada (Ref. 1 UF = ${formatChileanNumber(DEFAULT_UF_BASELINE_CLP, 2)})
+          </Badge>
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {plans.map((plan) => (
@@ -415,6 +423,13 @@ export function PlansAdminTab({ companies, onRefreshCompanies }: PlansAdminTabPr
                   </div>
                 </div>
 
+                <div className="flex items-center justify-between text-[11px] text-muted-foreground bg-muted/40 rounded-lg px-2.5 py-1.5">
+                  <span>Regla: {plan.renewal_rule || SUBSCRIPTION_RENEWAL_RULE}</span>
+                  <span className="font-mono tabular-nums">
+                    ~{formatChileanNumber((Number(plan.price_clp) || 0) / DEFAULT_UF_BASELINE_CLP, 2)} UF
+                  </span>
+                </div>
+
                 <Button
                   type="button"
                   size="sm"
@@ -524,6 +539,7 @@ export function PlansAdminTab({ companies, onRefreshCompanies }: PlansAdminTabPr
                 <th className="py-2 pr-4">Rubro</th>
                 <th className="py-2 pr-4">Plan</th>
                 <th className="py-2 pr-4">Vencimiento</th>
+                <th className="py-2 pr-4">Ancla Anual / UF Base</th>
                 <th className="py-2">Acciones Rápidas</th>
               </tr>
             </thead>
@@ -574,6 +590,20 @@ export function PlansAdminTab({ companies, onRefreshCompanies }: PlansAdminTabPr
                     </td>
                     <td className="py-3 pr-4 font-mono">
                       {org.current_period_end ? formatDateCL(org.current_period_end) : 'Sin vencimiento'}
+                    </td>
+                    <td className="py-3 pr-4 font-mono text-[11px]">
+                      {org.subscription_annual_anchor_at ? (
+                        <div className="space-y-0.5">
+                          <div>{formatDateCL(org.subscription_annual_anchor_at)}</div>
+                          <div className="text-muted-foreground">
+                            {org.subscription_uf_baseline
+                              ? `UF $${formatChileanNumber(org.subscription_uf_baseline, 2)}`
+                              : 'UF pendiente'}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </td>
                     <td className="py-3">
                       {!isDuo && !org.is_demo && (

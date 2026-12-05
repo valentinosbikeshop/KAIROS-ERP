@@ -73,7 +73,7 @@ export function BenchmarkAndEnterpriseSection({
                     isDark ? 'text-[#D8C39E]' : 'text-[#7A5F36]'
                   )}
                 >
-                  Comparativa Mercado Chile 2026 (Ref. 1 UF = $41.405 CLP)
+                  Comparativa Mercado Chile 2026 (Ref. 1 UF = $41.426,11 CLP)
                 </span>
                 <h2
                   className={cn(
@@ -81,7 +81,7 @@ export function BenchmarkAndEnterpriseSection({
                     isDark ? 'text-[#EEF1F6]' : 'text-slate-950'
                   )}
                 >
-                  41%–65% menor costo que ERPs contables en{' '}
+                  46%–66% menor costo que ERPs contables en{' '}
                   <span className={cn('editorial-italic', isDark ? 'text-[#D8C39E]' : 'text-[#7A5F36]')}>
                     UF + IVA
                   </span>

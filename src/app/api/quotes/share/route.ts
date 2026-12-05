@@ -5,6 +5,7 @@ import { createAdminClient, getAuthenticatedContext } from '@/lib/supabase/admin
 import { resolveOrgEntitlements } from '@/lib/entitlements';
 import { computeProjectFinancials } from '@/lib/finance-core';
 import { canUseModule } from '@/lib/plan-guards';
+import { can } from '@/lib/rbac';
 import { fetchPlansAndAddonsServer, hydrateOrganizationSaas } from '@/lib/saas-storage';
 import type { Event, EventItem, Organization } from '@/types/database';
 
@@ -20,6 +21,9 @@ export async function POST(req: NextRequest) {
     const ctx = await getAuthenticatedContext(req);
     if (!ctx?.profile || ctx.profile.status !== 'active' || !ctx.organization) {
       return NextResponse.json({ error: 'No autenticado o sin empresa activa.' }, { status: 401 });
+    }
+    if (ctx.organization.is_active === false) {
+      return NextResponse.json({ error: 'Cuenta o empresa inactiva.' }, { status: 403 });
     }
 
     const rawBody = await req.json();
@@ -43,11 +47,18 @@ export async function POST(req: NextRequest) {
     const { plans, addons } = await fetchPlansAndAddonsServer();
     const entitlements = resolveOrgEntitlements(org, plans, addons);
 
+    if (!ctx.profile.is_super_admin && !can(ctx.profile, 'send_quotes', entitlements)) {
+      return NextResponse.json(
+        { error: 'Su rol actual no tiene permisos para enviar o compartir cotizaciones.' },
+        { status: 403 }
+      );
+    }
+
     if (!canUseModule(entitlements, 'mod_pdf_quotes')) {
       return NextResponse.json(
         {
           error:
-            'El Portal Web Interactivo de Cotización requiere el Plan Operación Esencial ($34.990/mes) o el módulo Cotizaciones PDF.',
+            'El Portal Web Interactivo de Cotización requiere el Plan Operación Esencial ($39.990/mes) o el módulo Cotizaciones PDF.',
           upgradeRequired: true,
         },
         { status: 403 }

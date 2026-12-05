@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useUser } from './use-user';
+import { useFxRates } from './use-fx-rates';
 import {
   DEFAULT_ADDONS,
   DEFAULT_PLANS,
@@ -15,7 +16,7 @@ import {
   THEME_PRESETS,
   type IndustryTerminology,
 } from '@/lib/industries';
-import type { SubscriptionAddon, SubscriptionPlan } from '@/types/database';
+import type { QuoteCurrency, SubscriptionAddon, SubscriptionPlan } from '@/types/database';
 
 let cachedPlans: SubscriptionPlan[] | null = null;
 let cachedAddons: SubscriptionAddon[] | null = null;
@@ -88,6 +89,36 @@ export function useWorkspaceConfig() {
     [profile, entitlements]
   );
 
+  const {
+    ufClp,
+    usdClp,
+    date: fxDate,
+    source: fxSource,
+    stale: fxStale,
+    loading: fxLoading,
+    refreshing: fxRefreshing,
+    refresh: refreshDailyFx,
+  } = useFxRates({
+    fallbackUf: organization?.uf_rate_clp,
+    fallbackUsd: organization?.usd_rate_clp,
+  });
+
+  const dailyFx = useMemo(
+    () => ({
+      ufClp,
+      usdClp,
+      date: fxDate,
+      source: fxSource,
+      stale: fxStale,
+    }),
+    [ufClp, usdClp, fxDate, fxSource, fxStale]
+  );
+
+  const effectiveCurrencyRates = useMemo(
+    () => ({ uf: ufClp, usd: usdClp }),
+    [ufClp, usdClp]
+  );
+
   return {
     loading,
     profile,
@@ -108,5 +139,11 @@ export function useWorkspaceConfig() {
     brandingCaps,
     hasGranularRbac: granularRbacEnabled,
     can,
+    defaultCurrency: 'CLP' as QuoteCurrency,
+    dailyFx,
+    fxLoading,
+    fxRefreshing,
+    refreshDailyFx,
+    effectiveCurrencyRates,
   };
 }

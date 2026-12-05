@@ -1,4 +1,5 @@
 import { LOCAL_DEMO_STORAGE_KEY, isLocalDemoModeClient } from '@/lib/supabase/local-demo-client';
+import { santiagoDayRangeUtc } from '@/lib/santiago-date';
 import type { AuditLog } from '@/types/database';
 
 export type AuditAction =
@@ -114,17 +115,15 @@ export function readLocalDemoAuditLogs(filters: AuditLogQueryFilters = {}): Audi
       list = list.filter((l) => l.entity_type === filters.entityType);
     }
     if (filters.from) {
-      const fromTs = new Date(filters.from).getTime();
-      if (!Number.isNaN(fromTs)) {
-        list = list.filter((l) => new Date(l.created_at).getTime() >= fromTs);
+      const fromRange = santiagoDayRangeUtc(filters.from);
+      if (fromRange) {
+        list = list.filter((l) => new Date(l.created_at).getTime() >= fromRange.startMs);
       }
     }
     if (filters.to) {
-      const toDate = new Date(filters.to);
-      toDate.setHours(23, 59, 59, 999);
-      const toTs = toDate.getTime();
-      if (!Number.isNaN(toTs)) {
-        list = list.filter((l) => new Date(l.created_at).getTime() <= toTs);
+      const toRange = santiagoDayRangeUtc(filters.to);
+      if (toRange) {
+        list = list.filter((l) => new Date(l.created_at).getTime() <= toRange.endMs);
       }
     }
     if (filters.search) {
@@ -374,9 +373,11 @@ export async function fetchAuditLogs(
   };
 }
 
+const CSV_FORMULA_INJECTION_RE = /^[\t\r\n]|^\s*[=+\-@]/;
+
 function escapeCsvCell(val: unknown): string {
   const raw = val === null || val === undefined ? '' : typeof val === 'string' ? val : JSON.stringify(val);
-  const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
+  const safe = CSV_FORMULA_INJECTION_RE.test(raw) ? `'${raw}` : raw;
   return `"${safe.replace(/"/g, '""')}"`;
 }
 

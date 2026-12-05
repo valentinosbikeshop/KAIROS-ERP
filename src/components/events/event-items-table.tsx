@@ -13,6 +13,8 @@ import { can } from '@/lib/rbac';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ChileanNumberInput } from '@/components/ui/chilean-number-input';
+import { parseChileanNumberOrZero } from '@/lib/chilean-number';
 import { Trash2, Loader2, FileUp, ExternalLink, ChevronDown, ChevronRight, Combine, Split, GitFork, X, Sparkles, GripVertical, Undo2, Banknote, Receipt, TrendingUp } from 'lucide-react';
 import { useDragAutoScroll } from '@/hooks/use-drag-auto-scroll';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
@@ -89,8 +91,8 @@ export function EventItemsTable({
     setLocalItems(items);
   }, [items]);
 
-  const handleQuantityChange = (id: string, newQty: string) => {
-    const qty = parseInt(newQty) || 0;
+  const handleQuantityChange = (id: string, newQty: number | null) => {
+    const qty = newQty === null ? 0 : Math.max(0, Math.round(newQty));
     setLocalItems(prev => {
       const target = prev.find(i => i.id === id);
       if (!target) return prev;
@@ -117,18 +119,37 @@ export function EventItemsTable({
     });
   };
 
-  const handleQuantityBlur = async (id: string) => {
+  const handleQuantityCommit = async (id: string, committedQty: number | null) => {
     const item = localItems.find(i => i.id === id);
     if (!item) return;
+    const safeQty = Math.max(1, Math.round(committedQty ?? item.cantidad ?? 1));
+    let updatedItem = { ...item, cantidad: safeQty };
+    const children = localItems.filter(s => s.parent_id === id);
+    if (children.length > 0) {
+      const totalChildrenCost = children.reduce((acc, c) => acc + (c.costo * c.cantidad), 0);
+      const newUnitCost = Math.round(totalChildrenCost / safeQty);
+      const fin = calculateFinancials(newUnitCost, item.ganancia, item.tipo_doc_costo || 'factura', item.iva_incluido ?? true, item.es_insumo ?? false);
+      updatedItem = {
+        ...updatedItem,
+        costo: newUnitCost,
+        valor_neto: fin.valorNeto,
+        iva: fin.ivaDebito,
+        valor_total: fin.valorTotal,
+        margen: fin.margen,
+      };
+    }
+    if (safeQty !== item.cantidad) {
+      setLocalItems(prev => prev.map(i => (i.id === id ? updatedItem : i)));
+    }
     try {
       const { error } = await (supabase.from('event_items') as any)
         .update({
-          cantidad: item.cantidad,
-          costo: item.costo,
-          valor_neto: item.valor_neto,
-          iva: item.iva,
-          valor_total: item.valor_total,
-          margen: item.margen
+          cantidad: updatedItem.cantidad,
+          costo: updatedItem.costo,
+          valor_neto: updatedItem.valor_neto,
+          iva: updatedItem.iva,
+          valor_total: updatedItem.valor_total,
+          margen: updatedItem.margen
         })
         .eq('id', id);
       if (error) throw error;
@@ -512,7 +533,7 @@ export function EventItemsTable({
       Math.floor(item.cantidad / 2).toString()
     );
     if (!promptVal) return;
-    const splitQty = parseInt(promptVal);
+    const splitQty = Math.round(parseChileanNumberOrZero(promptVal));
     if (isNaN(splitQty) || splitQty < 1 || splitQty >= item.cantidad) {
       alert(`La cantidad a separar debe ser entre 1 y ${item.cantidad - 1}.`);
       return;
@@ -921,13 +942,14 @@ export function EventItemsTable({
           ) : (
             <div className="flex items-center gap-1.5 justify-center">
               <div className="relative">
-                <Input
-                  type="number"
-                  value={item.cantidad || ''}
-                  onChange={(e) => handleQuantityChange(item.id!, e.target.value)}
-                  onBlur={() => handleQuantityBlur(item.id!)}
-                  className="h-8 w-14 text-center px-1 text-sm font-bold bg-background shadow-2xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  min="1"
+                <ChileanNumberInput
+                  decimals={0}
+                  min={1}
+                  emptyWhenZero
+                  value={item.cantidad || null}
+                  onValueChange={(val) => handleQuantityChange(item.id!, val)}
+                  onCommit={(val) => handleQuantityCommit(item.id!, val)}
+                  className="h-8 w-16 text-center px-1 text-sm font-bold bg-background shadow-2xs"
                   title={hasChildren ? "Rendimiento / Unidades a la venta" : "Cantidad"}
                 />
                 {hasChildren && (

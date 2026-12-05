@@ -2,12 +2,30 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkSlidingWindowLimit, extractClientIp } from '@/lib/ai-optimizer';
 import { resolveOrgEntitlements } from '@/lib/entitlements';
+import { computeItemFinancials } from '@/lib/finance-core';
+import { canRenderOrgLogo } from '@/lib/pdf-logo';
 import { brandingCapabilities } from '@/lib/plan-guards';
 import { fetchPlansAndAddonsServer, hydrateOrganizationSaas } from '@/lib/saas-storage';
-import type { Event, EventItem, Organization } from '@/types/database';
+import { parsePaymentTerms } from '@/components/events/project-helpers';
+import type { Event, EventItem, Organization, TaxRegime } from '@/types/database';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+function isMissingSchemaColumnError(err: any): boolean {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '');
+  return (
+    code === 'PGRST204' ||
+    code === '42703' ||
+    msg.includes('include_company_bank_details') ||
+    msg.includes('quote_metadata') ||
+    msg.includes('hide_figura_branding') ||
+    msg.includes('white_label_footer') ||
+    msg.includes('secondary_accounts') ||
+    msg.includes('tax_regime')
+  );
+}
 
 export async function GET(
   _req: NextRequest,
@@ -33,14 +51,30 @@ export async function GET(
     }
 
     const admin = createAdminClient();
-    const { data: eventData, error: eventErr } = await admin
+    const primaryEvent = await admin
       .from('events')
       .select(
-        'id, organization_id, name, client_company, location, event_date, description, status, quote_status, quote_sent_at, quote_accepted_at, quote_accepted_by_name, currency, exchange_rate, payment_terms, tax_regime'
+        'id, organization_id, name, client_company, location, event_date, description, status, quote_status, quote_sent_at, quote_accepted_at, quote_accepted_by_name, currency, exchange_rate, payment_terms, tax_regime, include_company_bank_details, quote_metadata'
       )
       .eq('quote_token', token)
       .is('deleted_at', null)
       .maybeSingle();
+
+    let eventData = primaryEvent.data as Partial<Event> | null;
+    let eventErr = primaryEvent.error;
+
+    if (eventErr && isMissingSchemaColumnError(eventErr)) {
+      const retryEvent = await admin
+        .from('events')
+        .select(
+          'id, organization_id, name, client_company, location, event_date, description, status, quote_status, quote_sent_at, quote_accepted_at, quote_accepted_by_name, currency, exchange_rate, payment_terms, tax_regime'
+        )
+        .eq('quote_token', token)
+        .is('deleted_at', null)
+        .maybeSingle();
+      eventData = retryEvent.data as Partial<Event> | null;
+      eventErr = retryEvent.error;
+    }
 
     if (eventErr) {
       throw eventErr;
@@ -55,18 +89,30 @@ export async function GET(
 
     const event = eventData as Partial<Event>;
 
-    const [{ data: orgData }, { data: itemsData }, { plans, addons }] = await Promise.all([
-      admin
-        .from('organizations')
-        .select(
-          'id, name, slug, legal_name, rut, subtitle, location, contact_email, contact_phone, logo_url, bank_info, is_demo, is_exempt, subscription_tier, subscription_status, selected_modules, current_period_end, industry_type, theme_preset, operation_mode'
-        )
-        .eq('id', event.organization_id!)
-        .single(),
+    const [orgRes, { data: itemsData }, { plans, addons }] = await Promise.all([
+      (async () => {
+        const primary = await admin
+          .from('organizations')
+          .select(
+            'id, name, slug, legal_name, rut, subtitle, location, contact_email, contact_phone, logo_url, bank_info, is_demo, is_exempt, subscription_tier, subscription_status, selected_modules, current_period_end, industry_type, theme_preset, operation_mode, hide_figura_branding, white_label_footer, secondary_accounts, tax_regime'
+          )
+          .eq('id', event.organization_id!)
+          .single();
+        if (primary.error && isMissingSchemaColumnError(primary.error)) {
+          return admin
+            .from('organizations')
+            .select(
+              'id, name, slug, legal_name, rut, subtitle, location, contact_email, contact_phone, logo_url, bank_info, is_demo, is_exempt, subscription_tier, subscription_status, selected_modules, current_period_end, industry_type, theme_preset, operation_mode'
+            )
+            .eq('id', event.organization_id!)
+            .single();
+        }
+        return primary;
+      })(),
       admin
         .from('event_items')
         .select(
-          'id, servicio, detalle, tipo_evento, cantidad, valor_neto, iva, valor_total, iva_incluido, es_insumo, es_exento, is_pass_through, es_reembolsable, currency'
+          'id, servicio, detalle, tipo_evento, cantidad, costo, ganancia, valor_neto, iva, valor_total, tipo_doc_costo, iva_incluido, es_insumo, es_exento, es_exento_compra, is_pass_through, es_reembolsable, tiempo_detalle, currency'
         )
         .eq('event_id', event.id!)
         .eq('approved', true)
@@ -75,29 +121,37 @@ export async function GET(
       fetchPlansAndAddonsServer(),
     ]);
 
-    const rawOrg = orgData as Organization | null;
+    const rawOrg = orgRes.data as Organization | null;
     const org = hydrateOrganizationSaas(rawOrg);
     const entitlements = org ? resolveOrgEntitlements(org, plans, addons) : null;
     const caps = entitlements
       ? brandingCapabilities(entitlements)
       : { bankInfo: false, logo: false, whiteLabel: false, customLegalFooter: false, multipleBankAccounts: false };
 
+    const allowLogo = canRenderOrgLogo(entitlements);
+    const includeBankAndBilling = Boolean(event.include_company_bank_details);
+
     const rawBank = (org?.bank_info || {}) as Record<string, unknown>;
-    const publicBankInfo = caps.bankInfo
-      ? {
-          banco: typeof rawBank.banco === 'string' ? rawBank.banco : '',
-          tipo_cuenta: typeof rawBank.tipo_cuenta === 'string' ? rawBank.tipo_cuenta : '',
-          numero_cuenta: typeof rawBank.numero_cuenta === 'string' ? rawBank.numero_cuenta : '',
-          titular: typeof rawBank.titular === 'string' ? rawBank.titular : '',
-          rut: typeof rawBank.rut === 'string' ? rawBank.rut : '',
-          email: typeof rawBank.email === 'string' ? rawBank.email : '',
-        }
-      : null;
+    const publicBankInfo =
+      caps.bankInfo && includeBankAndBilling
+        ? {
+            banco: typeof rawBank.banco === 'string' ? rawBank.banco : '',
+            tipo_cuenta: typeof rawBank.tipo_cuenta === 'string' ? rawBank.tipo_cuenta : '',
+            numero_cuenta: typeof rawBank.numero_cuenta === 'string' ? rawBank.numero_cuenta : '',
+            titular: typeof rawBank.titular === 'string' ? rawBank.titular : '',
+            rut: typeof rawBank.rut === 'string' ? rawBank.rut : '',
+            email: typeof rawBank.email === 'string' ? rawBank.email : '',
+          }
+        : null;
 
     const secondaryAccounts =
-      caps.multipleBankAccounts && Array.isArray(org?.secondary_accounts)
+      caps.multipleBankAccounts &&
+      includeBankAndBilling &&
+      Array.isArray(org?.secondary_accounts)
         ? org.secondary_accounts
         : [];
+
+    const eventTaxRegime = (event.tax_regime || org?.tax_regime || 'afecto_iva') as TaxRegime;
 
     // Proyección estrictamente pública: NUNCA expone costo, ganancia, margen, abonos ni gastos reales
     const publicItems = ((itemsData as Partial<EventItem>[] | null) || [])
@@ -110,26 +164,47 @@ export async function GET(
           !i.es_insumo
       )
       .map((i) => {
-        const qty = Number(i.cantidad) || 1;
+        const hasBreakdown =
+          (i.costo !== null && i.costo !== undefined) ||
+          (i.ganancia !== null && i.ganancia !== undefined);
+        const normalizedItem = hasBreakdown
+          ? i
+          : i.es_reembolsable || i.is_pass_through
+          ? {
+              ...i,
+              costo: Number(i.valor_neto || 0),
+              ganancia: 0,
+              tipo_doc_costo: 'exento' as const,
+            }
+          : {
+              ...i,
+              costo: 0,
+              ganancia: Number(i.valor_neto || 0),
+            };
+        const fin = computeItemFinancials(normalizedItem, { taxRegime: eventTaxRegime });
         return {
           id: i.id,
           servicio: i.servicio,
           detalle: i.detalle || null,
           tipo_evento: i.tipo_evento || null,
-          cantidad: qty,
-          valor_neto_unitario: Number(i.valor_neto || 0),
-          iva_unitario: Number(i.iva || 0),
-          valor_total_unitario: Number(i.valor_total || 0),
-          valor_neto_subtotal: Number(i.valor_neto || 0) * qty,
-          iva_subtotal: Number(i.iva || 0) * qty,
-          valor_total_subtotal: Number(i.valor_total || 0) * qty,
-          iva_incluido: i.iva_incluido !== false,
+          cantidad: fin.cantidad,
+          valor_neto_unitario: fin.ventaNetaUnit,
+          iva_unitario: fin.ivaDebitoUnit,
+          valor_total_unitario: fin.ventaTotalUnit,
+          valor_neto_subtotal: fin.ventaNeta,
+          iva_subtotal: fin.ivaDebito,
+          valor_total_subtotal: fin.ventaTotal,
+          iva_incluido: !fin.isExemptSale,
         };
       });
 
     const totalNeto = publicItems.reduce((sum, i) => sum + i.valor_neto_subtotal, 0);
     const totalIva = publicItems.reduce((sum, i) => sum + i.iva_subtotal, 0);
     const totalVenta = publicItems.reduce((sum, i) => sum + i.valor_total_subtotal, 0);
+    const parsedTerms = parsePaymentTerms(event.payment_terms);
+    const depositPct = parsedTerms.depositPct;
+    const suggestedDepositClp =
+      depositPct > 0 ? Math.round(totalVenta * depositPct) : totalVenta;
 
     return NextResponse.json({
       event: {
@@ -147,18 +222,20 @@ export async function GET(
         currency: event.currency || 'CLP',
         exchange_rate: Number(event.exchange_rate || 1),
         payment_terms: event.payment_terms || null,
-        tax_regime: event.tax_regime || org?.tax_regime || 'afecto_iva',
+        tax_regime: eventTaxRegime,
+        include_company_bank_details: includeBankAndBilling,
+        quote_metadata: event.quote_metadata || null,
       },
       organization: org
         ? {
             name: org.name,
-            legal_name: org.legal_name,
-            rut: org.rut,
+            legal_name: includeBankAndBilling ? org.legal_name : null,
+            rut: includeBankAndBilling ? org.rut : null,
             subtitle: org.subtitle,
             location: org.location,
             contact_email: org.contact_email,
             contact_phone: org.contact_phone,
-            logo_url: caps.logo ? org.logo_url || null : null,
+            logo_url: allowLogo ? org.logo_url || null : null,
             bank_info: publicBankInfo,
             secondary_accounts: secondaryAccounts,
             white_label_footer: caps.customLegalFooter ? org.white_label_footer || null : null,
@@ -166,18 +243,18 @@ export async function GET(
           }
         : null,
       branding: {
-        bankInfo: caps.bankInfo,
-        logo: caps.logo,
+        bankInfo: caps.bankInfo && includeBankAndBilling,
+        logo: allowLogo,
         whiteLabel: caps.whiteLabel,
         customLegalFooter: caps.customLegalFooter,
-        multipleBankAccounts: caps.multipleBankAccounts,
+        multipleBankAccounts: caps.multipleBankAccounts && includeBankAndBilling,
       },
       items: publicItems,
       totals: {
         valorNeto: totalNeto,
         iva: totalIva,
         valorTotal: totalVenta,
-        suggestedDepositClp: Math.round(totalVenta * 0.5),
+        suggestedDepositClp,
       },
       khipuAvailable: false,
     });

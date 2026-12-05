@@ -1,7 +1,7 @@
 /**
  * Converts a user-selected logo file (PNG, JPG, WEBP or SVG) in the browser
- * into a compact square-padded PNG Data URL (max 256px) so it works reliably
- * across both HTML <img> tags and jsPDF document headers without bloating Postgres.
+ * into a compact aspect-ratio-preserving PNG Data URL (max 256px on longest edge)
+ * so it works reliably across both HTML <img> tags and jsPDF document headers without bloating Postgres.
  */
 export async function fileToNormalizedPngDataUrl(file: File, maxDim = 256): Promise<string> {
   if (file.size > 1024 * 1024) {

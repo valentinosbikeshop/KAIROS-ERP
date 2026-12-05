@@ -1,5 +1,14 @@
 import { createAdminClient } from '@/lib/supabase/admin';
-import { DEFAULT_ADDONS, DEFAULT_PLANS } from './entitlements';
+import { DEFAULT_UF_RATE_CLP, DEFAULT_USD_RATE_CLP } from './constants';
+import { getNextSantiagoMonthStartIso } from './santiago-date';
+import {
+  DEFAULT_ADDONS,
+  DEFAULT_PLANS,
+  DEFAULT_UF_BASELINE_CLP,
+  getAnnualRenewalWindow,
+  isSameSubscriptionSelection,
+  SUBSCRIPTION_RENEWAL_RULE,
+} from './entitlements';
 import type {
   BillingPayment,
   ModuleKey,
@@ -31,7 +40,7 @@ export async function fetchPlansAndAddonsServer(): Promise<{
       let plans = plansRes.data as SubscriptionPlan[];
       let addons = addonsRes.data as SubscriptionAddon[];
 
-      // Auto-sync one-time si Supabase conserva catálogos legados (v1 $49.990/$11.990 o v2 $34.990/$59.990/$109.990/$19.990)
+      // Auto-sync one-time si Supabase conserva catálogos legados (v1, v2 o v3 $34.990/$69.990/$119.990/$14.990)
       const freeDb = plans.find((p) => p.id === 'free');
       const growthDb = plans.find((p) => p.id === 'growth');
       const essentialDb = plans.find((p) => p.id === 'essential');
@@ -45,8 +54,13 @@ export async function fetchPlansAndAddonsServer(): Promise<{
         growthDb?.price_clp === 59990 &&
         scaleDb?.price_clp === 109990 &&
         baseDb?.price_clp === 19990;
+      const isLegacyV3Catalog =
+        essentialDb?.price_clp === 34990 &&
+        growthDb?.price_clp === 69990 &&
+        scaleDb?.price_clp === 119990 &&
+        baseDb?.price_clp === 14990;
 
-      if (isLegacyV1Catalog || isLegacyV2Catalog) {
+      if (isLegacyV1Catalog || isLegacyV2Catalog || isLegacyV3Catalog) {
         await Promise.all([
           admin.from('subscription_plans').upsert(
             DEFAULT_PLANS.map((p) => ({
@@ -145,8 +159,14 @@ export async function fetchPlansAndAddonsServer(): Promise<{
       }
 
       return {
-        plans,
-        addons,
+        plans: plans.map((p) => ({
+          ...p,
+          renewal_rule: p.renewal_rule || SUBSCRIPTION_RENEWAL_RULE,
+        })),
+        addons: addons.map((a) => ({
+          ...a,
+          renewal_rule: a.renewal_rule || SUBSCRIPTION_RENEWAL_RULE,
+        })),
         usingDatabaseTables: true,
       };
     }
@@ -186,37 +206,61 @@ export function hydrateOrganizationSaas(org: Organization | null): Organization 
         : fallback?.is_exempt ?? org.slug === 'duo-producciones',
     subscription_tier: org.subscription_tier || fallback?.subscription_tier || 'free',
     subscription_status: org.subscription_status || fallback?.subscription_status || 'active',
-    selected_modules: org.selected_modules ?? fallback?.selected_modules ?? [],
-    current_period_start: org.current_period_start ?? fallback?.current_period_start ?? null,
-    current_period_end: org.current_period_end ?? fallback?.current_period_end ?? null,
-    khipu_subscription_id: org.khipu_subscription_id ?? fallback?.khipu_subscription_id ?? null,
+    selected_modules:
+      org.selected_modules !== undefined
+        ? org.selected_modules
+        : fallback?.selected_modules ?? [],
+    current_period_start:
+      org.current_period_start !== undefined
+        ? org.current_period_start
+        : fallback?.current_period_start ?? null,
+    current_period_end:
+      org.current_period_end !== undefined
+        ? org.current_period_end
+        : fallback?.current_period_end ?? null,
+    khipu_subscription_id:
+      org.khipu_subscription_id !== undefined
+        ? org.khipu_subscription_id
+        : fallback?.khipu_subscription_id ?? null,
+    subscription_annual_anchor_at:
+      org.subscription_annual_anchor_at !== undefined
+        ? org.subscription_annual_anchor_at
+        : fallback?.subscription_annual_anchor_at ?? null,
+    subscription_uf_baseline:
+      org.subscription_uf_baseline !== undefined
+        ? org.subscription_uf_baseline
+        : fallback?.subscription_uf_baseline ?? null,
+    subscription_locked_price_clp:
+      org.subscription_locked_price_clp !== undefined
+        ? org.subscription_locked_price_clp
+        : fallback?.subscription_locked_price_clp ?? null,
     ai_calls_used: org.ai_calls_used ?? fallback?.ai_calls_used ?? 0,
     ai_calls_reset_at:
       org.ai_calls_reset_at ??
       fallback?.ai_calls_reset_at ??
-      new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1).toISOString(),
+      getNextSantiagoMonthStartIso(),
     min_margin_pct: org.min_margin_pct ?? fallback?.min_margin_pct ?? 15,
-    uf_rate_clp: org.uf_rate_clp ?? fallback?.uf_rate_clp ?? 41405,
-    usd_rate_clp: org.usd_rate_clp ?? fallback?.usd_rate_clp ?? 1025,
+    uf_rate_clp: org.uf_rate_clp ?? fallback?.uf_rate_clp ?? DEFAULT_UF_RATE_CLP,
+    usd_rate_clp: org.usd_rate_clp ?? fallback?.usd_rate_clp ?? DEFAULT_USD_RATE_CLP,
     honorarios_retention_policy:
       org.honorarios_retention_policy ??
       fallback?.honorarios_retention_policy ??
       'contractor',
     tax_regime: org.tax_regime ?? fallback?.tax_regime ?? 'afecto_iva',
     white_label_footer:
-      org.white_label_footer ??
-      fallback?.white_label_footer ??
-      (org.bank_info?.white_label_footer as string | null | undefined) ??
-      null,
+      org.white_label_footer !== undefined
+        ? org.white_label_footer
+        : fallback?.white_label_footer ??
+          (org.bank_info?.white_label_footer as string | null | undefined) ??
+          null,
     hide_figura_branding:
-      org.hide_figura_branding ??
-      fallback?.hide_figura_branding ??
-      Boolean(org.bank_info?.hide_figura_branding),
+      org.hide_figura_branding !== undefined
+        ? org.hide_figura_branding
+        : fallback?.hide_figura_branding ?? Boolean(org.bank_info?.hide_figura_branding),
     secondary_accounts:
-      org.secondary_accounts ??
-      fallback?.secondary_accounts ??
-      org.bank_info?.secondary_accounts ??
-      [],
+      org.secondary_accounts !== undefined
+        ? org.secondary_accounts
+        : fallback?.secondary_accounts ?? org.bank_info?.secondary_accounts ?? [],
   };
 }
 
@@ -260,11 +304,23 @@ export async function updateOrganizationSaasConfig(
       patch.khipu_subscription_id !== undefined
         ? patch.khipu_subscription_id
         : currentOrg.khipu_subscription_id ?? null,
+    subscription_annual_anchor_at:
+      patch.subscription_annual_anchor_at !== undefined
+        ? patch.subscription_annual_anchor_at
+        : currentOrg.subscription_annual_anchor_at ?? null,
+    subscription_uf_baseline:
+      patch.subscription_uf_baseline !== undefined
+        ? patch.subscription_uf_baseline
+        : currentOrg.subscription_uf_baseline ?? null,
+    subscription_locked_price_clp:
+      patch.subscription_locked_price_clp !== undefined
+        ? patch.subscription_locked_price_clp
+        : currentOrg.subscription_locked_price_clp ?? null,
     ai_calls_used: patch.ai_calls_used ?? currentOrg.ai_calls_used ?? 0,
     ai_calls_reset_at:
       patch.ai_calls_reset_at ??
       currentOrg.ai_calls_reset_at ??
-      new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1).toISOString(),
+      getNextSantiagoMonthStartIso(),
     honorarios_retention_policy:
       patch.honorarios_retention_policy ??
       currentOrg.honorarios_retention_policy ??
@@ -276,8 +332,8 @@ export async function updateOrganizationSaasConfig(
       currentOrg.bank_info?.__saas_config?.tax_regime ??
       'afecto_iva',
     min_margin_pct: patch.min_margin_pct ?? currentOrg.min_margin_pct ?? 15,
-    uf_rate_clp: patch.uf_rate_clp ?? currentOrg.uf_rate_clp ?? 41405,
-    usd_rate_clp: patch.usd_rate_clp ?? currentOrg.usd_rate_clp ?? 1025,
+    uf_rate_clp: patch.uf_rate_clp ?? currentOrg.uf_rate_clp ?? DEFAULT_UF_RATE_CLP,
+    usd_rate_clp: patch.usd_rate_clp ?? currentOrg.usd_rate_clp ?? DEFAULT_USD_RATE_CLP,
     white_label_footer:
       patch.white_label_footer !== undefined
         ? patch.white_label_footer
@@ -441,6 +497,63 @@ export async function findBillingPayment(params: {
   return null;
 }
 
+function resolveAnnualAnchorPatch(
+  org: Organization | null,
+  paymentRow: Pick<BillingPayment, 'tier' | 'selected_modules' | 'amount_clp'>,
+  now: Date,
+  nowIso: string
+): {
+  subscription_annual_anchor_at: string | null;
+  subscription_uf_baseline: number | null;
+  subscription_locked_price_clp: number | null;
+} {
+  if (paymentRow.tier === 'free') {
+    return {
+      subscription_annual_anchor_at: null,
+      subscription_uf_baseline: null,
+      subscription_locked_price_clp: null,
+    };
+  }
+
+  const existingAnchor = org?.subscription_annual_anchor_at;
+  const existingBaseline = org?.subscription_uf_baseline;
+  const existingLockedPrice = org?.subscription_locked_price_clp;
+  const annualWindow = getAnnualRenewalWindow(existingAnchor, now);
+  const hasValidBaseline = Boolean(existingBaseline && existingBaseline > 1);
+  const isPlanOrModuleChange =
+    !org ||
+    !isSameSubscriptionSelection(
+      org.subscription_tier,
+      org.selected_modules,
+      paymentRow.tier,
+      paymentRow.selected_modules
+    );
+  const currentUf =
+    org?.uf_rate_clp && org.uf_rate_clp > 1 ? org.uf_rate_clp : DEFAULT_UF_BASELINE_CLP;
+
+  if (
+    isPlanOrModuleChange ||
+    !annualWindow.hasAnchor ||
+    annualWindow.isAnnualAdjustmentDue ||
+    !hasValidBaseline
+  ) {
+    return {
+      subscription_annual_anchor_at: nowIso,
+      subscription_uf_baseline: currentUf,
+      subscription_locked_price_clp: paymentRow.amount_clp,
+    };
+  }
+
+  return {
+    subscription_annual_anchor_at: existingAnchor!,
+    subscription_uf_baseline: existingBaseline!,
+    subscription_locked_price_clp:
+      existingLockedPrice && existingLockedPrice > 0
+        ? existingLockedPrice
+        : paymentRow.amount_clp,
+  };
+}
+
 /**
  * Reclama atómicamente una orden 'pending' (eliminando TOCTOU) y activa el plan mensual.
  */
@@ -475,6 +588,14 @@ export async function claimAndActivateBillingPayment(
       return { alreadyProcessed: true };
     }
 
+    const { data: orgRaw } = await admin
+      .from('organizations')
+      .select('*')
+      .eq('id', paymentRow.organization_id)
+      .single();
+    const org = hydrateOrganizationSaas((orgRaw as Organization) || null);
+    const annualPatch = resolveAnnualAnchorPatch(org, paymentRow, now, nowIso);
+
     await updateOrganizationSaasConfig(paymentRow.organization_id, {
       subscription_tier: paymentRow.tier as SubscriptionTier,
       subscription_status: 'active',
@@ -482,6 +603,7 @@ export async function claimAndActivateBillingPayment(
       current_period_start: nowIso,
       current_period_end: periodEnd,
       khipu_subscription_id: paymentRow.khipu_payment_id || null,
+      ...annualPatch,
     });
 
     return { alreadyProcessed: false, periodEnd };
@@ -510,6 +632,7 @@ export async function claimAndActivateBillingPayment(
       ? { ...p, status: 'paid' as const, period_start: nowIso, period_end: periodEnd, paid_at: nowIso }
       : p
   );
+  const annualPatch = resolveAnnualAnchorPatch(org, paymentRow, now, nowIso);
 
   await updateOrganizationSaasConfig(paymentRow.organization_id, {
     subscription_tier: paymentRow.tier as SubscriptionTier,
@@ -519,6 +642,7 @@ export async function claimAndActivateBillingPayment(
     current_period_end: periodEnd,
     khipu_subscription_id: paymentRow.khipu_payment_id || null,
     pending_payments: nextList,
+    ...annualPatch,
   });
 
   return { alreadyProcessed: false, periodEnd };

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import Link from 'next/link';
 import {
   ArrowRight,
   Check,
@@ -23,7 +24,9 @@ import {
   calculateCustomPriceClp,
   DEFAULT_ADDONS,
   DEFAULT_PLANS,
+  DEFAULT_UF_BASELINE_CLP,
 } from '@/lib/entitlements';
+import { formatChileanNumber } from '@/lib/utils';
 import type { IndustryBlueprint } from '@/lib/industries';
 import type { ModuleKey, SubscriptionAddon, SubscriptionPlan, SubscriptionTier } from '@/types/database';
 
@@ -252,7 +255,7 @@ export function PlanDetailModal({
                 {plan.price_clp === 0 ? '$0' : formatCLP(plan.price_clp)}
               </div>
               <div className={cn('text-[11px]', isObsidian ? 'text-[#96A1B5]' : 'text-muted-foreground')}>
-                {plan.price_clp === 0 ? '/ mes' : '/ mes · IVA incl.'}
+                {plan.price_clp === 0 ? '/ mes' : '/ mes · IVA incl. · CLP fijo 12 meses'}
               </div>
             </div>
             <button
@@ -311,6 +314,34 @@ export function PlanDetailModal({
             </p>
           </div>
 
+          {plan.price_clp > 0 && (
+            <div
+              className={cn(
+                'p-4 rounded-2xl border space-y-1.5 text-xs leading-relaxed',
+                isObsidian
+                  ? 'bg-[#D8C39E]/[0.07] border-[#D8C39E]/25 text-[#EEF1F6]/90'
+                  : 'bg-[#8C7148]/[0.06] border-[#8C7148]/25 text-slate-700'
+              )}
+            >
+              <div className={cn('font-semibold', isObsidian ? 'text-[#EDE0C8]' : 'text-[#6F5835]')}>
+                Condición de Precio y Renovación Anual (UF Observada)
+              </div>
+              <p>
+                Su tarifa de <strong>{formatCLP(plan.price_clp)}/mes (IVA incl.)</strong> permanece fija en pesos chilenos durante los <strong>12 meses</strong> de cada ciclo anual. Al cumplirse el aniversario anual, se ajusta exclusivamente según la variación de la <strong>UF observada del Banco Central</strong> (Ref. base 1 UF = ${formatChileanNumber(DEFAULT_UF_BASELINE_CLP, 2)} CLP).{' '}
+                <Link
+                  href="/terms"
+                  className={cn(
+                    'underline underline-offset-2 font-semibold',
+                    isObsidian ? 'text-[#D8C39E]' : 'text-[#6F5835]'
+                  )}
+                >
+                  Ver Términos de Servicio
+                </Link>
+                .
+              </p>
+            </div>
+          )}
+
           <div className="space-y-3">
             <h3 className={cn('text-[11px] uppercase tracking-[0.14em] font-semibold', isObsidian ? 'text-[#4FA88B]' : 'text-[#467366]')}>
               Lo que incluye este plan
@@ -348,29 +379,83 @@ export function PlanDetailModal({
                   </div>
                 );
               })}
-              {industry?.planSpecialtyFeatures?.[plan.id]?.map((specFeat, sIdx) => (
+              {industry?.planSpecialtyFeatures?.[plan.id]?.length ? (
                 <div
-                  key={`modal-spec-${sIdx}`}
                   className={cn(
-                    'p-3 rounded-xl border flex items-start gap-2.5 text-xs sm:col-span-2',
+                    'p-3.5 rounded-xl border flex items-start gap-2.5 text-xs sm:col-span-2',
                     isObsidian
                       ? 'bg-[#D8C39E]/[0.08] border-[#D8C39E]/25'
                       : 'bg-[#1261E0]/[0.06] border-[#1261E0]/20'
                   )}
                 >
                   <Sparkles className={cn('h-4 w-4 shrink-0 mt-0.5', isObsidian ? 'text-[#D8C39E]' : 'text-[#1261E0]')} />
-                  <div>
+                  <div className="space-y-1.5">
                     <div className={cn('font-semibold', isObsidian ? 'text-[#EDE0C8]' : 'text-[#0F4FB8]')}>
                       Especializado para {industry.shortName}
                     </div>
-                    <div className={cn('text-[11px] mt-0.5', isObsidian ? 'text-[#EEF1F6]/85' : 'text-foreground/85')}>
-                      {specFeat}
-                    </div>
+                    <ul className={cn('space-y-1 text-[11px]', isObsidian ? 'text-[#EEF1F6]/90' : 'text-foreground/85')}>
+                      {industry.planSpecialtyFeatures[plan.id].map((specFeat, sIdx) => (
+                        <li key={`modal-spec-${sIdx}`} className="flex items-start gap-1.5">
+                          <span className="mt-1.5 h-1 w-1 rounded-full bg-current shrink-0 opacity-75" />
+                          <span>{specFeat}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 </div>
-              ))}
+              ) : null}
             </div>
           </div>
+
+          {industry && (
+            <div className="space-y-3">
+              <h3 className={cn('text-[11px] uppercase tracking-[0.14em] font-semibold', isObsidian ? 'text-[#D8C39E]' : 'text-[#7A5F36]')}>
+                Flujos y capacidades de {industry.shortName} en este plan
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {industry.capabilityHighlights.map((cap) => (
+                  <div
+                    key={cap.title}
+                    className={cn(
+                      'p-3 rounded-xl border space-y-1 text-xs',
+                      isObsidian ? 'bg-white/[0.03] border-white/10' : 'bg-white/75 border-slate-200/80'
+                    )}
+                  >
+                    <div className="font-semibold leading-snug">{cap.title}</div>
+                    <div className={cn('text-[10px] font-semibold', isObsidian ? 'text-[#4FA88B]' : 'text-[#245246]')}>
+                      {cap.metric}
+                    </div>
+                    <p className={cn('text-[11px] leading-snug', isObsidian ? 'text-[#96A1B5]' : 'text-muted-foreground')}>
+                      {cap.description}
+                    </p>
+                  </div>
+                ))}
+              </div>
+              <div
+                className={cn(
+                  'p-3.5 rounded-xl border text-[11px] leading-relaxed space-y-1.5',
+                  isObsidian ? 'bg-white/[0.03] border-white/10 text-[#EEF1F6]/85' : 'bg-slate-50/90 border-slate-200/80 text-slate-700'
+                )}
+              >
+                <div>
+                  <strong>Nomenclatura activa:</strong> {industry.terminology.projectPlural} · {industry.terminology.catalogLabel} · {industry.terminology.analyticsLabel}.
+                </div>
+                <div>
+                  <strong>Plantillas Express listas:</strong>{' '}
+                  {industry.expressTemplates.map((t) => t.name).join(' · ')}
+                </div>
+                {plan.id === 'growth' || plan.id === 'scale' ? (
+                  <div className={cn(isObsidian ? 'text-[#7FD3B6]' : 'text-[#245246]')}>
+                    <strong>Logo propio en PDF y Portal /q:</strong> sube tu logotipo una vez en <em>Administración de Cuenta</em> y FIGURA lo inserta automáticamente (respetando su proporción original) en cotizaciones PDF, reportes contables y enlaces Portal /q.
+                  </div>
+                ) : (
+                  <div className={cn(isObsidian ? 'text-[#96A1B5]' : 'text-slate-600')}>
+                    <strong>Logo propio en PDF y Portal /q:</strong> disponible desde <strong>{recommendedPlan.name}</strong> ({formatCLP(recommendedPlan.price_clp)}/mes). En este nivel los documentos operan con encabezado estándar de FIGURA.
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {missingModules.length > 0 && (
             <div className="space-y-3">
@@ -410,9 +495,22 @@ export function PlanDetailModal({
             isObsidian ? 'border-white/10 bg-black/30' : 'border-slate-200/80 bg-white/60'
           )}
         >
-          <span className={cn('text-xs flex items-center gap-1.5', isObsidian ? 'text-[#96A1B5]' : 'text-muted-foreground')}>
-            <ShieldCheck className={cn('h-4 w-4', isObsidian ? 'text-[#4FA88B]' : 'text-[#467366]')} />
-            Tus datos históricos nunca se eliminan si cambias o pausas tu plan.
+          <span className={cn('text-xs flex flex-wrap items-center gap-1.5', isObsidian ? 'text-[#96A1B5]' : 'text-muted-foreground')}>
+            <ShieldCheck className={cn('h-4 w-4 shrink-0', isObsidian ? 'text-[#4FA88B]' : 'text-[#467366]')} />
+            <span>Tus datos históricos nunca se eliminan si cambias o pausas tu plan.</span>
+            <Link
+              href="/terms"
+              className={cn('underline underline-offset-2 font-medium', isObsidian ? 'text-[#D8C39E]' : 'text-slate-700')}
+            >
+              Términos
+            </Link>
+            <span>·</span>
+            <Link
+              href="/privacy"
+              className={cn('underline underline-offset-2 font-medium', isObsidian ? 'text-[#D8C39E]' : 'text-slate-700')}
+            >
+              Privacidad
+            </Link>
           </span>
 
           <div className="flex flex-wrap items-center gap-2.5 ml-auto">

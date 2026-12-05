@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { createClient } from '@/lib/supabase/client';
+import { createClient, isSupabaseBrowserConfigured } from '@/lib/supabase/client';
 import {
   Card,
   CardContent,
@@ -26,6 +26,7 @@ export function LoginForm() {
   const [loading, setLoading] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState('');
 
@@ -33,6 +34,13 @@ export function LoginForm() {
     e.preventDefault();
     setLoading(true);
     setError(null);
+    setInfoMessage(null);
+
+    if (!isSupabaseBrowserConfigured()) {
+      setError('El acceso privado aún no está configurado en este servidor. Puede explorar el ERP en Modo Demo.');
+      setLoading(false);
+      return;
+    }
 
     try {
       const { error: signInError } = await supabase.auth.signInWithPassword({
@@ -113,16 +121,23 @@ export function LoginForm() {
   const handleResetPassword = async () => {
     if (!email) {
       setError('Por favor, ingresa tu correo electrónico primero para recuperar tu contraseña.');
+      setInfoMessage(null);
+      return;
+    }
+    if (!isSupabaseBrowserConfigured()) {
+      setError('El servicio de recuperación de contraseña aún no está configurado en este servidor.');
+      setInfoMessage(null);
       return;
     }
     setLoading(true);
     setError(null);
+    setInfoMessage(null);
     try {
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
         redirectTo: `${window.location.origin}/reset-password`,
       });
       if (resetError) throw resetError;
-      alert('Se han enviado las instrucciones de recuperación a tu correo.');
+      setInfoMessage('Se han enviado las instrucciones de recuperación a tu correo electrónico.');
     } catch (err: any) {
       setError(err.message || 'Error al solicitar cambio de contraseña');
     } finally {
@@ -199,6 +214,11 @@ export function LoginForm() {
             {error && (
               <div className="p-3 text-sm font-medium text-red-600 bg-red-50 rounded-md border border-red-100">
                 {error}
+              </div>
+            )}
+            {infoMessage && (
+              <div className="p-3 text-sm font-medium text-emerald-700 bg-emerald-50 rounded-md border border-emerald-200">
+                {infoMessage}
               </div>
             )}
             <div className="space-y-2">

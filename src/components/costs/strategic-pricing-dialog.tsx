@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ChileanNumberInput } from '@/components/ui/chilean-number-input';
 import { Badge } from '@/components/ui/badge';
 import { Select } from '@/components/ui/select';
 import {
@@ -224,8 +225,8 @@ export function StrategicPricingDialog({
     organization?.bank_info?.__saas_config?.honorarios_retention_policy || 'contractor';
 
   const [policy, setPolicy] = useState<HonorariosRetentionPolicy>(orgPolicy);
-  const [targetMarginInput, setTargetMarginInput] = useState<string>(String(industry.targetMarginPct));
-  const [costDeltaPct, setCostDeltaPct] = useState<string>('0');
+  const [targetMarginInput, setTargetMarginInput] = useState<number | null>(industry.targetMarginPct);
+  const [costDeltaPct, setCostDeltaPct] = useState<number | null>(0);
   const [proposals, setProposals] = useState<ProposalItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -233,8 +234,8 @@ export function StrategicPricingDialog({
   useEffect(() => {
     if (!open) return;
     setPolicy(orgPolicy);
-    setTargetMarginInput(String(industry.targetMarginPct));
-    setCostDeltaPct('0');
+    setTargetMarginInput(industry.targetMarginPct);
+    setCostDeltaPct(0);
     setProposals(
       currentCosts.map((c) => buildProposalRow(c, orgPolicy, industry.targetMarginPct, isDuoOrg))
     );
@@ -259,19 +260,19 @@ export function StrategicPricingDialog({
     setPolicy(nextPolicy);
     recalibrateAll(
       nextPolicy,
-      Math.min(85, Math.max(0, Number(targetMarginInput) || industry.targetMarginPct)),
-      Number(costDeltaPct) || 0
+      Math.min(85, Math.max(0, targetMarginInput ?? industry.targetMarginPct)),
+      costDeltaPct ?? 0
     );
   };
 
   const handleApplyGlobalAdjustment = () => {
-    const margin = Math.min(85, Math.max(0, Number(targetMarginInput) || industry.targetMarginPct));
-    const delta = Number(costDeltaPct) || 0;
+    const margin = Math.min(85, Math.max(0, targetMarginInput ?? industry.targetMarginPct));
+    const delta = costDeltaPct ?? 0;
     recalibrateAll(policy, margin, delta);
   };
 
-  const handleCostChange = (id: string, rawVal: string) => {
-    const nextCost = Math.max(0, parseInt(rawVal.replace(/\D/g, ''), 10) || 0);
+  const handleCostChange = (id: string, rawVal: number | null) => {
+    const nextCost = Math.max(0, Math.round(rawVal ?? 0));
     setProposals((prev) =>
       prev.map((item) => {
         if (item.id !== id) return item;
@@ -293,8 +294,8 @@ export function StrategicPricingDialog({
     );
   };
 
-  const handleNetoChange = (id: string, rawVal: string) => {
-    const newNeto = Math.max(0, parseInt(rawVal.replace(/\D/g, ''), 10) || 0);
+  const handleNetoChange = (id: string, rawVal: number | null) => {
+    const newNeto = Math.max(0, Math.round(rawVal ?? 0));
     setProposals((prev) =>
       prev.map((item) => {
         if (item.id !== id) return item;
@@ -496,11 +497,12 @@ export function StrategicPricingDialog({
               <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
                 Var. Costo (%)
               </span>
-              <Input
-                type="number"
-                step="0.5"
+              <ChileanNumberInput
+                decimals={1}
+                allowNegative
+                step={0.5}
                 value={costDeltaPct}
-                onChange={(e) => setCostDeltaPct(e.target.value)}
+                onValueChange={setCostDeltaPct}
                 className="h-9 text-xs"
               />
             </div>
@@ -509,13 +511,13 @@ export function StrategicPricingDialog({
               <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
                 Margen Piso (%)
               </span>
-              <Input
-                type="number"
-                step="1"
+              <ChileanNumberInput
+                decimals={1}
+                step={1}
                 min={0}
                 max={85}
                 value={targetMarginInput}
-                onChange={(e) => setTargetMarginInput(e.target.value)}
+                onValueChange={setTargetMarginInput}
                 className="h-9 text-xs"
               />
             </div>
@@ -588,10 +590,11 @@ export function StrategicPricingDialog({
                     {formatCLP(item.costoAnterior)}
                   </TableCell>
                   <TableCell className="p-2 w-32">
-                    <Input
-                      type="text"
-                      value={item.costoBrutoTotal.toLocaleString('es-CL')}
-                      onChange={(e) => handleCostChange(item.id, e.target.value)}
+                    <ChileanNumberInput
+                      decimals={0}
+                      min={0}
+                      value={item.costoBrutoTotal}
+                      onValueChange={(val) => handleCostChange(item.id, val)}
                       disabled={!item.selected}
                       className="h-7 text-xs text-right font-semibold tabular-nums"
                     />
@@ -600,10 +603,11 @@ export function StrategicPricingDialog({
                     {item.retencionSII > 0 ? formatCLP(item.retencionSII) : '$0'}
                   </TableCell>
                   <TableCell className="p-2 w-32">
-                    <Input
-                      type="text"
-                      value={item.netoSugerido.toLocaleString('es-CL')}
-                      onChange={(e) => handleNetoChange(item.id, e.target.value)}
+                    <ChileanNumberInput
+                      decimals={0}
+                      min={0}
+                      value={item.netoSugerido}
+                      onValueChange={(val) => handleNetoChange(item.id, val)}
                       disabled={!item.selected}
                       className="h-7 text-xs text-right font-bold text-emerald-800 tabular-nums"
                     />

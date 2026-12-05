@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Dialog, DialogHeader, DialogTitle, DialogFooter, DialogDescription, DialogBody } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ChileanNumberInput } from '@/components/ui/chilean-number-input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Loader2, Trash2, AlertTriangle, Calendar as CalendarIcon, FileText, CreditCard, Receipt, Users, Camera, CheckCircle2 } from 'lucide-react';
@@ -19,6 +20,8 @@ import {
 import { canUseAi, canUseModule } from '@/lib/plan-guards';
 import { can } from '@/lib/rbac';
 import { logAudit } from '@/lib/audit';
+import { parseChileanNumberOrZero } from '@/lib/chilean-number';
+import { getSantiagoDateString } from '@/lib/santiago-date';
 import { formatCLP } from '@/lib/utils';
 
 type ExpenseDocMode = 'factura' | 'honorarios' | 'boleta';
@@ -62,16 +65,16 @@ function parseChileanReceiptOcr(rawText: string): {
 
   // Extract total amount (prefer explicit TOTAL lines, fallback to largest CLP integer)
   const totalMatches: number[] = [];
-  const totalRegex = /(?:total\s*(?:a\s*pagar|bruto|l[ií]quido|final|general)?|monto\s+total)\s*[:$]?\s*\$?\s*([0-9]{1,3}(?:[.\s][0-9]{3})+|[0-9]{3,9})/gi;
+  const totalRegex = /(?:total\s*(?:a\s*pagar|bruto|l[ií]quido|final|general)?|monto\s+total)\s*[:$]?\s*\$?\s*([0-9]{1,3}(?:[.\s][0-9]{3})+(?:,[0-9]{1,2})?|[0-9]{3,9}(?:,[0-9]{1,2})?)/gi;
   let m: RegExpExecArray | null;
   while ((m = totalRegex.exec(text)) !== null) {
-    const val = parseInt(m[1].replace(/[^\d]/g, ''), 10);
+    const val = Math.round(parseChileanNumberOrZero(m[1]));
     if (val >= 100 && val < 500000000) totalMatches.push(val);
   }
   if (totalMatches.length === 0) {
-    const currencyRegex = /\$\s*([0-9]{1,3}(?:\.[0-9]{3})+|[0-9]{4,9})/g;
+    const currencyRegex = /\$\s*([0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{1,2})?|[0-9]{4,9}(?:,[0-9]{1,2})?)/g;
     while ((m = currencyRegex.exec(text)) !== null) {
-      const val = parseInt(m[1].replace(/[^\d]/g, ''), 10);
+      const val = Math.round(parseChileanNumberOrZero(m[1]));
       if (val >= 500 && val < 500000000) totalMatches.push(val);
     }
   }
@@ -127,11 +130,11 @@ export function TransactionDialog({
   transactionToEdit,
   onSaved,
 }: TransactionDialogProps) {
-  const [monto, setMonto] = useState<string>(
-    transactionToEdit ? transactionToEdit.valor_total.toString() : ''
+  const [monto, setMonto] = useState<number | null>(
+    transactionToEdit ? Math.round(Number(transactionToEdit.valor_total) || 0) : null
   );
   const [fecha, setFecha] = useState<string>(
-    transactionToEdit?.detalle?.match(/\d{4}-\d{2}-\d{2}/)?.[0] || new Date().toISOString().split('T')[0]
+    transactionToEdit?.detalle?.match(/\d{4}-\d{2}-\d{2}/)?.[0] || getSantiagoDateString()
   );
   const [descripcion, setDescripcion] = useState<string>(
     transactionToEdit?.detalle?.replace(/^\d{4}-\d{2}-\d{2}\s*\|\s*/, '').replace(/\d{4}-\d{2}-\d{2}/, '').trim() || ''
@@ -195,7 +198,7 @@ export function TransactionDialog({
       }
 
       const parsed = parseChileanReceiptOcr(String(data?.text || ''));
-      if (parsed.amount) setMonto(String(parsed.amount));
+      if (parsed.amount) setMonto(parsed.amount);
       if (parsed.fecha) setFecha(parsed.fecha);
       if (parsed.descripcion) setDescripcion(parsed.descripcion);
       setDocMode(parsed.docMode);
@@ -222,14 +225,14 @@ export function TransactionDialog({
   const [deleteStep, setDeleteStep] = useState(0);
 
   const isGasto = type === 'GASTO';
-  const parsedMonto = parseInt(monto.replace(/\D/g, ''), 10) || 0;
+  const parsedMonto = monto !== null ? Math.max(0, Math.round(monto)) : 0;
 
   useEffect(() => {
     if (isOpen) {
-      setMonto(transactionToEdit ? transactionToEdit.valor_total.toString() : '');
+      setMonto(transactionToEdit ? Math.round(Number(transactionToEdit.valor_total) || 0) : null);
       setFecha(
         transactionToEdit?.detalle?.match(/\d{4}-\d{2}-\d{2}/)?.[0] ||
-          new Date().toISOString().split('T')[0]
+          getSantiagoDateString()
       );
       setDescripcion(
         transactionToEdit?.detalle
@@ -252,9 +255,9 @@ export function TransactionDialog({
   }, [isOpen, transactionToEdit]);
 
   const resetForm = () => {
-    setMonto('');
+    setMonto(null);
     setDescripcion('');
-    setFecha(new Date().toISOString().split('T')[0]);
+    setFecha(getSantiagoDateString());
     setDocMode('factura');
     setAplicaIvaAbono(true);
     setMetodoPago('transferencia');
@@ -476,11 +479,12 @@ export function TransactionDialog({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <Label>Monto Total ($)</Label>
-            <Input
-              type="text"
-              placeholder="Ej. 150000"
+            <ChileanNumberInput
+              decimals={0}
+              min={0}
+              placeholder="Ej. 150.000"
               value={monto}
-              onChange={(e) => setMonto(e.target.value.replace(/\D/g, ''))}
+              onValueChange={setMonto}
             />
           </div>
 
@@ -705,7 +709,7 @@ export function TransactionDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading || isDeleting}>
             Cancelar
           </Button>
-          <Button onClick={handleSave} disabled={loading || isDeleting || !monto}>
+          <Button onClick={handleSave} disabled={loading || isDeleting || !parsedMonto}>
             {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             Guardar
           </Button>

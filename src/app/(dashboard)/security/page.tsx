@@ -15,6 +15,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import { ROLE_METADATA } from '@/lib/rbac';
+import { formatSantiagoLocaleDateTime } from '@/lib/santiago-date';
 import { MfaSettingsCard } from '@/components/auth/mfa-settings-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -191,7 +192,7 @@ export default function SecurityPage() {
                   <span className="text-muted-foreground block">Último Inicio de Sesión</span>
                   <span className="font-mono font-medium">
                     {lastSignInAt
-                      ? new Date(lastSignInAt).toLocaleString('es-CL', {
+                      ? formatSantiagoLocaleDateTime(lastSignInAt, {
                           dateStyle: 'short',
                           timeStyle: 'short',
                         })
@@ -284,7 +285,7 @@ export default function SecurityPage() {
                   <p className="text-muted-foreground">
                     {hasGranularRbac
                       ? 'Su empresa cuenta con 6 roles granulares y registro inmutable en Bitácora.'
-                      : 'Disponible al activar el Plan Corporativo & Escala ($119.990/mes).'}
+                      : 'Disponible al activar el Plan Corporativo & Escala ($139.990/mes).'}
                   </p>
                 </div>
               </div>

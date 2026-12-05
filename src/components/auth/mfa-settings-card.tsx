@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { formatSantiagoLocaleDate } from '@/lib/santiago-date';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -269,7 +270,7 @@ export function MfaSettingsCard() {
                       {factor.friendly_name || 'App Autenticadora (TOTP)'}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      Vinculado el {new Date(factor.created_at).toLocaleDateString('es-CL')} • Exigido en Login y rutas administrativas
+                      Vinculado el {formatSantiagoLocaleDate(factor.created_at, 'short')} • Exigido en Login y rutas administrativas
                     </p>
                   </div>
                 </div>

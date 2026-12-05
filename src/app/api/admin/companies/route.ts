@@ -20,6 +20,8 @@ const BankInfoSchema = z.object({
   titular: z.string().trim().max(150).optional(),
   rut: z.string().trim().max(40).optional(),
   email: z.string().trim().max(150).optional(),
+  representative_name: z.string().trim().max(120).optional(),
+  representative_role: z.string().trim().max(120).optional(),
 });
 
 const SafeLogoUrlSchema = z
@@ -403,7 +405,11 @@ export async function PATCH(req: NextRequest) {
       const prevBank = (targetOrgRaw.bank_info || {}) as Record<string, unknown>;
       const nextBank = updates.bank_info as Record<string, unknown>;
       const keys = ['banco', 'tipo_cuenta', 'numero_cuenta', 'titular', 'rut', 'email'];
-      return keys.some((k) => String(nextBank[k] ?? '') !== String(prevBank[k] ?? ''));
+      return keys.some(
+        (k) =>
+          nextBank[k] !== undefined &&
+          String(nextBank[k] ?? '') !== String(prevBank[k] ?? '')
+      );
     })();
 
     const whiteLabelChanged =
@@ -422,7 +428,7 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json(
           {
             error:
-              'Guardar datos bancarios para cotizaciones y transferencias requiere el Plan Operación Esencial ($34.990/mes) o el módulo Cotizador PDF.',
+              'Guardar datos bancarios para cotizaciones y transferencias requiere el Plan Operación Esencial ($39.990/mes) o el módulo Cotizador PDF.',
             upgradeRequired: true,
             requiredPlan: caps.requiredPlanForBankInfo,
             blockedField: 'bank_info',
@@ -435,7 +441,7 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json(
           {
             error:
-              'El logo corporativo propio en PDF y Portal requiere el Plan Crecimiento Inteligente IA ($69.990/mes) o superior.',
+              'El logo corporativo propio en PDF y Portal requiere el Plan Crecimiento Inteligente IA ($79.990/mes) o superior.',
             upgradeRequired: true,
             requiredPlan: caps.requiredPlanForLogo,
             blockedField: 'logo_url',
@@ -448,7 +454,7 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json(
           {
             error:
-              'La Marca Blanca 100% (sin huella FIGURA, pie legal propio y multi-cuenta) requiere el Plan Corporativo & Escala ($119.990/mes) o el módulo Marca Blanca.',
+              'La Marca Blanca 100% (sin huella FIGURA, pie legal propio y multi-cuenta) requiere el Plan Corporativo & Escala ($139.990/mes) o el módulo Marca Blanca.',
             upgradeRequired: true,
             requiredPlan: caps.requiredPlanForWhiteLabel,
             blockedField: 'white_label',
@@ -458,18 +464,47 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
-    // Preservar siempre bank_info.__saas_config y espejar branding white-label en bank_info
+    // Preservar siempre bank_info.__saas_config, quote_examples y espejar branding white-label en bank_info
+    const existingBank = (targetOrgRaw.bank_info || {}) as Record<string, unknown>;
+    const existingSaas = ((existingBank.__saas_config || {}) as Record<string, unknown>);
+    const preservedQuoteExamples =
+      existingSaas.quote_examples ?? existingBank.quote_examples;
+    const preservedQuoteStyleProfile =
+      existingSaas.quote_style_profile ?? existingBank.quote_style_profile;
+
     if (updates.bank_info || whiteLabelChanged) {
-      const baseBank = (targetOrgRaw.bank_info || {}) as Record<string, unknown>;
+      const definedBankUpdates = Object.fromEntries(
+        Object.entries(updates.bank_info || {}).filter(([, val]) => val !== undefined)
+      );
       const mergedBank: Record<string, unknown> = {
-        ...baseBank,
-        ...(updates.bank_info || {}),
+        ...existingBank,
+        ...definedBankUpdates,
       };
       if (white_label_footer !== undefined) mergedBank.white_label_footer = white_label_footer;
       if (hide_figura_branding !== undefined) mergedBank.hide_figura_branding = hide_figura_branding;
       if (secondary_accounts !== undefined) mergedBank.secondary_accounts = secondary_accounts;
+      if (preservedQuoteExamples !== undefined) {
+        mergedBank.quote_examples = preservedQuoteExamples;
+      }
+      if (preservedQuoteStyleProfile !== undefined) {
+        mergedBank.quote_style_profile = preservedQuoteStyleProfile;
+      }
       if (targetOrgRaw.bank_info?.__saas_config) {
-        mergedBank.__saas_config = targetOrgRaw.bank_info.__saas_config;
+        mergedBank.__saas_config = {
+          ...existingSaas,
+          ...(preservedQuoteExamples !== undefined
+            ? { quote_examples: preservedQuoteExamples }
+            : {}),
+          ...(preservedQuoteStyleProfile !== undefined
+            ? { quote_style_profile: preservedQuoteStyleProfile }
+            : {}),
+          ...(updates.bank_info?.representative_name !== undefined
+            ? { representative_name: updates.bank_info.representative_name }
+            : {}),
+          ...(updates.bank_info?.representative_role !== undefined
+            ? { representative_role: updates.bank_info.representative_role }
+            : {}),
+        };
       }
       (updates as any).bank_info = mergedBank;
     }
@@ -501,8 +536,8 @@ export async function PATCH(req: NextRequest) {
     ) {
       const saasPatch: Record<string, unknown> = {};
       if (min_margin_pct !== undefined) saasPatch.min_margin_pct = Math.round(min_margin_pct * 10) / 10;
-      if (uf_rate_clp !== undefined) saasPatch.uf_rate_clp = Math.round(uf_rate_clp);
-      if (usd_rate_clp !== undefined) saasPatch.usd_rate_clp = Math.round(usd_rate_clp);
+      if (uf_rate_clp !== undefined) saasPatch.uf_rate_clp = Math.round(uf_rate_clp * 100) / 100;
+      if (usd_rate_clp !== undefined) saasPatch.usd_rate_clp = Math.round(usd_rate_clp * 100) / 100;
       if (honorarios_retention_policy !== undefined) {
         saasPatch.honorarios_retention_policy = honorarios_retention_policy;
       }
@@ -514,6 +549,60 @@ export async function PATCH(req: NextRequest) {
       const updatedSaas = await updateOrganizationSaasConfig(id, saasPatch as any);
       if (updatedSaas) {
         updatedCompany = updatedSaas;
+      }
+
+      // updateOrganizationSaasConfig reconstruye __saas_config con su lista fija de claves;
+      // re-inyectamos quote_examples / quote_style_profile / representative_* en ambos niveles.
+      const finalBank = ((updatedCompany.bank_info || {}) as Record<string, unknown>);
+      const finalSaas = ((finalBank.__saas_config || {}) as Record<string, unknown>);
+      const repName =
+        updates.bank_info?.representative_name ??
+        (finalBank.representative_name as string | undefined) ??
+        (existingSaas.representative_name as string | undefined);
+      const repRole =
+        updates.bank_info?.representative_role ??
+        (finalBank.representative_role as string | undefined) ??
+        (existingSaas.representative_role as string | undefined);
+
+      if (
+        preservedQuoteExamples !== undefined ||
+        preservedQuoteStyleProfile !== undefined ||
+        repName !== undefined ||
+        repRole !== undefined
+      ) {
+        const syncedBank: Record<string, unknown> = {
+          ...finalBank,
+          ...(preservedQuoteExamples !== undefined
+            ? { quote_examples: preservedQuoteExamples }
+            : {}),
+          ...(preservedQuoteStyleProfile !== undefined
+            ? { quote_style_profile: preservedQuoteStyleProfile }
+            : {}),
+          ...(repName !== undefined ? { representative_name: repName } : {}),
+          ...(repRole !== undefined ? { representative_role: repRole } : {}),
+          __saas_config: {
+            ...finalSaas,
+            ...(preservedQuoteExamples !== undefined
+              ? { quote_examples: preservedQuoteExamples }
+              : {}),
+            ...(preservedQuoteStyleProfile !== undefined
+              ? { quote_style_profile: preservedQuoteStyleProfile }
+              : {}),
+            ...(repName !== undefined ? { representative_name: repName } : {}),
+            ...(repRole !== undefined ? { representative_role: repRole } : {}),
+          },
+        };
+        const { data: reSynced } = await admin
+          .from('organizations')
+          .update({ bank_info: syncedBank as any })
+          .eq('id', id)
+          .select()
+          .single();
+        if (reSynced) {
+          updatedCompany = reSynced as Organization;
+        } else {
+          updatedCompany = { ...updatedCompany, bank_info: syncedBank as any };
+        }
       }
     }
 

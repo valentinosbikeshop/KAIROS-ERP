@@ -71,6 +71,9 @@ export type OrganizationSaasConfig = {
   current_period_start: string | null;
   current_period_end: string | null;
   khipu_subscription_id?: string | null;
+  subscription_annual_anchor_at?: string | null;
+  subscription_uf_baseline?: number | null;
+  subscription_locked_price_clp?: number | null;
   ai_calls_used: number;
   ai_calls_reset_at: string;
   honorarios_retention_policy?: HonorariosRetentionPolicy;
@@ -143,6 +146,9 @@ export type Organization = {
   current_period_start?: string | null;
   current_period_end?: string | null;
   khipu_subscription_id?: string | null;
+  subscription_annual_anchor_at?: string | null;
+  subscription_uf_baseline?: number | null;
+  subscription_locked_price_clp?: number | null;
   ai_calls_used?: number;
   ai_calls_reset_at?: string;
   honorarios_retention_policy?: HonorariosRetentionPolicy;
@@ -178,6 +184,7 @@ export type SubscriptionPlan = {
   features: string[];
   sort_order: number;
   is_active: boolean;
+  renewal_rule?: 'CLP_FIXED_ANNUAL_UF_OBSERVADA';
   updated_at?: string;
 };
 
@@ -190,6 +197,7 @@ export type SubscriptionAddon = {
   ai_calls_bonus: number;
   sort_order: number;
   is_active: boolean;
+  renewal_rule?: 'CLP_FIXED_ANNUAL_UF_OBSERVADA';
   updated_at?: string;
 };
 
@@ -290,6 +298,8 @@ export type Event = {
   currency?: QuoteCurrency;
   exchange_rate?: number;
   min_margin_override_approved?: boolean;
+  include_company_bank_details?: boolean;
+  quote_metadata?: Record<string, unknown> | null;
 };
 
 export type EventItem = {
