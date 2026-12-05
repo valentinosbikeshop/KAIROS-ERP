@@ -49,6 +49,7 @@ export function Header({ onToggleSidebar, onSignOut }: HeaderProps) {
           body: JSON.stringify({ returnHome: true }),
         }).catch(() => {});
       }
+      await fetch('/api/auth/mfa-email/verify', { method: 'DELETE' }).catch(() => {});
       await supabase.auth.signOut();
       window.location.href = '/login';
     } finally {

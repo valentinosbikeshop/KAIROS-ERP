@@ -129,7 +129,8 @@ function BillingPageContent() {
   const handleCheckout = async (
     tier: SubscriptionTier,
     selectedModules: ModuleKey[],
-    simulateSuperAdminPayment = false
+    simulateSuperAdminPayment = false,
+    billingCycle: 'monthly' | 'annual' = 'monthly'
   ) => {
     if (isPreviewMode) {
       setBanner({
@@ -145,7 +146,7 @@ function BillingPageContent() {
       const res = await fetch('/api/billing/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tier, selectedModules, simulateSuperAdminPayment }),
+        body: JSON.stringify({ tier, selectedModules, simulateSuperAdminPayment, billingCycle }),
       });
       const data = await res.json();
       if (!res.ok) {

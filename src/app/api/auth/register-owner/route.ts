@@ -114,6 +114,7 @@ export async function POST(req: NextRequest) {
       current_period_end: null,
       ai_calls_used: 0,
       ai_calls_reset_at: getNextSantiagoMonthStartIso(),
+      require_mfa: true,
     });
 
     // 3. Crear usuario autenticado en Supabase Auth con email confirmado para onboarding fluido

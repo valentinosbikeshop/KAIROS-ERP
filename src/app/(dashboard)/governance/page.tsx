@@ -33,6 +33,7 @@ import {
   LogoUploadField,
 } from '@/components/governance/company-branding-dialog';
 import { MfaSettingsCard } from '@/components/auth/mfa-settings-card';
+import { OrgMfaPolicyCard } from '@/components/auth/org-mfa-policy-card';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import type {
   HonorariosRetentionPolicy,
@@ -1244,6 +1245,7 @@ export default function GovernancePage() {
 
         {/* TAB: SECURITY & 2FA */}
         <TabsContent value="security" className="space-y-4">
+          <OrgMfaPolicyCard onUpdated={fetchGovernanceData} />
           <MfaSettingsCard />
         </TabsContent>
 

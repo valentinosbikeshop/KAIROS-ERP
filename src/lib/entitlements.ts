@@ -11,6 +11,9 @@ import type { ResolvedEntitlements } from '@/types';
 export const SUBSCRIPTION_RENEWAL_RULE = 'CLP_FIXED_ANNUAL_UF_OBSERVADA' as const;
 export const DEFAULT_UF_BASELINE_CLP = DEFAULT_UF_RATE_CLP;
 export const ANNUAL_CYCLE_DAYS = 365;
+export const ANNUAL_PREPAY_DISCOUNT_PCT = 15 as const;
+
+export type BillingCycle = 'monthly' | 'annual';
 
 export const ALL_MODULE_KEYS: ModuleKey[] = [
   'mod_unlimited_projects',
@@ -51,9 +54,9 @@ export const DEFAULT_PLANS: SubscriptionPlan[] = [
   {
     id: 'essential',
     name: 'Operación Esencial',
-    tagline: 'Cotizador PDF, consolidación, caja SII y Suite IA Inicial',
+    tagline: 'Cotizador PDF con tu Logo, consolidación, caja SII y Suite IA Inicial',
     description:
-      'Pensado para empresas en marcha que necesitan emitir propuestas PDF con sus datos bancarios, agrupar partidas padre/hijo, controlar abonos/F29 e iniciar con IA y OCR. CLP fijo 12 meses con renovación anual según UF observada.',
+      'Pensado para empresas en marcha que necesitan emitir propuestas PDF con su logo y datos bancarios, Orden Operativa de terreno, agrupar partidas padre/hijo, controlar abonos/F29 e iniciar con IA y OCR. CLP fijo 12 meses con renovación anual según UF observada.',
     price_clp: 39990,
     is_recommended: false,
     badge_text: 'Inicial',
@@ -69,8 +72,8 @@ export const DEFAULT_PLANS: SubscriptionPlan[] = [
     ],
     features: [
       'Hasta 20 proyectos nuevos al mes y 150 tarifas',
-      '2 usuarios en tu espacio',
-      'Cotizador PDF + Portal web con tus datos bancarios',
+      '2 usuarios + Cotizador PDF con tu Logo y datos bancarios',
+      'Portal /q con Radar de lectura, WhatsApp B2B y Orden de Terreno PDF',
       'Consolidación padre/hijo, recetas y prorrateo por unidad',
       'Abonos, Gastos Reales SII, F29 y 30 consultas IA + OCR/mes',
     ],
@@ -101,9 +104,9 @@ export const DEFAULT_PLANS: SubscriptionPlan[] = [
     ],
     features: [
       'Proyectos y catálogo maestro ILIMITADOS',
-      'Hasta 5 usuarios colaboradores + logo propio en PDF y Portal',
-      'Suite IA Pro (250 consultas/mes) + OCR PDF, Excel y Fotos',
-      'Asesor CFO IA, Optimizador de Márgenes y Consolidación avanzada',
+      'Hasta 5 usuarios + Logo corporativo en Portal interactivo /q y PDF',
+      'Suite IA Pro (250 consultas/mes): Chatbots CFO y Borradores + OCR',
+      'Puente 1-clic Especialidad → Cotización y Memoria Comercial por Cliente',
       'Conciliador Cartola/RCV SII, Analítica P&L y Excel contable F29',
     ],
     sort_order: 3,
@@ -263,17 +266,44 @@ export function calculateCustomPriceClp(
   return basePrice + modulesTotal;
 }
 
+export function calculateEffectiveMonthlyPriceClp(
+  monthlyPriceClp: number,
+  billingCycle: BillingCycle = 'monthly'
+): number {
+  if (!Number.isFinite(monthlyPriceClp) || monthlyPriceClp <= 0) return 0;
+  if (billingCycle === 'annual') {
+    return Math.round(monthlyPriceClp * (1 - ANNUAL_PREPAY_DISCOUNT_PCT / 100));
+  }
+  return Math.round(monthlyPriceClp);
+}
+
+export function calculateAnnualTotalClp(monthlyPriceClp: number): number {
+  if (!Number.isFinite(monthlyPriceClp) || monthlyPriceClp <= 0) return 0;
+  return calculateEffectiveMonthlyPriceClp(monthlyPriceClp, 'annual') * 12;
+}
+
+export function calculateAnnualSavingsClp(monthlyPriceClp: number): number {
+  if (!Number.isFinite(monthlyPriceClp) || monthlyPriceClp <= 0) return 0;
+  return Math.max(0, Math.round(monthlyPriceClp) * 12 - calculateAnnualTotalClp(monthlyPriceClp));
+}
+
 export function calculateCheckoutAmountClp(
   tier: SubscriptionTier,
   selectedModules: ModuleKey[],
   plans: SubscriptionPlan[] = DEFAULT_PLANS,
-  addons: SubscriptionAddon[] = DEFAULT_ADDONS
+  addons: SubscriptionAddon[] = DEFAULT_ADDONS,
+  billingCycle: BillingCycle = 'monthly'
 ): number {
-  if (tier === 'custom') {
-    return calculateCustomPriceClp(selectedModules, addons);
+  const monthlyBase =
+    tier === 'custom'
+      ? calculateCustomPriceClp(selectedModules, addons)
+      : plans.find((p) => p.id === tier)?.price_clp ?? 0;
+
+  if (monthlyBase <= 0) return 0;
+  if (billingCycle === 'annual') {
+    return calculateAnnualTotalClp(monthlyBase);
   }
-  const plan = plans.find((p) => p.id === tier);
-  return plan?.price_clp ?? 0;
+  return monthlyBase;
 }
 
 /**

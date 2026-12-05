@@ -257,6 +257,10 @@ export function hydrateOrganizationSaas(org: Organization | null): Organization 
       org.hide_figura_branding !== undefined
         ? org.hide_figura_branding
         : fallback?.hide_figura_branding ?? Boolean(org.bank_info?.hide_figura_branding),
+    require_mfa:
+      org.require_mfa !== undefined
+        ? Boolean(org.require_mfa)
+        : Boolean(fallback?.require_mfa),
     secondary_accounts:
       org.secondary_accounts !== undefined
         ? org.secondary_accounts
@@ -342,6 +346,10 @@ export async function updateOrganizationSaasConfig(
       patch.hide_figura_branding !== undefined
         ? patch.hide_figura_branding
         : currentOrg.hide_figura_branding ?? false,
+    require_mfa:
+      patch.require_mfa !== undefined
+        ? Boolean(patch.require_mfa)
+        : Boolean(currentOrg.require_mfa ?? false),
     secondary_accounts:
       patch.secondary_accounts !== undefined
         ? patch.secondary_accounts
@@ -563,7 +571,9 @@ export async function claimAndActivateBillingPayment(
 ): Promise<{ alreadyProcessed: boolean; periodEnd?: string }> {
   const admin = createAdminClient();
   const now = new Date();
-  const periodEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  const isAnnualPrepay = String(paymentRow.transaction_id || '').includes('-ANNUAL-');
+  const periodDays = isAnnualPrepay ? 365 : 30;
+  const periodEnd = new Date(now.getTime() + periodDays * 24 * 60 * 60 * 1000).toISOString();
   const nowIso = now.toISOString();
 
   if (paymentRow.source === 'table') {

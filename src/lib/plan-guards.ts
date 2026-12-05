@@ -41,8 +41,10 @@ export interface AiGuardCheckResult {
 export interface BrandingCapabilities {
   /** Datos bancarios para transferencias en PDF/Portal (Essential+) */
   bankInfo: boolean;
-  /** Logo propio en PDF/Portal (Growth+) */
+  /** Logo propio en PDF comercial y carga en cuenta (Essential+) */
   logo: boolean;
+  /** Logo propio en Portal interactivo /q (Growth+) */
+  portalLogo: boolean;
   /** Marca Blanca 100% sin huella FIGURA (Scale) */
   whiteLabel: boolean;
   /** Pie legal y garantía editable en PDF/Portal (Scale) */
@@ -51,6 +53,7 @@ export interface BrandingCapabilities {
   multipleBankAccounts: boolean;
   requiredPlanForBankInfo: SubscriptionTier;
   requiredPlanForLogo: SubscriptionTier;
+  requiredPlanForPortalLogo: SubscriptionTier;
   requiredPlanForWhiteLabel: SubscriptionTier;
 }
 
@@ -351,8 +354,8 @@ export function canUseAi(entitlements: ResolvedEntitlements): AiGuardCheckResult
 
 /**
  * Jerarquía comercial exacta de Branding y Datos Bancarios:
- * - `bankInfo`: Essential+ (o `mod_pdf_quotes` / `mod_transactions_sii`)
- * - `logo`: Growth+ (incluyendo Demo en Growth/Scale, o `custom` con `mod_team_branding` o `mod_pdf_quotes` + `mod_analytics_excel`)
+ * - `bankInfo` & `logo` (PDF comercial): Essential+ (o `mod_pdf_quotes` / `mod_team_branding`)
+ * - `portalLogo` (Logo en Portal /q): Growth+ (o `mod_team_branding` o `mod_pdf_quotes` + `mod_analytics_excel`)
  * - `whiteLabel`, `customLegalFooter`, `multipleBankAccounts`: Scale (o `mod_team_branding`)
  */
 export function brandingCapabilities(entitlements: ResolvedEntitlements): BrandingCapabilities {
@@ -360,11 +363,13 @@ export function brandingCapabilities(entitlements: ResolvedEntitlements): Brandi
     return {
       bankInfo: true,
       logo: true,
+      portalLogo: true,
       whiteLabel: true,
       customLegalFooter: true,
       multipleBankAccounts: true,
       requiredPlanForBankInfo: 'essential',
-      requiredPlanForLogo: 'growth',
+      requiredPlanForLogo: 'essential',
+      requiredPlanForPortalLogo: 'growth',
       requiredPlanForWhiteLabel: 'scale',
     };
   }
@@ -373,39 +378,48 @@ export function brandingCapabilities(entitlements: ResolvedEntitlements): Brandi
     return {
       bankInfo: false,
       logo: false,
+      portalLogo: false,
       whiteLabel: false,
       customLegalFooter: false,
       multipleBankAccounts: false,
       requiredPlanForBankInfo: 'essential',
-      requiredPlanForLogo: 'growth',
+      requiredPlanForLogo: 'essential',
+      requiredPlanForPortalLogo: 'growth',
       requiredPlanForWhiteLabel: 'scale',
     };
   }
 
   const hasTeamBranding = canUseModule(entitlements, 'mod_team_branding');
+  const hasPdfQuotes = canUseModule(entitlements, 'mod_pdf_quotes');
   const hasPdfOrSii =
-    canUseModule(entitlements, 'mod_pdf_quotes') ||
+    hasPdfQuotes ||
     canUseModule(entitlements, 'mod_transactions_sii');
+  const isEssentialPlus =
+    entitlements.effectiveTier === 'essential' ||
+    entitlements.effectiveTier === 'growth' ||
+    entitlements.effectiveTier === 'scale';
   const isGrowthOrScale =
     entitlements.effectiveTier === 'growth' ||
     entitlements.effectiveTier === 'scale';
 
-  const bankInfo = isGrowthOrScale || entitlements.effectiveTier === 'essential' || hasPdfOrSii || hasTeamBranding;
-  const logo =
+  const bankInfo = isEssentialPlus || hasPdfOrSii || hasTeamBranding;
+  const logo = isEssentialPlus || hasPdfQuotes || hasTeamBranding;
+  const portalLogo =
     isGrowthOrScale ||
     hasTeamBranding ||
-    (canUseModule(entitlements, 'mod_pdf_quotes') &&
-      canUseModule(entitlements, 'mod_analytics_excel'));
+    (hasPdfQuotes && canUseModule(entitlements, 'mod_analytics_excel'));
   const whiteLabel = hasTeamBranding;
 
   return {
     bankInfo,
     logo,
+    portalLogo,
     whiteLabel,
     customLegalFooter: whiteLabel,
     multipleBankAccounts: whiteLabel,
     requiredPlanForBankInfo: 'essential',
-    requiredPlanForLogo: 'growth',
+    requiredPlanForLogo: 'essential',
+    requiredPlanForPortalLogo: 'growth',
     requiredPlanForWhiteLabel: 'scale',
   };
 }

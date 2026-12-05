@@ -24,8 +24,13 @@ import { PlanDetailModal } from './plan-detail-modal';
 import { cn, formatCLP } from '@/lib/utils';
 import {
   ALL_MODULE_KEYS,
+  ANNUAL_PREPAY_DISCOUNT_PCT,
+  calculateAnnualSavingsClp,
+  calculateAnnualTotalClp,
   calculateCustomPriceClp,
+  calculateEffectiveMonthlyPriceClp,
   DEFAULT_UF_BASELINE_CLP,
+  type BillingCycle,
 } from '@/lib/entitlements';
 import { formatMoney } from '@/lib/finance-core';
 import type { IndustryBlueprint } from '@/lib/industries';
@@ -67,23 +72,48 @@ function getMissingHighlights(plan: SubscriptionPlan): string[] {
   return items.slice(0, 3);
 }
 
+const INDUSTRY_ROI_BENCHMARKS: Record<string, string> = {
+  eventos_banqueteria:
+    'ROI inmediato: evitando un 6% de merma en 1 barra de 100 PAX o 1 flete no cobrado recupera todo el mes.',
+  marketing_audiovisual:
+    'ROI inmediato: cobrando 1 sola ronda extra de edición (scope-creep) o separando pauta pass-through paga el plan.',
+  construccion_arquitectura:
+    'ROI inmediato: evitando 1 error de IVA Crédito (/ 1,19) en $450.000 de materiales recupera la mensualidad completa.',
+  catering_foodservice:
+    'ROI inmediato: controlando 2,5% de merma bruto-a-cocido en un contrato de 400 raciones financia toda la suscripción.',
+  ferias_stands_b2b:
+    'ROI inmediato: detectando a tiempo 1 recargo eléctrico o cuadrilla nocturna en montaje protege más de $180.000.',
+  maestranza_muebles:
+    'ROI inmediato: optimizando el despunte en 2 planchas de acero/melamina y HH de taller recupera el mes completo.',
+  ingenieria_hvac:
+    'ROI inmediato: 1 contrato preventivo SLA trimestral bien costeado con protocolo vacío/N2 cubre todo el año.',
+  consultoria_juridico:
+    'ROI inmediato: facturando 1,2 UF de horas fuera de bolsa mensual (burn-rate) financia el 100% del plan.',
+  turismo_mice:
+    'ROI inmediato: prorrateando 1 Tour Leader liberado y liquidando exención USD sin errores recupera el plan en 1 grupo.',
+};
+
 function getPlanRoiNudge(
   plan: SubscriptionPlan,
-  fullCustomClp: number
+  fullCustomClp: number,
+  industry?: IndustryBlueprint
 ): string {
   if (plan.id === 'free') {
-    return 'Ideal para validar cálculo neto/IVA y márgenes sin tarjeta antes de cotizar en volumen.';
+    return 'Ideal para validar cálculo neto/IVA, retención 15,25% y márgenes sin tarjeta antes de escalar.';
   }
   if (plan.id === 'essential') {
     const daily = Math.round(plan.price_clp / 30);
-    return `Ordena cotizaciones PDF, consolidación, caja SII e inicia con ${plan.ai_calls_limit} IA/mes por ~${formatCLP(daily)}/día.`;
+    return `Emite PDF con su Logo y datos bancarios, Orden Operativa y F29 por ~${formatCLP(daily)}/día.`;
   }
   if (plan.id === 'growth') {
-    return 'Protegiendo 4,5% de margen en un proyecto de $1,6M recuperas el valor mensual completo.';
+    if (industry?.id && INDUSTRY_ROI_BENCHMARKS[industry.id]) {
+      return INDUSTRY_ROI_BENCHMARKS[industry.id];
+    }
+    return 'Protegiendo 4,5% de margen en un proyecto de $1,6M recupera el valor mensual completo.';
   }
   if (plan.id === 'scale') {
     const savings = Math.max(0, fullCustomClp - plan.price_clp);
-    return `Ahorra ${formatCLP(savings)}/mes frente a módulos sueltos, con equipo ilimitado, RBAC y ${plan.ai_calls_limit} IA/mes.`;
+    return `Ahorra ${formatCLP(savings)}/mes frente a módulos sueltos, con equipo ilimitado, RBAC y Marca Blanca 100%.`;
   }
   return plan.tagline;
 }
@@ -103,7 +133,8 @@ interface PlansMatrixProps {
   onSelectCheckout: (
     tier: SubscriptionTier,
     selectedModules: ModuleKey[],
-    simulateSuperAdminPayment?: boolean
+    simulateSuperAdminPayment?: boolean,
+    billingCycle?: BillingCycle
   ) => Promise<void>;
   loadingTier?: string | null;
 }
@@ -124,10 +155,12 @@ export function PlansMatrix({
   loadingTier = null,
 }: PlansMatrixProps) {
   const [selectedModules, setSelectedModules] = useState<ModuleKey[]>(currentModules);
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
   const [detailPlan, setDetailPlan] = useState<SubscriptionPlan | null>(null);
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [visibleCount, setVisibleCount] = useState(3);
   const isObsidian = surface === 'obsidian';
+  const isAnnual = billingCycle === 'annual';
   const touchStartX = useRef<number | null>(null);
 
   useEffect(() => {
@@ -273,7 +306,87 @@ export function PlansMatrix({
   };
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
+      {/* Selector de Modalidad: Pago Mensual vs Pago Anual Prepago (-15%) */}
+      <div
+        data-testid="billing-cycle-toggle"
+        className={cn(
+          'flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border px-4 py-3',
+          isObsidian
+            ? 'border-white/10 bg-white/[0.03]'
+            : 'border-slate-200/85 bg-white/80 shadow-2xs'
+        )}
+      >
+        <div className="space-y-0.5">
+          <p className={cn('text-xs font-semibold', isObsidian ? 'text-[#EEF1F6]' : 'text-slate-900')}>
+            Modalidad de Facturación en CLP Fijo (IVA Incluido)
+          </p>
+          <p className={cn('text-[11px]', isObsidian ? 'text-[#96A1B5]' : 'text-slate-600')}>
+            {isAnnual
+              ? `Pago único por 12 meses con ${ANNUAL_PREPAY_DISCOUNT_PCT}% de descuento directo (equivale a casi 2 meses bonificados).`
+              : 'Cargo mensual predecible en pesos chilenos fijos durante 12 meses, o ahorre 15% pagando el año.'}
+          </p>
+        </div>
+
+        <div
+          role="group"
+          aria-label="Frecuencia de facturación"
+          className={cn(
+            'inline-flex items-center rounded-full p-1 border self-start sm:self-auto shrink-0',
+            isObsidian ? 'border-white/12 bg-[#06070A]/80' : 'border-slate-200 bg-slate-100/90'
+          )}
+        >
+          <button
+            type="button"
+            aria-pressed={!isAnnual}
+            onClick={() => setBillingCycle('monthly')}
+            className={cn(
+              'px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer',
+              !isAnnual
+                ? isObsidian
+                  ? 'bg-[#D8C39E] text-[#06070A] shadow-xs'
+                  : 'bg-[#0F172A] text-[#EDE0C8] shadow-xs'
+                : isObsidian
+                ? 'text-[#96A1B5] hover:text-[#EEF1F6]'
+                : 'text-slate-600 hover:text-slate-900'
+            )}
+          >
+            Mensual
+          </button>
+          <button
+            type="button"
+            aria-pressed={isAnnual}
+            onClick={() => setBillingCycle('annual')}
+            className={cn(
+              'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer',
+              isAnnual
+                ? isObsidian
+                  ? 'bg-[#D8C39E] text-[#06070A] shadow-xs'
+                  : 'bg-[#0F172A] text-[#EDE0C8] shadow-xs'
+                : isObsidian
+                ? 'text-[#96A1B5] hover:text-[#EEF1F6]'
+                : 'text-slate-600 hover:text-slate-900'
+            )}
+          >
+            <span>Anual</span>
+            <span
+              className={cn(
+                'rounded-full px-1.5 py-0.5 text-[10px] font-bold tracking-tight',
+                isAnnual
+                  ? isObsidian
+                    ? 'bg-[#06070A]/15 text-[#06070A]'
+                    : 'bg-[#4FA88B]/25 text-[#A9E0CD]'
+                  : isObsidian
+                  ? 'bg-[#4FA88B]/15 text-[#7FD3B6]'
+                  : 'bg-emerald-100 text-emerald-800'
+              )}
+            >
+              -{ANNUAL_PREPAY_DISCOUNT_PCT}%
+            </span>
+          </button>
+        </div>
+      </div>
+
       {/* Carrusel animado de planes: 1 (móvil) · 2 (tablet) · 3 (desktop) tarjetas visibles */}
       <div
         className="space-y-4 rounded-3xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8C6F42]/60"
@@ -396,7 +509,10 @@ export function PlansMatrix({
               const isRec = Boolean(plan.is_recommended);
               const isBusy = loadingTier === plan.id;
               const missingHighlights = getMissingHighlights(plan);
-              const roiNudge = getPlanRoiNudge(plan, fullCustomClp);
+              const roiNudge = getPlanRoiNudge(plan, fullCustomClp, industry);
+              const displayMonthlyClp = calculateEffectiveMonthlyPriceClp(plan.price_clp, billingCycle);
+              const annualTotalClp = calculateAnnualTotalClp(plan.price_clp);
+              const annualSavingsClp = calculateAnnualSavingsClp(plan.price_clp);
 
               return (
                 <div
@@ -473,6 +589,11 @@ export function PlansMatrix({
 
                   <div className={cn('pt-2 pb-3 border-b', isObsidian ? 'border-white/10' : 'border-slate-200/80')}>
                     <div className="flex items-baseline gap-1.5 flex-wrap">
+                      {isAnnual && plan.price_clp > 0 && (
+                        <span className={cn('text-sm line-through tabular-nums', isObsidian ? 'text-[#646F84]' : 'text-slate-400')}>
+                          {formatCLP(plan.price_clp)}
+                        </span>
+                      )}
                       <span
                         className={cn(
                           'text-3xl font-semibold tabular-nums tracking-tight',
@@ -485,23 +606,34 @@ export function PlansMatrix({
                             : 'text-foreground'
                         )}
                       >
-                        {plan.price_clp === 0 ? '$0' : formatCLP(plan.price_clp)}
+                        {plan.price_clp === 0 ? '$0' : formatCLP(displayMonthlyClp)}
                       </span>
                       <span className={cn('text-xs font-medium', isObsidian ? 'text-[#96A1B5]' : 'text-muted-foreground')}>
                         {plan.price_clp === 0
                           ? '/ mes'
-                          : `/ mes · IVA incl. (~${formatMoney(plan.price_clp, 'UF', DEFAULT_UF_BASELINE_CLP)})`}
+                          : `/ mes · IVA incl. (~${formatMoney(displayMonthlyClp, 'UF', DEFAULT_UF_BASELINE_CLP)})`}
                       </span>
                     </div>
                     {plan.price_clp > 0 && (
-                      <p
-                        className={cn(
-                          'text-[10px] font-semibold tracking-[0.04em] mt-1.5',
-                          isObsidian ? 'text-[#D8C39E]' : 'text-[#7A5F36]'
-                        )}
-                      >
-                        CLP fijo 12 meses · Renovación anual según UF observada
-                      </p>
+                      isAnnual ? (
+                        <p
+                          className={cn(
+                            'text-[11px] font-semibold mt-1.5',
+                            isObsidian ? 'text-[#7FD3B6]' : 'text-[#245A4C]'
+                          )}
+                        >
+                          Facturado anual: {formatCLP(annualTotalClp)} · Ahorra {formatCLP(annualSavingsClp)}/año
+                        </p>
+                      ) : (
+                        <p
+                          className={cn(
+                            'text-[10px] font-semibold tracking-[0.04em] mt-1.5',
+                            isObsidian ? 'text-[#D8C39E]' : 'text-[#7A5F36]'
+                          )}
+                        >
+                          CLP fijo 12 meses · Renovación anual según UF observada
+                        </p>
+                      )
                     )}
                     <p className={cn('text-[11px] mt-2 leading-relaxed', isObsidian ? 'text-[#96A1B5]' : 'text-muted-foreground')}>
                       {plan.description}
@@ -607,7 +739,7 @@ export function PlansMatrix({
                 <Button
                   type="button"
                   disabled={Boolean(loadingTier) || (!isOnboarding && isCurrent && plan.id === 'free')}
-                  onClick={() => onSelectCheckout(plan.id, [])}
+                  onClick={() => onSelectCheckout(plan.id, [], false, billingCycle)}
                   variant={plan.id === 'free' ? 'outline' : 'default'}
                   className={cn(
                     'w-full tactile-press font-semibold gap-2',
@@ -646,7 +778,7 @@ export function PlansMatrix({
                     size="sm"
                     variant="ghost"
                     disabled={Boolean(loadingTier)}
-                    onClick={() => onSelectCheckout(plan.id, [], true)}
+                    onClick={() => onSelectCheckout(plan.id, [], true, billingCycle)}
                     className={cn(
                       'w-full text-[11px] h-7',
                       isObsidian
@@ -717,11 +849,20 @@ export function PlansMatrix({
               <span className="tabular-nums font-medium">{selectedModules.length} módulos</span>
             </div>
             <div className={cn('text-3xl font-semibold tabular-nums', isObsidian ? 'text-[#EDE0C8]' : 'text-[#3B4F66]')}>
-              <AnimatedNumber value={customTotalClp} format="clp" duration={360} />
+              <AnimatedNumber
+                value={calculateEffectiveMonthlyPriceClp(customTotalClp, billingCycle)}
+                format="clp"
+                duration={360}
+              />
               <span className={cn('text-xs font-normal ml-1.5', isObsidian ? 'text-[#96A1B5]' : 'text-muted-foreground')}>
-                / mes
+                / mes{isAnnual ? ` (-${ANNUAL_PREPAY_DISCOUNT_PCT}% anual)` : ''}
               </span>
             </div>
+            {isAnnual && (
+              <p className={cn('text-[11px] font-semibold', isObsidian ? 'text-[#7FD3B6]' : 'text-[#245A4C]')}>
+                Total anual: {formatCLP(calculateAnnualTotalClp(customTotalClp))} · Ahorra {formatCLP(calculateAnnualSavingsClp(customTotalClp))}/año
+              </p>
+            )}
 
             {customExceedsScale && scalePlan && (
               <div
@@ -800,7 +941,7 @@ export function PlansMatrix({
             <Button
               type="button"
               disabled={Boolean(loadingTier)}
-              onClick={() => onSelectCheckout('custom', selectedModules)}
+              onClick={() => onSelectCheckout('custom', selectedModules, false, billingCycle)}
               className={cn(
                 'w-full font-semibold gap-2 tactile-press',
                 isObsidian && 'bg-[#D8C39E] text-[#06070A] hover:bg-[#EDE0C8]'
@@ -820,7 +961,7 @@ export function PlansMatrix({
                 size="sm"
                 variant="ghost"
                 disabled={Boolean(loadingTier)}
-                onClick={() => onSelectCheckout('custom', selectedModules, true)}
+                onClick={() => onSelectCheckout('custom', selectedModules, true, billingCycle)}
                 className={cn(
                   'w-full text-[11px] h-7',
                   isObsidian ? 'text-[#D8C39E] hover:bg-white/6' : 'text-[#4A607A] hover:bg-[#4A607A]/10'
@@ -972,7 +1113,7 @@ export function PlansMatrix({
         onClose={() => setDetailPlan(null)}
         onSelectPlan={(tier) => {
           setDetailPlan(null);
-          onSelectCheckout(tier, []);
+          onSelectCheckout(tier, [], false, billingCycle);
         }}
         onSwitchToRecommended={
           recommendedPlan

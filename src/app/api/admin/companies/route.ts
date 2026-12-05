@@ -83,6 +83,7 @@ const UpdateCompanySchema = z.object({
   tax_regime: z.enum(['afecto_iva', 'sociedad_profesionales', 'exportacion_turismo']).optional(),
   white_label_footer: z.string().trim().max(400).optional().nullable(),
   hide_figura_branding: z.boolean().optional(),
+  require_mfa: z.boolean().optional(),
   secondary_accounts: z.array(SecondaryAccountSchema).max(5).optional(),
 });
 
@@ -348,6 +349,7 @@ export async function PATCH(req: NextRequest) {
       tax_regime,
       white_label_footer,
       hide_figura_branding,
+      require_mfa,
       secondary_accounts,
       ...rawUpdates
     } = parsed.data;
@@ -532,6 +534,7 @@ export async function PATCH(req: NextRequest) {
       tax_regime !== undefined ||
       white_label_footer !== undefined ||
       hide_figura_branding !== undefined ||
+      require_mfa !== undefined ||
       secondary_accounts !== undefined
     ) {
       const saasPatch: Record<string, unknown> = {};
@@ -544,6 +547,7 @@ export async function PATCH(req: NextRequest) {
       if (tax_regime !== undefined) saasPatch.tax_regime = tax_regime;
       if (white_label_footer !== undefined) saasPatch.white_label_footer = white_label_footer;
       if (hide_figura_branding !== undefined) saasPatch.hide_figura_branding = hide_figura_branding;
+      if (require_mfa !== undefined) saasPatch.require_mfa = require_mfa;
       if (secondary_accounts !== undefined) saasPatch.secondary_accounts = secondary_accounts;
 
       const updatedSaas = await updateOrganizationSaasConfig(id, saasPatch as any);

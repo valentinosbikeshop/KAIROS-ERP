@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@supabase/ssr';
 import type { NextRequest } from 'next/server';
+import { EMAIL_MFA_COOKIE_NAME, verifyEmailMfaCookie } from '@/lib/mfa-email-token';
 import { DEFAULT_PLANS } from '@/lib/entitlements';
 import { getNextSantiagoMonthStartIso } from '@/lib/santiago-date';
 import type {
@@ -231,13 +232,19 @@ export async function getAuthenticatedContext(
       return null;
     }
 
-    // Enforce 2FA (AAL2) when the user has a verified MFA factor enrolled
+    // Enforce 2FA (AAL2 or complementary verified Email OTP) when the user has a verified MFA factor enrolled
     const hasVerifiedMfa = Boolean(user.factors?.some((f) => f.status === 'verified'));
     if (hasVerifiedMfa) {
       const { data: aalData, error: aalError } =
         await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (aalError || !aalData || aalData.currentLevel !== 'aal2') {
-        return null;
+        const emailMfaOk = await verifyEmailMfaCookie(
+          req.cookies.get(EMAIL_MFA_COOKIE_NAME)?.value,
+          user.id
+        );
+        if (!emailMfaOk) {
+          return null;
+        }
       }
     }
 

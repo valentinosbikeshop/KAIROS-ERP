@@ -41,6 +41,7 @@ const CheckoutSchema = z.object({
     .optional()
     .default([]),
   simulateSuperAdminPayment: z.boolean().optional().default(false),
+  billingCycle: z.enum(['monthly', 'annual']).optional().default('monthly'),
 });
 
 export async function POST(req: NextRequest) {
@@ -84,7 +85,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { tier, selectedModules, simulateSuperAdminPayment } = parsed.data;
+    const { tier, selectedModules, simulateSuperAdminPayment, billingCycle } = parsed.data;
+    const isAnnualCycle = billingCycle === 'annual';
 
     // 1. Si baja a Plan Gratuito ("Semilla"): activar de inmediato sin borrar ningún dato histórico
     if (tier === 'free') {
@@ -115,7 +117,13 @@ export async function POST(req: NextRequest) {
       activeModuleIds.has(m)
     ) as ModuleKey[];
 
-    const catalogAmountClp = calculateCheckoutAmountClp(tier, uniqueModules, plans, addons);
+    const catalogAmountClp = calculateCheckoutAmountClp(
+      tier,
+      uniqueModules,
+      plans,
+      addons,
+      billingCycle
+    );
 
     if (catalogAmountClp <= 0) {
       return NextResponse.json({ error: 'Monto de suscripción inválido.' }, { status: 400 });
@@ -146,6 +154,7 @@ export async function POST(req: NextRequest) {
     );
     const currentCycleBaseClp =
       !isPlanOrModuleChange &&
+      !isAnnualCycle &&
       hydratedOrg.subscription_locked_price_clp &&
       hydratedOrg.subscription_locked_price_clp > 0
         ? hydratedOrg.subscription_locked_price_clp
@@ -177,7 +186,8 @@ export async function POST(req: NextRequest) {
         ? `Plan A tu Medida (${uniqueModules.length} módulos)`
         : plans.find((p) => p.id === tier)?.name || tier;
 
-    const transactionId = `FIGURA-${ctx.organization.id.slice(0, 8).toUpperCase()}-${Date.now()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const cycleTag = isAnnualCycle ? 'ANNUAL-' : '';
+    const transactionId = `FIGURA-${cycleTag}${ctx.organization.id.slice(0, 8).toUpperCase()}-${Date.now()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
     const origin =
       process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, '') || req.nextUrl.origin;
     const returnUrl = `${origin}/billing?payment=success&tx=${encodeURIComponent(transactionId)}`;
@@ -191,7 +201,8 @@ export async function POST(req: NextRequest) {
     // 3. Simulación controlada exclusiva para SuperAdmin cuando aún no hay llave Khipu en .env
     if (!isKhipuConfigured()) {
       if (simulateSuperAdminPayment && isSuperAdmin) {
-        const periodEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+        const periodDays = isAnnualCycle ? 365 : 30;
+        const periodEnd = new Date(now.getTime() + periodDays * 24 * 60 * 60 * 1000);
 
         await recordBillingPayment({
           organization_id: ctx.organization.id,
@@ -250,8 +261,8 @@ export async function POST(req: NextRequest) {
     // 4. Crear orden de pago real en Khipu API v3 y registrar en ledger sin silenciar errores
     const khipuRes = await createKhipuPayment({
       amountClp,
-      subject: `FIGURA — Suscripción Mensual: ${planName}`,
-      body: `Renovación mensual (${ctx.organization.name}) · Plan ${planName}. CLP fijo 12 meses con renovación anual ajustada por UF observada (Ref. UF $${currentUfRate.toLocaleString('es-CL')}). Acceso inmediato tras confirmación bancaria Khipu.`,
+      subject: `FIGURA — Suscripción ${isAnnualCycle ? 'Anual (-15%)' : 'Mensual'}: ${planName}`,
+      body: `Suscripción ${isAnnualCycle ? 'anual prepago (-15% bonificado, 365 días)' : 'mensual'} (${ctx.organization.name}) · Plan ${planName}. CLP fijo 12 meses con renovación anual ajustada por UF observada (Ref. UF $${currentUfRate.toLocaleString('es-CL')}). Acceso inmediato tras confirmación bancaria Khipu.`,
       transactionId,
       returnUrl,
       cancelUrl,

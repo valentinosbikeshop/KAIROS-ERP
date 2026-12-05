@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { updateSession } from '@/lib/supabase/middleware';
 import { DUO_ORG_SLUG } from '@/lib/constants';
+import { EMAIL_MFA_COOKIE_NAME, verifyEmailMfaCookie } from '@/lib/mfa-email-token';
 
 function isPublicPagePath(pathname: string): boolean {
   return (
@@ -90,14 +91,21 @@ export async function middleware(request: NextRequest) {
       return supabaseResponse;
     }
 
-    // Check if authenticated user still needs to complete 2FA (TOTP AAL2)
+    // Check if authenticated user still needs to complete 2FA (TOTP AAL2 or complementary Email OTP)
+    let hasVerifiedMfa = false;
     let requiresMfaVerification = false;
     if (supabase && user && Array.isArray(user.factors)) {
-      const hasVerifiedMfa = user.factors.some((f: any) => f.status === 'verified');
+      hasVerifiedMfa = user.factors.some((f: any) => f.status === 'verified');
       if (hasVerifiedMfa) {
         const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
         if (!aalData || aalData.currentLevel !== 'aal2') {
-          requiresMfaVerification = true;
+          const emailMfaOk = await verifyEmailMfaCookie(
+            request.cookies.get(EMAIL_MFA_COOKIE_NAME)?.value,
+            user.id
+          );
+          if (!emailMfaOk) {
+            requiresMfaVerification = true;
+          }
         }
       }
     }
@@ -179,6 +187,20 @@ export async function middleware(request: NextRequest) {
           if (!isOnboardingRoute && (profile.role === 'owner' || profile.role === 'admin')) {
             return redirectWithCookies(new URL('/onboarding', request.url), supabaseResponse);
           }
+        }
+
+        // Enforce mandatory 2FA enrollment when required by company policy
+        const orgRequiresMfa =
+          !isDemo &&
+          !isPendingOrUnassigned &&
+          Boolean(
+            org?.require_mfa !== undefined
+              ? org.require_mfa
+              : org?.bank_info?.__saas_config?.require_mfa
+          );
+        const isSecurityRoute = pathname === '/security';
+        if (orgRequiresMfa && !hasVerifiedMfa && !isSecurityRoute && !isOnboardingRoute) {
+          return redirectWithCookies(new URL('/security?mfa_required=1', request.url), supabaseResponse);
         }
 
         if (pathname.startsWith('/governance')) {

@@ -81,11 +81,16 @@ function PlanesContent({
 
   const handleSelectPlanBeforeRegister = async (
     tier: SubscriptionTier,
-    selectedModules: ModuleKey[]
+    selectedModules: ModuleKey[],
+    _simulateSuperAdmin?: boolean,
+    billingCycle?: 'monthly' | 'annual'
   ) => {
     const params = new URLSearchParams();
     params.set('plan', tier);
     params.set('industry', blueprint.id);
+    if (billingCycle === 'annual') {
+      params.set('cycle', 'annual');
+    }
     if (selectedModules.length > 0) {
       params.set('modules', selectedModules.join(','));
     }

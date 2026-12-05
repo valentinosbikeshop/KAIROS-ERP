@@ -28,7 +28,11 @@ interface TotpFactor {
   created_at: string;
 }
 
-export function MfaSettingsCard() {
+interface MfaSettingsCardProps {
+  onEnrolled?: () => void;
+}
+
+export function MfaSettingsCard({ onEnrolled }: MfaSettingsCardProps = {}) {
   const supabase = createClient();
   const [loading, setLoading] = useState(true);
   const [verifiedFactors, setVerifiedFactors] = useState<TotpFactor[]>([]);
@@ -144,6 +148,7 @@ export function MfaSettingsCard() {
         message: 'Verificación en Dos Pasos (2FA) activada correctamente. Su cuenta está protegida con nivel AAL2.',
       });
       await loadMfaState();
+      onEnrolled?.();
     } catch (err: any) {
       setFeedback({ type: 'error', message: err.message || 'No se pudo verificar el código.' });
     } finally {

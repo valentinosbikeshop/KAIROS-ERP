@@ -17,6 +17,7 @@ import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import { ROLE_METADATA } from '@/lib/rbac';
 import { formatSantiagoLocaleDateTime } from '@/lib/santiago-date';
 import { MfaSettingsCard } from '@/components/auth/mfa-settings-card';
+import { OrgMfaPolicyCard } from '@/components/auth/org-mfa-policy-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -31,9 +32,20 @@ export default function SecurityPage() {
   const [lastSignInAt, setLastSignInAt] = useState<string | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
   const [revokingScope, setRevokingScope] = useState<'others' | 'global' | null>(null);
+  const [mfaRequiredBanner, setMfaRequiredBanner] = useState(false);
+  const [mfaJustEnrolled, setMfaJustEnrolled] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null
   );
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('mfa_required') === '1') {
+        setMfaRequiredBanner(true);
+      }
+    }
+  }, []);
 
   const loadSessionSecurity = useCallback(async () => {
     if (isDemo) {
@@ -151,7 +163,47 @@ export default function SecurityPage() {
         </Card>
       ) : (
         <>
-          <MfaSettingsCard />
+          {mfaRequiredBanner && !mfaJustEnrolled && (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 flex items-start gap-3">
+              <LockKeyhole className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-1 text-sm">
+                <p className="font-semibold text-foreground">
+                  Configuración 2FA obligatoria para continuar
+                </p>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  La política de seguridad de <strong>{organization?.name || 'su empresa'}</strong> exige activar la Verificación en Dos Pasos (2FA) antes de ingresar al ERP. Presione <strong>Activar 2FA Ahora</strong> abajo y escanee el código QR con Google Authenticator, Authy o Microsoft Authenticator.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {mfaRequiredBanner && mfaJustEnrolled && (
+            <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3 text-sm">
+                <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold text-foreground">¡2FA activado con éxito!</p>
+                  <p className="text-xs text-muted-foreground">
+                    Su cuenta ya cumple con la política de seguridad corporativa. Puede ingresar al ERP ahora.
+                  </p>
+                </div>
+              </div>
+              <Link href="/dashboard">
+                <Button size="sm" className="shrink-0">
+                  Continuar al Dashboard
+                </Button>
+              </Link>
+            </div>
+          )}
+
+          <MfaSettingsCard
+            onEnrolled={() => {
+              setMfaJustEnrolled(true);
+              loadSessionSecurity();
+            }}
+          />
+
+          <OrgMfaPolicyCard />
 
           {/* Active Session & Device Controls */}
           <Card>

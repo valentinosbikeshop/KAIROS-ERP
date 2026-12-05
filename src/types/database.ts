@@ -83,6 +83,7 @@ export type OrganizationSaasConfig = {
   usd_rate_clp?: number;
   white_label_footer?: string | null;
   hide_figura_branding?: boolean;
+  require_mfa?: boolean;
   secondary_accounts?: Array<{
     banco?: string;
     tipo_cuenta?: string;
@@ -158,6 +159,7 @@ export type Organization = {
   usd_rate_clp?: number;
   white_label_footer?: string | null;
   hide_figura_branding?: boolean;
+  require_mfa?: boolean;
   secondary_accounts?: Array<{
     banco?: string;
     tipo_cuenta?: string;

@@ -15,26 +15,39 @@ export interface DrawnPdfLogoResult {
 }
 
 /**
- * Strict entitlement check for rendering an organization's own logo in PDFs and /q portal.
- * Enforces Crecimiento Inteligente IA (`growth`), Corporativo & Escala (`scale`),
- * `mod_team_branding`, `isExempt` (DUO Producciones), or equivalent custom module bundle,
- * without leaking logos onto Demo `free` or `essential` plans.
+ * Strict entitlement check for rendering an organization's own logo in PDFs vs /q portal.
+ * - `pdf` (default): Enabled from Operación Esencial (`essential`), `growth`, `scale`,
+ *   `mod_pdf_quotes`, `mod_team_branding`, or `isExempt` (DUO Producciones).
+ * - `portal`: Reserved for Crecimiento Inteligente IA (`growth`), Corporativo & Escala (`scale`),
+ *   `mod_team_branding`, `isExempt`, or equivalent custom module bundle (`mod_pdf_quotes` + `mod_analytics_excel`).
  */
 export function canRenderOrgLogo(
   entitlements: Pick<
     ResolvedEntitlements,
     'isExempt' | 'isExpiredLock' | 'effectiveTier' | 'modules'
-  > | null | undefined
+  > | null | undefined,
+  surface: 'pdf' | 'portal' = 'pdf'
 ): boolean {
   if (!entitlements) return false;
   if (entitlements.isExempt) return true;
   if (entitlements.isExpiredLock) return false;
+
+  if (surface === 'portal') {
+    return (
+      entitlements.effectiveTier === 'growth' ||
+      entitlements.effectiveTier === 'scale' ||
+      Boolean(entitlements.modules?.mod_team_branding) ||
+      (Boolean(entitlements.modules?.mod_pdf_quotes) &&
+        Boolean(entitlements.modules?.mod_analytics_excel))
+    );
+  }
+
   return (
+    entitlements.effectiveTier === 'essential' ||
     entitlements.effectiveTier === 'growth' ||
     entitlements.effectiveTier === 'scale' ||
-    Boolean(entitlements.modules?.mod_team_branding) ||
-    (Boolean(entitlements.modules?.mod_pdf_quotes) &&
-      Boolean(entitlements.modules?.mod_analytics_excel))
+    Boolean(entitlements.modules?.mod_pdf_quotes) ||
+    Boolean(entitlements.modules?.mod_team_branding)
   );
 }
 

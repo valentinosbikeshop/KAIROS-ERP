@@ -15,7 +15,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
-import { Loader2, KeyRound, ArrowLeft } from 'lucide-react';
+import { Loader2, KeyRound, ArrowLeft, Mail, Smartphone } from 'lucide-react';
 import { FiguraLogo } from '@/components/ui/figura-logo';
 
 export function LoginForm() {
@@ -27,6 +27,10 @@ export function LoginForm() {
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState('');
+  const [mfaMethod, setMfaMethod] = useState<'totp' | 'email'>('totp');
+  const [emailOtpSent, setEmailOtpSent] = useState(false);
+  const [emailOtpSending, setEmailOtpSending] = useState(false);
+  const [maskedMfaEmail, setMaskedMfaEmail] = useState<string | null>(null);
 
   useEffect(() => {
     // Aislamiento Auth vs Demo: la pantalla de acceso nunca opera sobre el sandbox.
@@ -66,6 +70,9 @@ export function LoginForm() {
         if (verifiedTotp) {
           setMfaFactorId(verifiedTotp.id);
           setMfaCode('');
+          setMfaMethod('totp');
+          setEmailOtpSent(false);
+          setMaskedMfaEmail(null);
           return;
         }
       }
@@ -79,25 +86,63 @@ export function LoginForm() {
     }
   };
 
+  const handleSendEmailOtp = async () => {
+    setEmailOtpSending(true);
+    setError(null);
+    setInfoMessage(null);
+    try {
+      const res = await fetch('/api/auth/mfa-email/send', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'No se pudo enviar el código al correo.');
+      }
+      setMfaMethod('email');
+      setEmailOtpSent(true);
+      setMaskedMfaEmail(data.maskedEmail || email);
+      setMfaCode('');
+      setInfoMessage(`Enviamos un código de 6 dígitos a ${data.maskedEmail || email}. Revise su bandeja o spam.`);
+    } catch (err: any) {
+      setError(err.message || 'No se pudo enviar el código al correo.');
+    } finally {
+      setEmailOtpSending(false);
+    }
+  };
+
   const handleVerifyMfa = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!mfaFactorId) return;
 
     const cleanCode = mfaCode.replace(/\D/g, '');
-    if (cleanCode.length !== 6) {
-      setError('Ingresa los 6 dígitos de tu app autenticadora.');
+    if (cleanCode.length < 6) {
+      setError(
+        mfaMethod === 'email'
+          ? 'Ingresa el código de 6 dígitos enviado a tu correo.'
+          : 'Ingresa los 6 dígitos de tu app autenticadora.'
+      );
       return;
     }
 
     setLoading(true);
     setError(null);
     try {
-      const { error: mfaError } = await supabase.auth.mfa.challengeAndVerify({
-        factorId: mfaFactorId,
-        code: cleanCode,
-      });
-      if (mfaError) {
-        throw new Error('Código 2FA incorrecto o expirado.');
+      if (mfaMethod === 'email') {
+        const res = await fetch('/api/auth/mfa-email/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: cleanCode }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Código de correo incorrecto o expirado.');
+        }
+      } else {
+        const { error: mfaError } = await supabase.auth.mfa.challengeAndVerify({
+          factorId: mfaFactorId,
+          code: cleanCode,
+        });
+        if (mfaError) {
+          throw new Error('Código 2FA incorrecto o expirado.');
+        }
       }
 
       window.location.assign('/dashboard');
@@ -110,11 +155,16 @@ export function LoginForm() {
   };
 
   const handleCancelMfa = async () => {
+    await fetch('/api/auth/mfa-email/verify', { method: 'DELETE' }).catch(() => {});
     await supabase.auth.signOut();
     setMfaFactorId(null);
     setMfaCode('');
+    setMfaMethod('totp');
+    setEmailOtpSent(false);
+    setMaskedMfaEmail(null);
     setPassword('');
     setError(null);
+    setInfoMessage(null);
   };
 
   const handleResetPassword = async () => {
@@ -144,7 +194,7 @@ export function LoginForm() {
     }
   };
 
-  const busy = loading;
+  const busy = loading || emailOtpSending;
 
   return (
     <div className="space-y-4 w-full animate-reveal-up">
@@ -166,34 +216,49 @@ export function LoginForm() {
                   {error}
                 </div>
               )}
-              <div className="p-3.5 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-800 flex items-start gap-2.5">
-                <KeyRound className="h-4 w-4 text-[#8C6F42] shrink-0 mt-0.5" />
-                <span>
-                  Cuenta protegida con Verificación en Dos Pasos (2FA). Ingresa el código de 6 dígitos de tu app autenticadora para <strong>{email}</strong>.
-                </span>
-              </div>
+              {infoMessage && (
+                <div className="p-3 text-sm font-medium text-emerald-700 bg-emerald-50 rounded-md border border-emerald-200">
+                  {infoMessage}
+                </div>
+              )}
+
+              {mfaMethod === 'totp' ? (
+                <div className="p-3.5 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-800 flex items-start gap-2.5">
+                  <KeyRound className="h-4 w-4 text-[#8C6F42] shrink-0 mt-0.5" />
+                  <span className="leading-relaxed">
+                    Cuenta protegida con Verificación en Dos Pasos (2FA). Abre{' '}
+                    <strong>Google Authenticator, Authy o Microsoft Authenticator</strong> e ingresa el código de 6 dígitos para{' '}
+                    <strong>{email}</strong>{' '}
+                    <span className="text-slate-600">(este código no se envía por correo)</span>.
+                  </span>
+                </div>
+              ) : null}
+
               <div className="space-y-2">
-                <Label htmlFor="mfaCode">Código 2FA (6 dígitos)</Label>
+                <Label htmlFor="mfaCode">
+                  {mfaMethod === 'email' ? 'Código enviado al correo (6 dígitos)' : 'Código 2FA de App Autenticadora (6 dígitos)'}
+                </Label>
                 <Input
                   id="mfaCode"
                   type="text"
                   inputMode="numeric"
                   autoComplete="one-time-code"
                   autoFocus
-                  maxLength={6}
+                  maxLength={8}
                   placeholder="000000"
                   value={mfaCode}
-                  onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
                   required
                   disabled={busy}
                   className="text-center font-mono text-xl tracking-[0.45em] focus-visible:ring-primary"
                 />
               </div>
             </CardContent>
-            <CardFooter className="flex flex-col space-y-3">
+            <CardFooter className="flex flex-col space-y-2.5">
               <Button type="submit" className="w-full bg-[#0F172A] text-[#EDE0C8] hover:bg-[#1E293B]" disabled={busy}>
                 {loading ? 'Verificando...' : 'Confirmar Acceso'}
               </Button>
+
               <Button
                 type="button"
                 variant="ghost"
