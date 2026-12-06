@@ -253,7 +253,10 @@ export async function logAudit(
         // Ignorar
       }
 
-      const id = `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const id =
+        typeof globalThis !== 'undefined' && globalThis.crypto?.randomUUID
+          ? `audit-${globalThis.crypto.randomUUID()}`
+          : `audit-${Date.now()}`;
       appendLocalDemoAuditLog({
         id,
         organization_id: demoOrgId,

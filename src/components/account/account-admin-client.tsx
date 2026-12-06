@@ -527,7 +527,7 @@ export function AccountAdminClient() {
           const { rawText, fileType, fallbackMode } = await extractDemoFileText(f);
           const styleProfile = extractQuoteStyleDeterministic(rawText, f.name, name || organization?.name);
           newRecords.push({
-            id: `demo-ex-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            id: `demo-ex-${globalThis.crypto.randomUUID()}`,
             name: f.name,
             fileType,
             rawText,

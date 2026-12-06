@@ -18,7 +18,7 @@ import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { FiguraLogo } from '@/components/ui/figura-logo';
-import { Building2, KeyRound, Sparkles, ArrowLeft } from 'lucide-react';
+import { Building2, KeyRound, Sparkles, ArrowLeft, ShieldCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 type RegisterMode = 'owner' | 'invite';
@@ -49,6 +49,14 @@ export function RegisterForm() {
   const [inviteCode, setInviteCode] = useState((urlInvite || '').toUpperCase());
   const [acceptLegalTerms, setAcceptLegalTerms] = useState(false);
   const [pendingEmailVerification, setPendingEmailVerification] = useState(false);
+  const [postVerifyPath, setPostVerifyPath] = useState<'/onboarding' | '/dashboard'>('/onboarding');
+  const [invitePreview, setInvitePreview] = useState<{
+    status: 'idle' | 'checking' | 'valid' | 'invalid';
+    organizationName?: string;
+    maskedEmail?: string;
+    role?: string;
+    error?: string;
+  }>({ status: 'idle' });
   const [otpCode, setOtpCode] = useState('');
   const [resendingOtp, setResendingOtp] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -59,6 +67,60 @@ export function RegisterForm() {
     // Aislamiento Auth vs Demo: el registro nunca opera sobre el sandbox.
     disableLocalDemoMode();
   }, []);
+
+  useEffect(() => {
+    if (mode !== 'invite') {
+      setInvitePreview({ status: 'idle' });
+      return;
+    }
+    const clean = inviteCode.trim().toUpperCase();
+    if (!clean) {
+      setInvitePreview({ status: 'idle' });
+      return;
+    }
+    if (!/^FINV-[0-9A-F]{48}$/.test(clean)) {
+      if (clean.length >= 6) {
+        setInvitePreview({
+          status: 'invalid',
+          error:
+            'Formato de token inválido. Los códigos compartidos antiguos fueron deshabilitados; solicite un enlace personal FINV- de un solo uso.',
+        });
+      } else {
+        setInvitePreview({ status: 'idle' });
+      }
+      return;
+    }
+
+    let cancelled = false;
+    setInvitePreview({ status: 'checking' });
+    fetch(`/api/auth/redeem-invite?token=${encodeURIComponent(clean)}`)
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (cancelled) return;
+        if (res.ok && data?.valid) {
+          setInvitePreview({
+            status: 'valid',
+            organizationName: data.organizationName,
+            maskedEmail: data.maskedEmail,
+            role: data.role,
+          });
+        } else {
+          setInvitePreview({
+            status: 'invalid',
+            error: data?.error || 'Este token de invitación no es válido, expiró o ya fue utilizado.',
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setInvitePreview({ status: 'invalid', error: 'No se pudo validar el token de invitación.' });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, inviteCode]);
 
   useEffect(() => {
     if (urlPlan || urlIndustry || urlModules || searchParams.get('cycle')) {
@@ -134,6 +196,7 @@ export function RegisterForm() {
             type: 'signup',
             email: email.trim().toLowerCase(),
           }).catch(() => {});
+          setPostVerifyPath('/onboarding');
           setPendingEmailVerification(true);
           setSuccessMessage(
             `Enviamos un código de verificación a ${email.trim().toLowerCase()}. Ingrésalo abajo para activar tu empresa.`
@@ -156,26 +219,57 @@ export function RegisterForm() {
         return;
       }
 
-      const { error: signUpError } = await supabase.auth.signUp({
-        email: email.trim(),
-        password,
-        options: {
-          data: {
-            invite_code: inviteCode.trim().toUpperCase() || null,
-          },
-        },
-      });
-
-      if (signUpError) {
-        throw signUpError;
+      const cleanInvite = inviteCode.trim().toUpperCase();
+      if (!/^FINV-[0-9A-F]{48}$/.test(cleanInvite)) {
+        setError(
+          'Token de invitación inválido. Solicita un enlace personal FINV- de un solo uso al administrador de tu empresa.'
+        );
+        setLoading(false);
+        return;
       }
 
-      setSuccessMessage(
-        'Registro exitoso. Tu cuenta quedará pendiente hasta que el administrador de tu empresa apruebe tu acceso.'
-      );
-      setTimeout(() => {
-        window.location.assign('/dashboard');
-      }, 2500);
+      const redeemRes = await fetch('/api/auth/redeem-invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: cleanInvite,
+          email: email.trim().toLowerCase(),
+          password,
+          fullName: fullName.trim() || undefined,
+          acceptLegalTerms: true,
+          termsVersion: '2026-12',
+        }),
+      });
+
+      const redeemData = await redeemRes.json().catch(() => ({}));
+      if (!redeemRes.ok) {
+        throw new Error(redeemData.error || 'No se pudo canjear la invitación.');
+      }
+
+      if (redeemData.requiresEmailVerification) {
+        await supabase.auth.resend({
+          type: 'signup',
+          email: email.trim().toLowerCase(),
+        }).catch(() => {});
+        setPostVerifyPath('/dashboard');
+        setPendingEmailVerification(true);
+        setSuccessMessage(
+          `Invitación validada. Enviamos un código de verificación a ${email.trim().toLowerCase()} para activar tu acceso.`
+        );
+        setLoading(false);
+        return;
+      }
+
+      const { error: signInInviteErr } = await supabase.auth.signInWithPassword({
+        email: email.trim().toLowerCase(),
+        password,
+      });
+      if (signInInviteErr) {
+        throw signInInviteErr;
+      }
+
+      setSuccessMessage('Acceso activado correctamente. Ingresando al entorno...');
+      window.location.assign('/dashboard');
     } catch (err: any) {
       setError(err.message || 'Error al registrarse');
     } finally {
@@ -215,7 +309,7 @@ export function RegisterForm() {
         password,
       });
       if (signInErr) throw signInErr;
-      window.location.assign('/onboarding');
+      window.location.assign(postVerifyPath);
     } catch (err: any) {
       setError(err.message || 'No se pudo verificar el correo.');
       setLoading(false);
@@ -425,21 +519,56 @@ export function RegisterForm() {
           </div>
 
           {mode === 'invite' && (
-            <div className="space-y-1.5">
-              <Label htmlFor="inviteCode">Código de Empresa *</Label>
-              <Input
-                id="inviteCode"
-                type="text"
-                placeholder="Ej. EMPRESA-2026"
-                value={inviteCode}
-                onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                required
-                disabled={loading}
-                className="uppercase font-mono"
-              />
-              <p className="text-[11px] text-slate-500">
-                Solicita este código al administrador de tu organización.
-              </p>
+            <div className="space-y-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="fullNameInvite">Tu Nombre Completo (Opcional)</Label>
+                <Input
+                  id="fullNameInvite"
+                  type="text"
+                  placeholder="Ej. Rodrigo Soto"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  disabled={loading}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="inviteCode">Token de Invitación Personal (Uso Único) *</Label>
+                <Input
+                  id="inviteCode"
+                  type="text"
+                  placeholder="FINV-..."
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                  required
+                  disabled={loading}
+                  className="uppercase font-mono text-xs"
+                />
+                <p className="text-[11px] text-slate-500">
+                  Enlace personal de un solo uso emitido para tu correo por el administrador.
+                </p>
+              </div>
+              {invitePreview.status === 'checking' && (
+                <div className="p-2.5 rounded-lg border bg-muted/40 text-xs text-muted-foreground">
+                  Verificando validez criptográfica del token...
+                </div>
+              )}
+              {invitePreview.status === 'valid' && (
+                <div className="p-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-xs text-emerald-800 space-y-0.5">
+                  <div className="font-semibold flex items-center gap-1.5">
+                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                    Invitación verificada: {invitePreview.organizationName}
+                  </div>
+                  <p className="text-[11px]">
+                    Correo autorizado: <strong>{invitePreview.maskedEmail}</strong> · Rol:{' '}
+                    <strong>{invitePreview.role}</strong>
+                  </p>
+                </div>
+              )}
+              {invitePreview.status === 'invalid' && invitePreview.error && (
+                <div className="p-2.5 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+                  {invitePreview.error}
+                </div>
+              )}
             </div>
           )}
 

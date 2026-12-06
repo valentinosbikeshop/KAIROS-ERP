@@ -127,7 +127,7 @@ function buildLocalDemoAuthenticatedContext(req: NextRequest): AuthenticatedCont
       id: demoOrgId,
       name: demoMeta.name,
       slug: demoMeta.slug,
-      invite_code: 'FIGURA-DEMO-2026',
+      invite_code: '',
       legal_name: demoMeta.name,
       rut: '76.890.123-6',
       subtitle: 'SANDBOX LOCAL',
@@ -208,7 +208,7 @@ export async function ensureFiguraHqOrganization(
     .insert({
       name: 'FIGURA SpA',
       slug: FIGURA_HQ_ORG_SLUG,
-      invite_code: 'FIGURA-HQ-2026',
+      invite_code: `LOCKED-${Array.from(globalThis.crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase()}`,
       legal_name: 'FIGURA SpA',
       subtitle: 'ARQUITECTURA FINANCIERA SAAS · CENTRO DE COMANDO',
       location: 'Santiago, Chile',

@@ -24,7 +24,9 @@ import {
   FileText,
   Percent,
   UserPlus,
-  RefreshCw,
+  MailCheck,
+  Clock,
+  Ban,
 } from 'lucide-react';
 import { PlansAdminTab } from '@/components/governance/plans-admin-tab';
 import { AuditLogsTab } from '@/components/governance/audit-logs-tab';
@@ -95,6 +97,20 @@ interface SeatSummary {
   tier: string;
 }
 
+interface InvitationRow {
+  id: string;
+  organization_id: string;
+  invited_email: string;
+  role: ProfileRole;
+  token_hint: string;
+  status: 'pending' | 'redeeming' | 'accepted' | 'revoked' | 'expired';
+  expires_at: string;
+  created_by_email: string | null;
+  used_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+}
+
 function GovernancePageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -114,6 +130,7 @@ function GovernancePageInner() {
 
   const [companies, setCompanies] = useState<CompanyRow[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
+  const [invitations, setInvitations] = useState<InvitationRow[]>([]);
   const [seatSummary, setSeatSummary] = useState<SeatSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
@@ -139,7 +156,6 @@ function GovernancePageInner() {
     contact_email: '',
     contact_phone: '',
     logo_url: '',
-    invite_code: '',
     seedStarterCatalog: true,
     adminEmail: '',
     adminPassword: '',
@@ -147,11 +163,21 @@ function GovernancePageInner() {
 
   // Invite / Create user dialog state
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteDialogMode, setInviteDialogMode] = useState<'token' | 'direct'>('token');
   const [inviting, setInviting] = useState(false);
+  const [issuedInviteSecret, setIssuedInviteSecret] = useState<{
+    email: string;
+    role: ProfileRole;
+    inviteUrl: string;
+    inviteToken: string;
+    expiresAt: string;
+    emailDeliveryStatus: string;
+  } | null>(null);
   const [inviteForm, setInviteForm] = useState({
     email: '',
     full_name: '',
     password: '',
+    ttlHours: 72,
     role: 'comercial' as ProfileRole,
     organization_id: '',
   });
@@ -232,13 +258,17 @@ function GovernancePageInner() {
 
     setLoading(true);
     try {
-      const requests: Promise<Response>[] = [fetch('/api/admin/users')];
+      const requests: Promise<Response>[] = [
+        fetch('/api/admin/users'),
+        fetch('/api/admin/invitations'),
+      ];
       if (isSuperAdmin) {
         requests.push(fetch('/api/admin/companies'));
       }
 
-      const [usersRes, companiesRes] = await Promise.all(requests);
+      const [usersRes, invitationsRes, companiesRes] = await Promise.all(requests);
       const usersJson = await usersRes.json().catch(() => ({}));
+      const invitationsJson = await invitationsRes.json().catch(() => ({}));
       const errorMessages: string[] = [];
 
       if (usersRes.ok) {
@@ -258,6 +288,10 @@ function GovernancePageInner() {
         setPendingRoleChoice(roleDefaults);
       } else {
         errorMessages.push(usersJson.error || `Error cargando usuarios (${usersRes.status}).`);
+      }
+
+      if (invitationsRes.ok) {
+        setInvitations(invitationsJson.invitations || []);
       }
 
       if (companiesRes) {
@@ -298,51 +332,39 @@ function GovernancePageInner() {
     }
   };
 
-  const handleRegenerateInviteCode = async () => {
-    if (!organization) return;
-    if (
-      !window.confirm(
-        '¿Desea generar un nuevo código de invitación? El código anterior dejará de vincular nuevos registros.'
-      )
-    ) {
+  const openInviteModalForOrg = (targetOrgId?: string) => {
+    setIssuedInviteSecret(null);
+    setInviteDialogMode('token');
+    setInviteForm((prev) => ({
+      ...prev,
+      email: '',
+      full_name: '',
+      password: '',
+      ttlHours: 72,
+      organization_id: targetOrgId || prev.organization_id || '',
+    }));
+    setInviteOpen(true);
+  };
+
+  const handleRevokeInvitation = async (invitationId: string) => {
+    if (!window.confirm('¿Revocar esta invitación? El enlace quedará invalidado de inmediato.')) {
       return;
     }
-
-    setActionLoadingId('regen-invite');
+    setActionLoadingId(`revoke-${invitationId}`);
     setFeedback(null);
-    const randomSuffix = Math.random().toString(36).substring(2, 8).toUpperCase();
-    const prefix = (organization.name || 'EMP')
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, '')
-      .slice(0, 5) || 'EMP';
-    const nextCode = `${prefix}-${randomSuffix}`;
-
     try {
-      const res = await fetch('/api/admin/companies', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: organization.id, invite_code: nextCode }),
+      const res = await fetch(`/api/admin/invitations?id=${encodeURIComponent(invitationId)}`, {
+        method: 'DELETE',
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setFeedback({ type: 'error', message: data.error || 'No se pudo regenerar el código.' });
+        setFeedback({ type: 'error', message: data.error || 'No se pudo revocar la invitación.' });
         return;
       }
-      await logAudit({
-        action: 'policy_change',
-        entityType: 'organization',
-        entityId: organization.id,
-        entityLabel: 'Regeneración código de invitación',
-        before: { invite_code: organization.invite_code },
-        after: { invite_code: nextCode },
-        organizationId: organization.id,
-        actor: { id: profile?.id, email: profile?.email, role: profile?.role },
-      });
-      window.dispatchEvent(new Event('figura:org-updated'));
-      setFeedback({ type: 'success', message: `Nuevo código de invitación activo: ${nextCode}` });
+      setFeedback({ type: 'success', message: 'Invitación revocada e invalidada correctamente.' });
       await fetchGovernanceData();
     } catch {
-      setFeedback({ type: 'error', message: 'Error de red al regenerar el código.' });
+      setFeedback({ type: 'error', message: 'Error de red al revocar la invitación.' });
     } finally {
       setActionLoadingId(null);
     }
@@ -434,7 +456,6 @@ function GovernancePageInner() {
         contact_email: '',
         contact_phone: '',
         logo_url: '',
-        invite_code: '',
         seedStarterCatalog: true,
         adminEmail: '',
         adminPassword: '',
@@ -449,6 +470,49 @@ function GovernancePageInner() {
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (inviteDialogMode === 'token') {
+      setInviting(true);
+      setFeedback(null);
+      try {
+        const res = await fetch('/api/admin/invitations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: inviteForm.email.trim(),
+            role: inviteForm.role,
+            ttlHours: inviteForm.ttlHours,
+            ...(isSuperAdmin && inviteForm.organization_id
+              ? { organization_id: inviteForm.organization_id }
+              : {}),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setFeedback({ type: 'error', message: data.error || 'No se pudo emitir la invitación.' });
+          return;
+        }
+        setIssuedInviteSecret({
+          email: inviteForm.email.trim().toLowerCase(),
+          role: inviteForm.role,
+          inviteUrl: data.inviteUrl,
+          inviteToken: data.inviteToken,
+          expiresAt: data.invitation?.expires_at,
+          emailDeliveryStatus: data.emailDeliveryStatus || 'skipped',
+        });
+        setFeedback({
+          type: 'success',
+          message: `Invitación de uso único emitida para ${inviteForm.email.trim().toLowerCase()}.`,
+        });
+        await fetchGovernanceData();
+      } catch {
+        setFeedback({ type: 'error', message: 'Error de conexión al emitir la invitación.' });
+      } finally {
+        setInviting(false);
+      }
+      return;
+    }
+
     if (inviteForm.password.length < 8) {
       setFeedback({
         type: 'error',
@@ -484,6 +548,7 @@ function GovernancePageInner() {
         email: '',
         full_name: '',
         password: '',
+        ttlHours: 72,
         role: assignableRoles[assignableRoles.length - 1]?.value || 'member',
         organization_id: '',
       });
@@ -673,11 +738,6 @@ function GovernancePageInner() {
   const seatLimitReached =
     !isSuperAdmin && maxUsersLimit !== null && orgActiveUsersCount >= maxUsersLimit;
 
-  const inviteUrl =
-    typeof window !== 'undefined' && organization?.invite_code
-      ? `${window.location.origin}/register?invite=${encodeURIComponent(organization.invite_code)}`
-      : '';
-
   if (isSuperAdmin && tabParam === 'plans') {
     return (
       <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
@@ -794,8 +854,8 @@ function GovernancePageInner() {
         </div>
       )}
 
-      {/* Company Invite Code & Branding Quick Banner (Hidden in FIGURA SpA HQ) */}
-      {organization?.invite_code && !organization.is_demo && !isHqOrg && (
+      {/* Zero-Trust Single-Use Invitation Banner (Hidden in FIGURA SpA HQ) */}
+      {organization && !organization.is_demo && !isHqOrg && (
         <Card className="border-primary/20 bg-primary/5">
           <CardContent className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -803,15 +863,18 @@ function GovernancePageInner() {
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <p className="text-sm font-semibold">
-                    Invitación Privada de {organization.name}
+                    Invitaciones Criptográficas de {organization.name}
                   </p>
                   <Badge variant="outline" className="text-[11px] font-mono">
                     Cupos activos: {orgActiveUsersCount}
                     {maxUsersLimit !== null ? ` / ${maxUsersLimit}` : ' / Ilimitados'}
                   </Badge>
+                  <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-[10px]">
+                    Zero-Trust · Uso Único
+                  </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Comparta este código o enlace directo para que sus colaboradores se registren pre-vinculados a su empresa.
+                  Los códigos estáticos fueron deshabilitados. Emita enlaces personales SHA-256 vinculados al correo y rol de cada colaborador.
                 </p>
               </div>
             </div>
@@ -825,48 +888,14 @@ function GovernancePageInner() {
                 <Paintbrush className="h-3.5 w-3.5" />
                 Marca y Políticas
               </Button>
-              <code className="px-3 py-1.5 rounded-lg bg-background border font-mono text-sm font-semibold tracking-wider">
-                {organization.invite_code}
-              </code>
               <Button
-                variant="outline"
                 size="sm"
-                onClick={() => handleCopyText(organization.invite_code!, 'code')}
-                title="Copiar código"
+                disabled={seatLimitReached}
+                onClick={() => openInviteModalForOrg(organization.id)}
+                className="gap-1.5"
               >
-                {copiedCode === 'code' ? (
-                  <Check className="h-4 w-4 text-emerald-500" />
-                ) : (
-                  <Copy className="h-4 w-4" />
-                )}
-              </Button>
-              {inviteUrl && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleCopyText(inviteUrl, 'link')}
-                  className="gap-1.5 text-xs"
-                >
-                  {copiedCode === 'link' ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-500" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                  Copiar Enlace
-                </Button>
-              )}
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleRegenerateInviteCode}
-                disabled={actionLoadingId === 'regen-invite'}
-                title="Regenerar código de invitación"
-              >
-                {actionLoadingId === 'regen-invite' ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-3.5 w-3.5" />
-                )}
+                <UserPlus className="h-3.5 w-3.5" />
+                Emitir Invitación Única
               </Button>
             </div>
           </CardContent>
@@ -978,24 +1007,18 @@ function GovernancePageInner() {
                           </div>
                         </div>
 
-                        {company.invite_code && (
-                          <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="text-muted-foreground">Código Invitación:</span>
-                            <button
-                              type="button"
-                              onClick={() => handleCopyText(company.invite_code!, company.id)}
-                              className="inline-flex items-center gap-1.5 font-mono font-semibold bg-muted px-2 py-1 rounded hover:bg-muted/80 cursor-pointer"
-                              title="Copiar código"
-                            >
-                              {company.invite_code}
-                              {copiedCode === company.id ? (
-                                <Check className="h-3 w-3 text-emerald-500" />
-                              ) : (
-                                <Copy className="h-3 w-3 text-muted-foreground" />
-                              )}
-                            </button>
-                          </div>
-                        )}
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="text-muted-foreground">Acceso Equipo:</span>
+                          <button
+                            type="button"
+                            onClick={() => openInviteModalForOrg(company.id)}
+                            className="inline-flex items-center gap-1.5 font-medium text-primary bg-primary/10 hover:bg-primary/15 px-2.5 py-1 rounded-md transition-colors cursor-pointer"
+                            title="Emitir invitación personal de uso único"
+                          >
+                            <KeyRound className="h-3 w-3" />
+                            Emitir Token Único
+                          </button>
+                        </div>
 
                         <div className="pt-2 border-t space-y-2">
                           {organization?.id === company.id ? (
@@ -1114,11 +1137,11 @@ function GovernancePageInner() {
               type="button"
               size="sm"
               disabled={seatLimitReached}
-              onClick={() => setInviteOpen(true)}
+              onClick={() => openInviteModalForOrg(organization?.id)}
               className="gap-1.5 self-start sm:self-auto"
             >
               <UserPlus className="h-4 w-4" />
-              Agregar Colaborador
+              Invitar / Agregar Colaborador
             </Button>
           </div>
 
@@ -1150,6 +1173,115 @@ function GovernancePageInner() {
             onUpdateUser={handleUpdateUser}
             onDeleteUser={handleDeleteUser}
           />
+
+          {/* Single-Use Cryptographic Invitations Ledger */}
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <KeyRound className="h-4 w-4 text-primary" />
+                    Invitaciones de Uso Único Emitidas
+                    <Badge variant="outline">{invitations.length}</Badge>
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Tokens criptográficos de 192 bits (SHA-256) vinculados estrictamente a 1 correo electrónico y caducidad automática.
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={seatLimitReached}
+                  onClick={() => openInviteModalForOrg(organization?.id)}
+                  className="gap-1.5"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Nueva Invitación
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {invitations.length === 0 ? (
+                <div className="p-5 text-center text-xs text-muted-foreground border rounded-xl bg-muted/20">
+                  No hay invitaciones emitidas recientemente. Use &ldquo;Nueva Invitación&rdquo; para generar un enlace personal de un solo uso.
+                </div>
+              ) : (
+                <div className="overflow-x-auto border rounded-xl">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Correo Autorizado</TableHead>
+                        <TableHead>Rol</TableHead>
+                        <TableHead>Referencia Token</TableHead>
+                        <TableHead>Estado</TableHead>
+                        <TableHead>Vencimiento</TableHead>
+                        <TableHead className="text-right">Acción</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {invitations.map((inv) => (
+                        <TableRow key={inv.id}>
+                          <TableCell className="text-xs font-medium">{inv.invited_email}</TableCell>
+                          <TableCell className="text-xs">
+                            {ROLE_METADATA[inv.role]?.shortLabel || inv.role}
+                          </TableCell>
+                          <TableCell className="text-xs font-mono text-muted-foreground">
+                            {inv.token_hint}
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant="outline"
+                              className={
+                                inv.status === 'pending'
+                                  ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30 text-[10px]'
+                                  : inv.status === 'accepted'
+                                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-[10px]'
+                                  : 'bg-muted text-muted-foreground text-[10px]'
+                              }
+                            >
+                              {inv.status === 'pending'
+                                ? 'Pendiente'
+                                : inv.status === 'accepted'
+                                ? 'Canjeada'
+                                : inv.status === 'revoked'
+                                ? 'Revocada'
+                                : inv.status === 'expired'
+                                ? 'Expirada'
+                                : 'En proceso'}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground">
+                            {new Date(inv.expires_at).toLocaleDateString('es-CL', {
+                              day: '2-digit',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {inv.status === 'pending' && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                disabled={actionLoadingId === `revoke-${inv.id}`}
+                                onClick={() => handleRevokeInvitation(inv.id)}
+                                className="text-destructive hover:text-destructive h-7 px-2 text-xs gap-1"
+                              >
+                                <Ban className="h-3.5 w-3.5" />
+                                Revocar
+                              </Button>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
 
           {/* Permission Matrix Reference */}
           <Card>
@@ -1419,13 +1551,11 @@ function GovernancePageInner() {
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-medium">Código de Invitación (Opcional)</label>
+                <label className="text-xs font-medium">Teléfono Comercial</label>
                 <Input
-                  placeholder="Auto-generado si se deja vacío"
-                  value={formState.invite_code}
-                  onChange={(e) =>
-                    setFormState({ ...formState, invite_code: e.target.value.toUpperCase() })
-                  }
+                  placeholder="+56 9 1234 5678"
+                  value={formState.contact_phone}
+                  onChange={(e) => setFormState({ ...formState, contact_phone: e.target.value })}
                 />
               </div>
             </div>
@@ -1489,83 +1619,232 @@ function GovernancePageInner() {
       </Dialog>
 
       {/* INVITE / CREATE USER DIALOG */}
-      <Dialog open={inviteOpen} onOpenChange={setInviteOpen} className="max-w-lg">
+      <Dialog
+        open={inviteOpen}
+        onOpenChange={(open) => {
+          setInviteOpen(open);
+          if (!open) setIssuedInviteSecret(null);
+        }}
+        className="max-w-lg"
+      >
         <form onSubmit={handleCreateUser} className="flex flex-col max-h-[85dvh]">
           <DialogHeader>
             <DialogTitle>
               <UserPlus className="h-5 w-5 text-primary" />
-              Agregar Colaborador al Equipo
+              Invitar o Agregar Colaborador
             </DialogTitle>
             <DialogDescription>
-              Cree una cuenta activa directamente con el rol RBAC asignado (respetando el límite de usuarios de su plan).
+              Emita un enlace criptográfico de uso único vinculado a 1 correo (recomendado) o active una cuenta directamente.
             </DialogDescription>
           </DialogHeader>
 
           <DialogBody className="space-y-3.5">
-            {isSuperAdmin && selectableCompanies.length > 0 && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">Empresa Destino</label>
-                <Select
-                  value={inviteForm.organization_id || organization?.id || ''}
-                  options={selectableCompanies.map((c) => ({ value: c.id, label: c.name }))}
-                  onChange={(e) =>
-                    setInviteForm((prev) => ({ ...prev, organization_id: e.target.value }))
-                  }
-                />
+            {!issuedInviteSecret && (
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-muted border">
+                <button
+                  type="button"
+                  onClick={() => setInviteDialogMode('token')}
+                  className={`py-1.5 px-2.5 rounded-md text-xs font-medium transition-colors ${
+                    inviteDialogMode === 'token'
+                      ? 'bg-background shadow-sm text-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Invitación Uso Único (72h)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInviteDialogMode('direct')}
+                  className={`py-1.5 px-2.5 rounded-md text-xs font-medium transition-colors ${
+                    inviteDialogMode === 'direct'
+                      ? 'bg-background shadow-sm text-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Activar Cuenta Directa
+                </button>
               </div>
             )}
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium">Nombre Completo (Opcional)</label>
-              <Input
-                placeholder="Ej: Rodrigo Soto"
-                value={inviteForm.full_name}
-                onChange={(e) => setInviteForm((prev) => ({ ...prev, full_name: e.target.value }))}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium">Correo Corporativo *</label>
-              <Input
-                type="email"
-                required
-                placeholder="colaborador@empresa.cl"
-                value={inviteForm.email}
-                onChange={(e) => setInviteForm((prev) => ({ ...prev, email: e.target.value }))}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium">Contraseña Inicial * (mín. 8 caracteres)</label>
-              <Input
-                type="password"
-                required
-                minLength={8}
-                placeholder="Mínimo 8 caracteres"
-                value={inviteForm.password}
-                onChange={(e) => setInviteForm((prev) => ({ ...prev, password: e.target.value }))}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium">Rol y Permisos *</label>
-              <Select
-                value={inviteForm.role}
-                options={assignableRoles.map((r) => ({ value: r.value, label: r.label }))}
-                onChange={(e) =>
-                  setInviteForm((prev) => ({ ...prev, role: e.target.value as ProfileRole }))
-                }
-              />
-              <p className="text-[11px] text-muted-foreground">
-                {ROLE_METADATA[inviteForm.role]?.description}
-              </p>
-            </div>
+
+            {issuedInviteSecret ? (
+              <div className="space-y-3 p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5">
+                <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300 font-semibold text-sm">
+                  <MailCheck className="h-4 w-4 shrink-0" />
+                  Invitación Criptográfica Emitida (Visualización Única)
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Válida únicamente para <strong>{issuedInviteSecret.email}</strong> con rol{' '}
+                  <strong>{ROLE_METADATA[issuedInviteSecret.role]?.shortLabel || issuedInviteSecret.role}</strong>.
+                  Se invalida automáticamente al primer uso. El servidor solo almacena su hash SHA-256.
+                </p>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-medium text-muted-foreground">
+                    Enlace Directo de Registro
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      readOnly
+                      value={issuedInviteSecret.inviteUrl}
+                      className="font-mono text-xs bg-background"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleCopyText(issuedInviteSecret.inviteUrl, 'issued-url')}
+                    >
+                      {copiedCode === 'issued-url' ? (
+                        <Check className="h-4 w-4 text-emerald-500" />
+                      ) : (
+                        <Copy className="h-4 w-4" />
+                      )}
+                    </Button>
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-medium text-muted-foreground">
+                    Token Personal (Alternativo)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      readOnly
+                      value={issuedInviteSecret.inviteToken}
+                      className="font-mono text-xs bg-background"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleCopyText(issuedInviteSecret.inviteToken, 'issued-tok')}
+                    >
+                      {copiedCode === 'issued-tok' ? (
+                        <Check className="h-4 w-4 text-emerald-500" />
+                      ) : (
+                        <Copy className="h-4 w-4" />
+                      )}
+                    </Button>
+                  </div>
+                </div>
+                <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5" />
+                  {issuedInviteSecret.emailDeliveryStatus === 'sent'
+                    ? 'Además se envió copia automática al correo del destinatario.'
+                    : 'Comparta el enlace por un canal seguro con el destinatario.'}
+                </p>
+              </div>
+            ) : (
+              <>
+                {isSuperAdmin && selectableCompanies.length > 0 && (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium">Empresa Destino</label>
+                    <Select
+                      value={inviteForm.organization_id || organization?.id || ''}
+                      options={selectableCompanies.map((c) => ({ value: c.id, label: c.name }))}
+                      onChange={(e) =>
+                        setInviteForm((prev) => ({ ...prev, organization_id: e.target.value }))
+                      }
+                    />
+                  </div>
+                )}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium">Correo Corporativo *</label>
+                  <Input
+                    type="email"
+                    required
+                    placeholder="colaborador@empresa.cl"
+                    value={inviteForm.email}
+                    onChange={(e) => setInviteForm((prev) => ({ ...prev, email: e.target.value }))}
+                  />
+                </div>
+                {inviteDialogMode === 'direct' && (
+                  <>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium">Nombre Completo (Opcional)</label>
+                      <Input
+                        placeholder="Ej: Rodrigo Soto"
+                        value={inviteForm.full_name}
+                        onChange={(e) =>
+                          setInviteForm((prev) => ({ ...prev, full_name: e.target.value }))
+                        }
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-medium">
+                        Contraseña Inicial * (mín. 8 caracteres)
+                      </label>
+                      <Input
+                        type="password"
+                        required
+                        minLength={8}
+                        placeholder="Mínimo 8 caracteres"
+                        value={inviteForm.password}
+                        onChange={(e) =>
+                          setInviteForm((prev) => ({ ...prev, password: e.target.value }))
+                        }
+                      />
+                    </div>
+                  </>
+                )}
+                {inviteDialogMode === 'token' && (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium">Vigencia del Enlace</label>
+                    <Select
+                      value={String(inviteForm.ttlHours)}
+                      options={[
+                        { value: '24', label: '24 horas (Alta seguridad)' },
+                        { value: '72', label: '72 horas (Recomendado)' },
+                        { value: '168', label: '7 días (Máximo)' },
+                      ]}
+                      onChange={(e) =>
+                        setInviteForm((prev) => ({
+                          ...prev,
+                          ttlHours: Number(e.target.value) || 72,
+                        }))
+                      }
+                    />
+                  </div>
+                )}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium">Rol y Permisos *</label>
+                  <Select
+                    value={inviteForm.role}
+                    options={assignableRoles.map((r) => ({ value: r.value, label: r.label }))}
+                    onChange={(e) =>
+                      setInviteForm((prev) => ({ ...prev, role: e.target.value as ProfileRole }))
+                    }
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    {ROLE_METADATA[inviteForm.role]?.description}
+                  </p>
+                </div>
+              </>
+            )}
           </DialogBody>
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setInviteOpen(false)}>
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={inviting} className="gap-2">
-              {inviting && <Loader2 className="h-4 w-4 animate-spin" />}
-              Crear y Activar Usuario
-            </Button>
+            {issuedInviteSecret ? (
+              <Button
+                type="button"
+                onClick={() => {
+                  setIssuedInviteSecret(null);
+                  setInviteOpen(false);
+                }}
+              >
+                Listo
+              </Button>
+            ) : (
+              <>
+                <Button type="button" variant="outline" onClick={() => setInviteOpen(false)}>
+                  Cancelar
+                </Button>
+                <Button type="submit" disabled={inviting} className="gap-2">
+                  {inviting && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {inviteDialogMode === 'token'
+                    ? 'Emitir Invitación Única'
+                    : 'Crear y Activar Usuario'}
+                </Button>
+              </>
+            )}
           </DialogFooter>
         </form>
       </Dialog>

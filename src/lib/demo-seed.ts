@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/types/database';
 import {
@@ -517,7 +518,7 @@ export async function ensureDemoEnvironment(admin: AdminSupabase) {
       .insert({
         name: 'Productora Horizonte (Demo)',
         slug: DEMO_ORG_SLUG,
-        invite_code: 'DEMO-ERP-2026',
+        invite_code: `LOCKED-${crypto.randomBytes(24).toString('hex').toUpperCase()}`,
         legal_name: 'Productora Horizonte Eventos SpA (DEMO)',
         rut: '76.890.123-4',
         subtitle: 'PRODUCCIÓN INTEGRAL DE EVENTOS CORPORATIVOS, BODAS & BANQUETERÍA',

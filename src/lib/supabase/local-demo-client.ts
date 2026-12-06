@@ -164,7 +164,7 @@ function buildInitialDemoDatabase(
     id: LOCAL_DEMO_ORG_ID,
     name: companyMeta.name,
     slug: companyMeta.slug,
-    invite_code: 'FIGURA-DEMO-2026',
+    invite_code: '',
     legal_name: companyMeta.legal,
     rut: companyMeta.rut,
     subtitle: bp.tagline.toUpperCase(),
@@ -750,14 +750,20 @@ class LocalQueryBuilder {
         }
       }
 
-      const inserted = incoming.map((item, idx) => ({
-        ...item,
-        id: item.id || `local-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-        organization_id: item.organization_id || LOCAL_DEMO_ORG_ID,
-        is_demo_base: item.is_demo_base ?? false,
-        created_at: item.created_at || new Date().toISOString(),
-        ...(this.table === 'events' ? { deleted_at: item.deleted_at ?? null } : {}),
-      }));
+      const inserted = incoming.map((item, idx) => {
+        const randHex =
+          typeof globalThis !== 'undefined' && globalThis.crypto?.randomUUID
+            ? globalThis.crypto.randomUUID().slice(0, 8)
+            : `${Date.now().toString(36)}-${idx}`;
+        return {
+          ...item,
+          id: item.id || `local-${Date.now()}-${idx}-${randHex}`,
+          organization_id: item.organization_id || LOCAL_DEMO_ORG_ID,
+          is_demo_base: item.is_demo_base ?? false,
+          created_at: item.created_at || new Date().toISOString(),
+          ...(this.table === 'events' ? { deleted_at: item.deleted_at ?? null } : {}),
+        };
+      });
       this.setTableRows(db, [...rows, ...inserted]);
       saveDb(db);
       const out = this.singleMode !== 'none' ? inserted[0] ?? null : inserted;

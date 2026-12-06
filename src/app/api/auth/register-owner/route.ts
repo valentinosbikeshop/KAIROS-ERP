@@ -6,6 +6,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { checkSlidingWindowLimit, extractClientIp } from '@/lib/ai-optimizer';
 import { getNextSantiagoMonthStartIso } from '@/lib/santiago-date';
 import { updateOrganizationSaasConfig } from '@/lib/saas-storage';
+import { generateLockedOrgInviteSentinel } from '@/lib/invitations';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -31,18 +32,6 @@ function slugify(input: string) {
       .replace(/^-+|-+$/g, '')
       .slice(0, 40) || 'empresa'
   );
-}
-
-function generateInviteCode(name: string) {
-  const prefix =
-    name
-      .toUpperCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^A-Z0-9]/g, '')
-      .slice(0, 6) || 'EMP';
-  const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
-  return `${prefix}-${suffix}`;
 }
 
 export async function POST(req: NextRequest) {
@@ -95,8 +84,8 @@ export async function POST(req: NextRequest) {
     }
 
     // 2. Crear organización privada en estado onboarding_completed = false y plan free
-    const slug = `${slugify(companyName)}-${Math.random().toString(36).slice(2, 6)}`;
-    const inviteCode = generateInviteCode(companyName);
+    const slug = `${slugify(companyName)}-${crypto.randomBytes(4).toString('hex')}`;
+    const inviteCode = generateLockedOrgInviteSentinel();
 
     const { data: newOrg, error: orgError } = await admin
       .from('organizations')
@@ -191,7 +180,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       organizationId: newOrg.id,
-      inviteCode,
       requiresEmailVerification: !allowTestAutoConfirm,
     });
   } catch (err: any) {

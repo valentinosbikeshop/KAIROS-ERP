@@ -8,6 +8,7 @@ import { COMPANY_COST_TEMPLATES, formatCostMetadata } from '@/lib/cost-metadata'
 import { isDuoProducciones, resolveOrgEntitlements } from '@/lib/entitlements';
 import { brandingCapabilities } from '@/lib/plan-guards';
 import { fetchPlansAndAddonsServer, hydrateOrganizationSaas, updateOrganizationSaasConfig } from '@/lib/saas-storage';
+import { generateLockedOrgInviteSentinel } from '@/lib/invitations';
 import type { Organization } from '@/types/database';
 
 export const runtime = 'nodejs';
@@ -48,7 +49,6 @@ const CreateCompanySchema = z.object({
   contact_phone: z.string().trim().max(40).optional().nullable(),
   logo_url: SafeLogoUrlSchema,
   bank_info: BankInfoSchema.optional(),
-  invite_code: z.string().trim().min(4).max(32).optional(),
   seedStarterCatalog: z.boolean().optional().default(true),
   adminEmail: z.string().trim().email('Email del administrador inválido').optional().or(z.literal('')),
   adminPassword: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres').optional().or(z.literal('')),
@@ -75,7 +75,6 @@ const UpdateCompanySchema = z.object({
   contact_phone: z.string().trim().max(40).optional().nullable(),
   logo_url: SafeLogoUrlSchema,
   bank_info: BankInfoSchema.optional(),
-  invite_code: z.string().trim().min(4).max(32).optional(),
   min_margin_pct: z.coerce.number().min(0).max(95).optional(),
   uf_rate_clp: z.coerce.number().min(1000).max(500000).optional(),
   usd_rate_clp: z.coerce.number().min(100).max(10000).optional(),
@@ -102,15 +101,17 @@ function slugify(input: string) {
     .substring(0, 48);
 }
 
-function generateInviteCode(name: string) {
-  const prefix = name
-    .toUpperCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^A-Z0-9]/g, '')
-    .slice(0, 6) || 'EMP';
-  const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
-  return `${prefix}-${suffix}`;
+function sanitizeCompanyResponse<T extends Organization>(org: T): T {
+  const {
+    __saas_hq_ledger: _omitHq,
+    __saas_invitations_ledger: _omitInv,
+    ...safeBankInfo
+  } = ((org.bank_info || {}) as any);
+  return {
+    ...org,
+    invite_code: '',
+    bank_info: safeBankInfo,
+  };
 }
 
 const EXTRA_STARTER_COSTS = [
@@ -190,10 +191,8 @@ export async function GET(req: NextRequest) {
           admin.from('profiles').select('id', { count: 'exact', head: true }).eq('organization_id', org.id),
           admin.from('events').select('id', { count: 'exact', head: true }).eq('organization_id', org.id).is('deleted_at', null),
         ]);
-        const { __saas_hq_ledger: _omit, ...safeBankInfo } = (org.bank_info || {}) as any;
         return {
-          ...org,
-          bank_info: safeBankInfo,
+          ...sanitizeCompanyResponse(org as Organization),
           users_count: usersRes.count || 0,
           events_count: eventsRes.count || 0,
         };
@@ -233,8 +232,8 @@ export async function POST(req: NextRequest) {
 
     const admin = createAdminClient();
     const baseSlug = slugify(data.name) || 'empresa';
-    const uniqueSlug = `${baseSlug}-${Math.random().toString(36).substring(2, 6)}`;
-    const inviteCode = (data.invite_code || generateInviteCode(data.name)).toUpperCase();
+    const uniqueSlug = `${baseSlug}-${crypto.randomBytes(4).toString('hex')}`;
+    const inviteCode = generateLockedOrgInviteSentinel();
 
     const { data: newOrg, error: orgErr } = await admin
       .from('organizations')
@@ -297,7 +296,7 @@ export async function POST(req: NextRequest) {
       if (authErr || !authCreated.user) {
         return NextResponse.json(
           {
-            company: newOrg,
+            company: sanitizeCompanyResponse(newOrg as Organization),
             warning: `Empresa creada, pero no se pudo crear el usuario administrador (${authErr?.message}). Puedes asignarlo manualmente luego.`,
           },
           { status: 201 }
@@ -318,7 +317,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(
       {
-        company: newOrg,
+        company: sanitizeCompanyResponse(newOrg as Organization),
         createdAdminEmail,
         message: 'Empresa creada con entorno privado y aislado correctamente.',
       },
@@ -380,9 +379,6 @@ export async function PATCH(req: NextRequest) {
     const updates = { ...rawUpdates };
     if (!isSuper) {
       delete updates.is_active;
-    }
-    if (updates.invite_code) {
-      updates.invite_code = updates.invite_code.toUpperCase();
     }
 
     const admin = createAdminClient();
@@ -619,7 +615,9 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ company: hydrateOrganizationSaas(updatedCompany) });
+    return NextResponse.json({
+      company: sanitizeCompanyResponse(hydrateOrganizationSaas(updatedCompany)!),
+    });
   } catch (err: any) {
     console.error('Error PATCH /api/admin/companies:', err);
     return NextResponse.json({ error: 'Error al actualizar la empresa.' }, { status: 500 });
