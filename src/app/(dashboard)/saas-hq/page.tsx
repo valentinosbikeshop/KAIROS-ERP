@@ -2,22 +2,21 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams, useRouter } from 'next/navigation';
 import {
   AlertTriangle,
+  ArrowRight,
   Bot,
-  Building2,
   CalendarPlus,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Crown,
-  Download,
   ExternalLink,
-  Eye,
   FileCheck2,
   FileSpreadsheet,
-  FileText,
   Landmark,
   Loader2,
   Mail,
@@ -28,10 +27,9 @@ import {
   Sparkles,
   Trash2,
   Upload,
-  Zap,
 } from 'lucide-react';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
-import { DUO_ORG_SLUG, FIGURA_HQ_ORG_SLUG } from '@/lib/constants';
+import { FIGURA_HQ_ORG_SLUG } from '@/lib/constants';
 import {
   TAX_TREATMENT_LABELS,
   buildF29IcsCalendar,
@@ -49,7 +47,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Table,
   TableBody,
@@ -58,11 +55,62 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { formatCLP } from '@/lib/utils';
+import { formatCLP, formatRutCL, validateRutCL } from '@/lib/utils';
+
+type HqTab = 'resumen' | 'f29' | 'opex' | 'autonomia';
+
+const HQ_TAB_META: Record<HqTab, { title: string; subtitle: string }> = {
+  resumen: {
+    title: 'Resumen Ejecutivo & Estado Societario',
+    subtitle: 'Consolidación de MRR Khipu, OPEX Cloud/IA, EBITDA, Posición F29 y ruta de formalización FIGURA SpA.',
+  },
+  f29: {
+    title: 'Declaración F29 & Cola DTE SII',
+    subtitle: 'Liquidador mensual F29 (19% IVA + DTE 46 Cód. 39/520 + PPM 14D3), cierre SII y emisión de documentos.',
+  },
+  opex: {
+    title: 'Egresos, Facturas OCR & Correo Entrante',
+    subtitle: 'Buzón autónomo de invoices USD/CLP, recepción automática desde correo, suscripciones y libro de compras.',
+  },
+  autonomia: {
+    title: 'Automatización, Integraciones & DNS',
+    subtitle: 'Semáforo de producción, auditoría DNS SPF/DKIM/DMARC, sincronización manual y bitácora de cron.',
+  },
+};
+
+const GOOGLE_APPS_SCRIPT_TEMPLATE = `function enviarFacturasAFiguraHQ() {
+  const WEBHOOK_URL = 'WEBHOOK_URL_PLACEHOLDER';
+  const SECRET = 'PEGA_TU_INBOUND_INVOICE_SECRET';
+  const LABEL_NAME = 'FIGURA_PROCESADO';
+  const label = GmailApp.getUserLabelByName(LABEL_NAME) || GmailApp.createLabel(LABEL_NAME);
+  const query = '(subject:(invoice OR receipt OR factura OR boleta OR Vercel OR Supabase OR Google OR Resend OR Khipu)) -label:' + LABEL_NAME + ' newer_than:7d';
+  const threads = GmailApp.search(query, 0, 15);
+  for (const thread of threads) {
+    for (const msg of thread.getMessages()) {
+      const pdfs = msg.getAttachments({ includeInlineImages: false }).filter(a => /pdf|xml|png|jpe?g|webp/i.test(a.getName()));
+      for (const att of pdfs) {
+        const res = UrlFetchApp.fetch(WEBHOOK_URL, {
+          method: 'post',
+          headers: { 'x-inbound-secret': SECRET },
+          payload: { file: att.copyBlob(), from: msg.getFrom(), subject: msg.getSubject() },
+          muteHttpExceptions: true
+        });
+        if (res.getResponseCode() < 300) thread.addLabel(label);
+      }
+    }
+  }
+}`;
 
 interface OverviewPayload {
   currentPeriodYm: string;
   prevPeriodYm: string;
+  hqOrganization?: {
+    id: string;
+    name: string;
+    legal_name: string;
+    rut: string | null;
+    contact_email: string;
+  } | null;
   fx: { usdClp: number; ufClp: number; date: string; source: string };
   currentF29: SaasF29PeriodSummary;
   previousF29: SaasF29PeriodSummary | null;
@@ -109,18 +157,37 @@ interface OverviewPayload {
 }
 
 function SaasHqPageInner() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get('tab');
+  const activeTab: HqTab =
+    tabParam === 'f29' || tabParam === 'sii'
+      ? 'f29'
+      : tabParam === 'opex'
+      ? 'opex'
+      : tabParam === 'autonomia'
+      ? 'autonomia'
+      : 'resumen';
+
+  const navigateTab = useCallback(
+    (tab: HqTab) => {
+      router.replace(tab === 'resumen' ? '/saas-hq' : `/saas-hq?tab=${tab}`);
+    },
+    [router]
+  );
+
   const { isSuperAdmin, loading: userLoading } = useWorkspaceConfig();
   const [data, setData] = useState<OverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedPeriod, setSelectedPeriod] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<'resumen' | 'sii' | 'autonomia'>('resumen');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [showEmailConnect, setShowEmailConnect] = useState(false);
+  const [spaRutDraft, setSpaRutDraft] = useState('');
+  const [spaLegalNameDraft, setSpaLegalNameDraft] = useState('');
   const [dnsReport, setDnsReport] = useState<{
     domain: string | null;
     scorePct: number;
@@ -174,20 +241,18 @@ function SaasHqPageInner() {
       }
       setData(json);
       setSelectedPeriod((prev) => prev || json.currentPeriodYm);
+      if (json.hqOrganization) {
+        setSpaRutDraft(json.hqOrganization.rut || '');
+        setSpaLegalNameDraft(
+          json.hqOrganization.legal_name || json.hqOrganization.name || 'FIGURA SpA'
+        );
+      }
     } catch (err: any) {
       setFeedback({ type: 'error', message: err.message });
     } finally {
       setLoading(false);
     }
   }, []);
-
-  useEffect(() => {
-    if (tabParam === 'sii' || tabParam === 'autonomia' || tabParam === 'resumen') {
-      setActiveTab(tabParam);
-    } else if (!tabParam) {
-      setActiveTab('resumen');
-    }
-  }, [tabParam]);
 
   useEffect(() => {
     if (!userLoading && isSuperAdmin) {
@@ -529,17 +594,42 @@ function SaasHqPageInner() {
     ]);
   };
 
-  const handleInspectTenant = async (orgId: string) => {
-    setBusyAction(`inspect-${orgId}`);
+  const handleSaveSpaIdentity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!data?.hqOrganization?.id) {
+      setFeedback({ type: 'error', message: 'No se encontró el registro matriz FIGURA SpA.' });
+      return;
+    }
+    const trimmedLegal = spaLegalNameDraft.trim();
+    if (!trimmedLegal) {
+      setFeedback({ type: 'error', message: 'Ingrese la Razón Social de FIGURA SpA.' });
+      return;
+    }
+    if (!validateRutCL(spaRutDraft)) {
+      setFeedback({ type: 'error', message: 'Ingrese un RUT chileno válido (ej: 77.123.456-7).' });
+      return;
+    }
+    setBusyAction('save-spa-identity');
+    setFeedback(null);
     try {
-      const res = await fetch('/api/admin/switch-company', {
-        method: 'POST',
+      const res = await fetch('/api/admin/companies', {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ organizationId: orgId }),
+        body: JSON.stringify({
+          id: data.hqOrganization.id,
+          rut: formatRutCL(spaRutDraft),
+          legal_name: trimmedLegal,
+        }),
       });
-      if (res.ok) {
-        window.location.href = '/dashboard?workspace=1';
-      }
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'No se pudo actualizar el RUT / Razón Social.');
+      await loadOverview();
+      setFeedback({
+        type: 'success',
+        message: `Identidad tributaria actualizada: ${trimmedLegal} (${formatRutCL(spaRutDraft)}).`,
+      });
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.message });
     } finally {
       setBusyAction(null);
     }
@@ -604,28 +694,37 @@ function SaasHqPageInner() {
   const readyScore = Math.round((readyChecks.filter(Boolean).length / readyChecks.length) * 100);
   const pendingDtes = data.dteQueue.filter((d) => d.status === 'pending_sii');
   const leakageAlerts = periodExpenses.filter((e) => e.tax_treatment === 'invoice_sin_rut_alerta');
-  const clientTenants = data.tenantsSummary.filter(
-    (t) => !t.is_demo && t.slug !== FIGURA_HQ_ORG_SLUG
+  const hasValidSpaRut = Boolean(data.hqOrganization?.rut && validateRutCL(data.hqOrganization.rut));
+  const activeMeta = HQ_TAB_META[activeTab];
+  const inboundWebhookUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/api/webhooks/inbound-invoice`
+      : '/api/webhooks/inbound-invoice';
+  const appsScriptSnippet = GOOGLE_APPS_SCRIPT_TEMPLATE.replace(
+    'WEBHOOK_URL_PLACEHOLDER',
+    inboundWebhookUrl
   );
 
   const spaChecklist = [
     {
       step: '1',
       title: 'Constitución SpA & RUT SII',
-      detail: 'Escritura en Tu Empresa en un Día (o notaría) + obtención de RUT definitivo FIGURA SpA.',
-      done: true,
+      detail: hasValidSpaRut
+        ? `RUT verificado: ${formatRutCL(data.hqOrganization!.rut!)} · ${data.hqOrganization?.legal_name || 'FIGURA SpA'}.`
+        : 'Escritura en Tu Empresa en un Día (o notaría) + obtención de RUT definitivo FIGURA SpA.',
+      done: hasValidSpaRut,
     },
     {
       step: '2',
       title: 'Inicio de Actividades 1ª Cat. Afecta a IVA',
       detail: 'Giro SaaS / Desarrollo de Software (620100 / 631100) bajo Régimen Pro-Pyme 14D3 (12,5%).',
-      done: true,
+      done: hasValidSpaRut,
     },
     {
       step: '3',
       title: 'Registro Tax ID en Vercel / Supabase / Google',
       detail: 'Ingresar RUT FIGURA SpA en Billing para facturar 0% IVA extranjero y emitir DTE 46.',
-      done: leakageAlerts.length === 0,
+      done: hasValidSpaRut && leakageAlerts.length === 0,
     },
     {
       step: '4',
@@ -642,23 +741,19 @@ function SaasHqPageInner() {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 flex-wrap">
-              <Badge className="bg-[#D8C39E]/20 text-[#EDE0C8] border border-[#D8C39E]/40 gap-1">
-                <Crown className="h-3 w-3 text-[#D8C39E]" />
-                FIGURA SpA · Matriz SaaS
-              </Badge>
               <Badge variant="outline" className="text-[11px] border-emerald-400/40 text-emerald-300">
                 Régimen SpA Afecta a IVA (19% F29 + 14D3)
               </Badge>
-              <span className="text-xs text-[#96A1B5] tabular-nums">
-                USD SII: {formatCLP(data.fx.usdClp)} · UF: {formatCLP(data.fx.ufClp)}
-              </span>
+              {hasValidSpaRut && (
+                <Badge className="bg-[#D8C39E]/20 text-[#EDE0C8] border border-[#D8C39E]/40 text-[11px] font-mono">
+                  RUT {formatRutCL(data.hqOrganization!.rut!)}
+                </Badge>
+              )}
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Centro Financiero &amp; Control Tributario FIGURA SpA
+              {activeMeta.title}
             </h1>
-            <p className="text-xs sm:text-sm text-[#96A1B5]">
-              Consolidación ejecutiva de MRR Khipu, OPEX Cloud/IA, Facturas de Compra DTE 46 y Declaración F29 SII.
-            </p>
+            <p className="text-xs sm:text-sm text-[#96A1B5]">{activeMeta.subtitle}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -682,16 +777,6 @@ function SaasHqPageInner() {
               <FileSpreadsheet className="h-3.5 w-3.5" />
               Excel Contable SII (.xlsx)
             </Button>
-            <Link href="/governance">
-              <Button
-                type="button"
-                size="sm"
-                className="h-9 gap-1.5 bg-[#D8C39E] text-[#0B0E15] hover:bg-[#EDE0C8] font-semibold"
-              >
-                <Building2 className="h-3.5 w-3.5" />
-                Empresas &amp; Planes
-              </Button>
-            </Link>
           </div>
         </div>
       </div>
@@ -728,42 +813,17 @@ function SaasHqPageInner() {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => setActiveTab('sii')}
+            onClick={() => navigateTab('opex')}
             className="border-amber-400 bg-white text-amber-950 shrink-0"
           >
-            Corregir en Orden SII
+            Corregir en Egresos &amp; Facturas
           </Button>
         </div>
       )}
 
-      {/* Main 3 Executive Tabs */}
-      <Tabs
-        value={activeTab}
-        onValueChange={(val) => setActiveTab(val as 'resumen' | 'sii' | 'autonomia')}
-        className="space-y-4"
-      >
-        <TabsList className="flex-wrap h-auto">
-          <TabsTrigger value="resumen" className="gap-1.5">
-            <Crown className="h-4 w-4" />
-            Resumen Financiero SpA
-          </TabsTrigger>
-          <TabsTrigger value="sii" className="gap-1.5">
-            <Landmark className="h-4 w-4" />
-            Orden SII, F29 &amp; OPEX
-            {pendingDtes.length > 0 && (
-              <Badge className="ml-1 bg-amber-500 text-slate-950 border-0 px-1.5 py-0 text-[10px]">
-                {pendingDtes.length}
-              </Badge>
-            )}
-          </TabsTrigger>
-          <TabsTrigger value="autonomia" className="gap-1.5">
-            <Zap className="h-4 w-4" />
-            Automatización &amp; Salud ({readyScore}%)
-          </TabsTrigger>
-        </TabsList>
-
-        {/* TAB 1: RESUMEN FINANCIERO SPA */}
-        <TabsContent value="resumen" className="space-y-6">
+      {/* VIEW 1: RESUMEN EJECUTIVO */}
+      {activeTab === 'resumen' && (
+        <div className="space-y-6">
           {/* 4 Executive KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <Card>
@@ -877,126 +937,235 @@ function SaasHqPageInner() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => setActiveTab('sii')}
+                  onClick={() => navigateTab('f29')}
                   className="text-xs gap-1.5"
                 >
                   <Landmark className="h-3.5 w-3.5" />
-                  Ir a Liquidador F29 &amp; SII
+                  Ir a Liquidador F29 &amp; DTE
                 </Button>
               </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-                {spaChecklist.map((item) => (
-                  <div
-                    key={item.step}
-                    className={`rounded-xl border p-3.5 space-y-1.5 ${
-                      item.done
-                        ? 'border-emerald-500/30 bg-emerald-500/[0.04]'
-                        : 'border-amber-500/35 bg-amber-500/[0.04]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-mono font-semibold text-muted-foreground">
-                        Paso {item.step}
-                      </span>
-                      <Badge
-                        className={
-                          item.done
-                            ? 'bg-emerald-600 text-white text-[10px]'
-                            : 'bg-amber-500 text-slate-950 text-[10px]'
-                        }
-                      >
-                        {item.done ? 'LISTO' : 'PENDIENTE'}
-                      </Badge>
+                {spaChecklist.map((item) => {
+                  const isPrepStep = (item.step === '1' || item.step === '2') && !item.done;
+                  return (
+                    <div
+                      key={item.step}
+                      className={`rounded-xl border p-3.5 space-y-1.5 ${
+                        item.done
+                          ? 'border-emerald-500/30 bg-emerald-500/[0.04]'
+                          : 'border-amber-500/35 bg-amber-500/[0.04]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-mono font-semibold text-muted-foreground">
+                          Paso {item.step}
+                        </span>
+                        <Badge
+                          className={
+                            item.done
+                              ? 'bg-emerald-600 text-white text-[10px]'
+                              : 'bg-amber-500 text-slate-950 text-[10px]'
+                          }
+                        >
+                          {item.done ? 'LISTO' : isPrepStep ? 'EN PREPARACIÓN' : 'PENDIENTE'}
+                        </Badge>
+                      </div>
+                      <p className="text-xs font-semibold text-foreground">{item.title}</p>
+                      <p className="text-[11px] text-muted-foreground leading-relaxed">{item.detail}</p>
                     </div>
-                    <p className="text-xs font-semibold text-foreground">{item.title}</p>
-                    <p className="text-[11px] text-muted-foreground leading-relaxed">{item.detail}</p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
+
+              {!hasValidSpaRut && data.hqOrganization && (
+                <form
+                  onSubmit={handleSaveSpaIdentity}
+                  className="rounded-xl border border-amber-500/35 bg-amber-50/70 p-4 space-y-3"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                    <p className="text-xs font-semibold text-amber-950">
+                      Completar RUT y Razón Social de FIGURA SpA para habilitar emisión SII
+                    </p>
+                    <span className="text-[11px] text-amber-800">
+                      Se valida con dígito verificador chileno antes de guardar
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                    <div className="space-y-1">
+                      <Label className="text-xs text-amber-950">RUT FIGURA SpA</Label>
+                      <Input
+                        placeholder="77.123.456-7"
+                        value={spaRutDraft}
+                        onChange={(e) => setSpaRutDraft(e.target.value)}
+                        className="h-9 bg-white text-xs font-mono"
+                        required
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs text-amber-950">Razón Social</Label>
+                      <Input
+                        placeholder="FIGURA SpA"
+                        value={spaLegalNameDraft}
+                        onChange={(e) => setSpaLegalNameDraft(e.target.value)}
+                        className="h-9 bg-white text-xs"
+                        required
+                      />
+                    </div>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={busyAction === 'save-spa-identity'}
+                      className="h-9 gap-1.5 bg-[#0B0E15] text-[#EDE0C8] hover:bg-[#141925]"
+                    >
+                      {busyAction === 'save-spa-identity' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                      )}
+                      Guardar Identidad SpA
+                    </Button>
+                  </div>
+                </form>
+              )}
             </CardContent>
           </Card>
 
-          {/* Compact Clientes Activos Summary Table */}
+          {/* Flujo Contable Reciente Summary Card */}
           <Card>
             <CardHeader className="pb-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <CardTitle className="text-base">
-                    Clientes Activos ({clientTenants.length})
+                    Flujo Contable Reciente ({activeF29.periodYm})
                   </CardTitle>
                   <CardDescription className="text-xs">
-                    Empresas reales en producción (excluye Matriz FIGURA SpA y Sandbox Demo).
+                    Últimos egresos, facturas OPEX y documentos en cola SII del período activo.
                   </CardDescription>
                 </div>
-                <Link href="/governance">
-                  <Button type="button" size="sm" variant="outline" className="text-xs gap-1.5">
-                    <Building2 className="h-3.5 w-3.5" />
-                    Gestionar Empresas
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => navigateTab('opex')}
+                    className="text-xs gap-1.5"
+                  >
+                    <Receipt className="h-3.5 w-3.5" />
+                    Egresos &amp; Buzón OCR
+                    <ArrowRight className="h-3 w-3" />
                   </Button>
-                </Link>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => navigateTab('f29')}
+                    className="text-xs gap-1.5"
+                  >
+                    <Landmark className="h-3.5 w-3.5" />
+                    Declaración F29 &amp; DTE
+                    <ArrowRight className="h-3 w-3" />
+                  </Button>
+                </div>
               </div>
             </CardHeader>
-            <CardContent className="overflow-x-auto">
-              {clientTenants.length === 0 ? (
-                <p className="text-xs text-muted-foreground py-6 text-center">
-                  No hay empresas clientes registradas aún.
-                </p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Empresa</TableHead>
-                      <TableHead>Plan</TableHead>
-                      <TableHead>Usuarios</TableHead>
-                      <TableHead>Consumo IA</TableHead>
-                      <TableHead className="text-right">Supervisión</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {clientTenants.map((t) => (
-                      <TableRow key={t.id}>
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            <span className="font-medium text-sm">{t.name}</span>
-                            {t.slug === DUO_ORG_SLUG && (
-                              <Badge variant="outline" className="text-[10px] border-primary/40 text-primary">
-                                Partner · Asesoría Externa
-                              </Badge>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-xs uppercase font-medium">
-                          {t.subscription_tier} ({t.subscription_status})
-                        </TableCell>
-                        <TableCell className="text-xs tabular-nums">{t.users_count}</TableCell>
-                        <TableCell className="text-xs tabular-nums">
-                          {t.ai_calls} req · US${t.ai_cost_usd.toFixed(4)} ({formatCLP(t.ai_cost_clp)})
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={busyAction === `inspect-${t.id}`}
-                            onClick={() => handleInspectTenant(t.id)}
-                            className="h-7 gap-1 text-xs"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            Observar / Asesorar
-                          </Button>
-                        </TableCell>
-                      </TableRow>
+            <CardContent className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="rounded-xl border p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-foreground">
+                    Últimos Gastos / Invoices ({periodExpenses.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigateTab('opex')}
+                    className="text-[11px] font-medium text-primary hover:underline"
+                  >
+                    Ver Libro Completo
+                  </button>
+                </div>
+                {periodExpenses.length === 0 ? (
+                  <p className="text-xs text-muted-foreground py-4 text-center">
+                    Sin gastos contabilizados en {activeF29.periodYm}.
+                  </p>
+                ) : (
+                  <div className="divide-y text-xs">
+                    {periodExpenses.slice(0, 5).map((exp) => (
+                      <div key={exp.id} className="py-2 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-medium truncate">{exp.provider_name}</p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {exp.tax_treatment === 'dte_46_cambio_sujeto'
+                              ? 'DTE 46'
+                              : exp.tax_treatment === 'factura_afecta_cl'
+                              ? 'DTE 33 CL'
+                              : exp.tax_treatment === 'invoice_sin_rut_alerta'
+                              ? '⚠ Fuga IVA'
+                              : 'Exenta'}{' '}
+                            · {exp.source}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0 tabular-nums">
+                          <p className="font-semibold">{formatCLP(exp.net_clp)}</p>
+                          <p className="text-[10px] text-emerald-700">
+                            +{formatCLP(exp.iva_credito_clp)} IVA Créd.
+                          </p>
+                        </div>
+                      </div>
                     ))}
-                  </TableBody>
-                </Table>
-              )}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-foreground">
+                    Cola SII de Documentos ({data.dteQueue.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigateTab('f29')}
+                    className="text-[11px] font-medium text-primary hover:underline"
+                  >
+                    Gestionar Timbraje
+                  </button>
+                </div>
+                {data.dteQueue.length === 0 ? (
+                  <p className="text-xs text-muted-foreground py-4 text-center">
+                    No hay documentos tributarios en cola SII.
+                  </p>
+                ) : (
+                  <div className="divide-y text-xs">
+                    {data.dteQueue.slice(0, 5).map((dte) => (
+                      <div key={dte.id} className="py-2 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-medium truncate">{dte.counterparty_name}</p>
+                          <p className="text-[10px] text-muted-foreground">
+                            DTE {dte.dte_type} · {dte.counterparty_rut}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-semibold tabular-nums">{formatCLP(dte.total_clp)}</span>
+                          <Badge
+                            variant={dte.status === 'emitted' ? 'default' : 'outline'}
+                            className="text-[10px]"
+                          >
+                            {dte.status === 'emitted' ? `#${dte.sii_folio}` : 'Pendiente'}
+                          </Badge>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </CardContent>
           </Card>
-        </TabsContent>
+        </div>
+      )}
 
-        {/* TAB 2: ORDEN SII, F29 & OPEX */}
-        <TabsContent value="sii" className="space-y-6">
+      {/* VIEW 2: DECLARACIÓN F29 & DTE */}
+      {activeTab === 'f29' && (
+        <div className="space-y-6">
           {/* 1) Liquidador F29 Mensual + Cierre */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <Card className="lg:col-span-2">
@@ -1177,18 +1346,197 @@ function SaasHqPageInner() {
             </CardContent>
           </Card>
 
-          {/* 2) Buzón OCR + Suscripciones + Manual + Libro de Compras */}
+          {/* 2) Cola SII de Documentos Tributarios */}
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base flex items-center gap-2">
-                <Upload className="h-4 w-4 text-primary" />
-                Buzón Cero-Trabajo (OCR Facturas &amp; Invoices USD/CLP)
+                <FileCheck2 className="h-4 w-4 text-primary" />
+                Cola SII de Documentos Tributarios (Ventas DTE 33/39 &amp; Compras Extranjeras DTE 46)
               </CardTitle>
               <CardDescription className="text-xs">
-                Arrastre cualquier invoice PDF de Vercel, Supabase, Google, Khipu o SII. Gemini extrae el monto, detecta si hubo cobro indebido de IVA digital y concilia el devengo del mes automáticamente.
+                Copie los montos listos para emitir en sii.cl o active <code>DTE_WEBHOOK_URL</code> para timbraje automático vía API.
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="overflow-x-auto">
+              {data.dteQueue.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-6 text-center">
+                  No hay documentos pendientes en cola SII. Se crean automáticamente con cada pago Khipu o factura USD con DTE 46.
+                </p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Tipo DTE</TableHead>
+                      <TableHead>Contraparte &amp; RUT</TableHead>
+                      <TableHead>Neto CLP</TableHead>
+                      <TableHead>IVA 19%</TableHead>
+                      <TableHead>Estado / Folio SII</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {data.dteQueue.map((dte) => (
+                      <TableRow key={dte.id}>
+                        <TableCell>
+                          <Badge variant={dte.dte_type === 46 ? 'secondary' : 'default'} className="text-[11px]">
+                            DTE {dte.dte_type}{' '}
+                            {dte.dte_type === 46 ? '(Compra Ext.)' : dte.dte_type === 33 ? '(Factura)' : '(Boleta)'}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="font-medium text-xs">{dte.counterparty_name}</div>
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(dte.counterparty_rut, dte.id)}
+                            className="inline-flex items-center gap-1 text-[11px] font-mono text-muted-foreground hover:text-foreground"
+                          >
+                            {dte.counterparty_rut}
+                            {copiedId === dte.id ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                          </button>
+                        </TableCell>
+                        <TableCell className="text-xs tabular-nums">{formatCLP(dte.neto_clp)}</TableCell>
+                        <TableCell className="text-xs tabular-nums font-medium">{formatCLP(dte.iva_clp)}</TableCell>
+                        <TableCell>
+                          {dte.status === 'emitted' ? (
+                            <Badge className="bg-emerald-600 text-white text-[11px]">
+                              Emitido #{dte.sii_folio}
+                            </Badge>
+                          ) : (
+                            <div className="flex items-center gap-1.5">
+                              <Input
+                                placeholder="Folio SII"
+                                value={dteFolioInputs[dte.id] || ''}
+                                onChange={(e) =>
+                                  setDteFolioInputs({ ...dteFolioInputs, [dte.id]: e.target.value })
+                                }
+                                className="w-24 h-7 text-xs"
+                              />
+                              <Button
+                                size="sm"
+                                className="h-7 text-xs"
+                                disabled={busyAction === `dte-${dte.id}`}
+                                onClick={() => handleMarkDteEmitted(dte.id)}
+                              >
+                                Emitido
+                              </Button>
+                            </div>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* VIEW 3: EGRESOS, FACTURAS & CORREO */}
+      {activeTab === 'opex' && (
+        <div className="space-y-6">
+          {/* Buzón Autónomo de Facturas + Conexión Correo */}
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Upload className="h-4 w-4 text-primary" />
+                    Buzón Autónomo de Facturas (OCR Drag &amp; Drop USD/CLP)
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Arrastre cualquier invoice PDF, XML o imagen de Vercel, Supabase, Google, Khipu o SII. Gemini extrae el monto, detecta cobro indebido de IVA digital y concilia el período automáticamente.
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShowEmailConnect((prev) => !prev)}
+                  className="gap-1.5 text-xs"
+                >
+                  <Mail className="h-3.5 w-3.5 text-primary" />
+                  Conectar Recepción Automática desde Correo (Gmail actual hoy / @figura.cl oficial después)
+                  {showEmailConnect ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {showEmailConnect && (
+                <div className="rounded-xl border border-primary/25 bg-slate-50/80 p-4 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <p className="font-semibold text-slate-900">
+                        Recepción Automática de Invoices por Correo
+                      </p>
+                      <p className="text-slate-600">
+                        Use Gmail hoy con Google Apps Script (cada 15 min) y luego conecte{' '}
+                        <code className="font-mono bg-white px-1 py-0.5 rounded border">facturas@figura.cl</code>{' '}
+                        vía Cloudflare Email Routing o Resend Inbound sin cambiar el endpoint.
+                      </p>
+                    </div>
+                    <Badge
+                      className={
+                        data.readiness.inboundInvoiceWebhook
+                          ? 'bg-emerald-600 text-white text-[10px]'
+                          : 'bg-amber-500 text-slate-950 text-[10px]'
+                      }
+                    >
+                      INBOUND_INVOICE_SECRET:{' '}
+                      {data.readiness.inboundInvoiceWebhook ? 'CONFIGURADO' : 'PENDIENTE'}
+                    </Badge>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <code className="flex-1 rounded-lg border bg-white px-3 py-2 font-mono text-[11px] truncate">
+                      {inboundWebhookUrl}
+                    </code>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleCopy(inboundWebhookUrl, 'webhook-url')}
+                      className="gap-1.5 text-xs shrink-0"
+                    >
+                      {copiedId === 'webhook-url' ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      Copiar Webhook URL
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => void handleCopy(appsScriptSnippet, 'apps-script')}
+                      className="gap-1.5 text-xs shrink-0"
+                    >
+                      {copiedId === 'apps-script' ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      Copiar Google Apps Script
+                    </Button>
+                  </div>
+
+                  <div className="rounded-lg border bg-white p-3 space-y-1.5">
+                    <p className="font-medium text-slate-800">
+                      Pasos rápidos en <code className="font-mono">script.google.com</code> (Gmail actual):
+                    </p>
+                    <ol className="list-decimal list-inside space-y-0.5 text-[11px] text-slate-600">
+                      <li>Pegue el script copiado y reemplace <code>PEGA_TU_INBOUND_INVOICE_SECRET</code> por su variable de entorno.</li>
+                      <li>Agregue un Activador (Trigger) por tiempo cada 15 minutos sobre <code>enviarFacturasAFiguraHQ</code>.</li>
+                      <li>Cada correo procesado queda etiquetado como <code>FIGURA_PROCESADO</code> para no duplicar gastos.</li>
+                      <li>Cuando active <code>facturas@figura.cl</code>, apunte Cloudflare/Resend Inbound al mismo Webhook URL.</li>
+                    </ol>
+                  </div>
+                </div>
+              )}
+
               <label
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -1207,7 +1555,7 @@ function SaasHqPageInner() {
               >
                 <input
                   type="file"
-                  accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.xml"
+                  accept=".pdf,.xml,.png,.jpg,.jpeg,.webp"
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
@@ -1221,9 +1569,9 @@ function SaasHqPageInner() {
                   </div>
                 ) : (
                   <div className="text-center space-y-1">
-                    <p className="text-sm font-medium">Suelte su PDF / Imagen aquí o haga clic para subir</p>
+                    <p className="text-sm font-medium">Suelte su PDF / XML / Imagen aquí o haga clic para subir</p>
                     <p className="text-xs text-muted-foreground">
-                      También puede reenviar sus recibos por correo al webhook <code>/api/webhooks/inbound-invoice</code>
+                      Formatos soportados: .pdf, .xml, .png, .jpg, .webp
                     </p>
                   </div>
                 )}
@@ -1482,92 +1830,12 @@ function SaasHqPageInner() {
             </Card>
           </div>
 
-          {/* 3) Cola SII de Documentos Tributarios */}
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2">
-                <FileCheck2 className="h-4 w-4 text-primary" />
-                Cola SII de Documentos Tributarios (Ventas DTE 33/39 &amp; Compras Extranjeras DTE 46)
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Copie los montos listos para emitir en sii.cl o active <code>DTE_WEBHOOK_URL</code> para timbraje automático vía API.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="overflow-x-auto">
-              {data.dteQueue.length === 0 ? (
-                <p className="text-xs text-muted-foreground py-6 text-center">
-                  No hay documentos pendientes en cola SII. Se crean automáticamente con cada pago Khipu o factura USD con DTE 46.
-                </p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Tipo DTE</TableHead>
-                      <TableHead>Contraparte &amp; RUT</TableHead>
-                      <TableHead>Neto CLP</TableHead>
-                      <TableHead>IVA 19%</TableHead>
-                      <TableHead>Estado / Folio SII</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {data.dteQueue.map((dte) => (
-                      <TableRow key={dte.id}>
-                        <TableCell>
-                          <Badge variant={dte.dte_type === 46 ? 'secondary' : 'default'} className="text-[11px]">
-                            DTE {dte.dte_type}{' '}
-                            {dte.dte_type === 46 ? '(Compra Ext.)' : dte.dte_type === 33 ? '(Factura)' : '(Boleta)'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <div className="font-medium text-xs">{dte.counterparty_name}</div>
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(dte.counterparty_rut, dte.id)}
-                            className="inline-flex items-center gap-1 text-[11px] font-mono text-muted-foreground hover:text-foreground"
-                          >
-                            {dte.counterparty_rut}
-                            {copiedId === dte.id ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                          </button>
-                        </TableCell>
-                        <TableCell className="text-xs tabular-nums">{formatCLP(dte.neto_clp)}</TableCell>
-                        <TableCell className="text-xs tabular-nums font-medium">{formatCLP(dte.iva_clp)}</TableCell>
-                        <TableCell>
-                          {dte.status === 'emitted' ? (
-                            <Badge className="bg-emerald-600 text-white text-[11px]">
-                              Emitido #{dte.sii_folio}
-                            </Badge>
-                          ) : (
-                            <div className="flex items-center gap-1.5">
-                              <Input
-                                placeholder="Folio SII"
-                                value={dteFolioInputs[dte.id] || ''}
-                                onChange={(e) =>
-                                  setDteFolioInputs({ ...dteFolioInputs, [dte.id]: e.target.value })
-                                }
-                                className="w-24 h-7 text-xs"
-                              />
-                              <Button
-                                size="sm"
-                                className="h-7 text-xs"
-                                disabled={busyAction === `dte-${dte.id}`}
-                                onClick={() => handleMarkDteEmitted(dte.id)}
-                              >
-                                Emitido
-                              </Button>
-                            </div>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
+        </div>
+      )}
 
-        {/* TAB 3: AUTOMATIZACIÓN & SALUD */}
-        <TabsContent value="autonomia" className="space-y-4">
+      {/* VIEW 4: AUTOMATIZACIÓN & DNS */}
+      {activeTab === 'autonomia' && (
+        <div className="space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <Card>
               <CardHeader className="pb-3">
@@ -1690,8 +1958,8 @@ function SaasHqPageInner() {
               </CardContent>
             </Card>
           </div>
-        </TabsContent>
-      </Tabs>
+        </div>
+      )}
     </div>
   );
 }

@@ -18,7 +18,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Select } from '@/components/ui/select';
-import { DUO_ORG_SLUG } from '@/lib/constants';
+import { DUO_ORG_SLUG, FIGURA_HQ_ORG_SLUG } from '@/lib/constants';
 import { DEFAULT_UF_BASELINE_CLP, SUBSCRIPTION_RENEWAL_RULE } from '@/lib/entitlements';
 import { hydrateOrganizationSaas } from '@/lib/saas-storage-client';
 import { formatChileanNumber, formatCLP, formatDateCL, cn } from '@/lib/utils';
@@ -156,6 +156,10 @@ export function PlansAdminTab({ companies, onRefreshCompanies }: PlansAdminTabPr
       setSavingId(null);
     }
   };
+
+  const eligibleCompanies = companies.filter(
+    (c) => !c.is_demo && c.slug !== FIGURA_HQ_ORG_SLUG
+  );
 
   if (loading) {
     return (
@@ -544,7 +548,7 @@ export function PlansAdminTab({ companies, onRefreshCompanies }: PlansAdminTabPr
               </tr>
             </thead>
             <tbody>
-              {companies.map((raw) => {
+              {eligibleCompanies.map((raw) => {
                 const org = hydrateOrganizationSaas(raw)!;
                 const isDuo = org.slug === DUO_ORG_SLUG;
                 return (

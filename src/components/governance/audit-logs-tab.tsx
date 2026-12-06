@@ -40,6 +40,7 @@ import type { AuditLog, ProfileRole } from '@/types/database';
 
 interface AuditLogsTabProps {
   organizationId?: string | null;
+  companies?: Array<{ id: string; name: string }>;
 }
 
 const ACTION_OPTIONS = [
@@ -71,7 +72,7 @@ const ENTITY_OPTIONS = [
   { value: 'margin_policy', label: 'Política de Margen' },
 ];
 
-export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
+export function AuditLogsTab({ organizationId, companies }: AuditLogsTabProps) {
   const {
     entitlements,
     hasGranularRbac,
@@ -83,8 +84,11 @@ export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
   } = useWorkspaceConfig();
 
   const canView = isSuperAdmin || isDuoExempt || hasGranularRbac;
+  const showAllCompaniesMode = isSuperAdmin && organizationId === 'all';
 
   const [logs, setLogs] = useState<AuditLog[]>([]);
+  const [organizationsMap, setOrganizationsMap] = useState<Record<string, string>>({});
+  const [selectedOrgFilter, setSelectedOrgFilter] = useState<string>('all');
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize] = useState(20);
@@ -101,6 +105,12 @@ export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
 
+  const effectiveOrganizationId = isSuperAdmin
+    ? showAllCompaniesMode
+      ? selectedOrgFilter
+      : organizationId || undefined
+    : undefined;
+
   const loadLogs = useCallback(async () => {
     if (!canView) {
       setLoading(false);
@@ -109,20 +119,46 @@ export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetchAuditLogs({
-        page,
-        pageSize,
-        search: search.trim() || undefined,
-        actor: actorFilter.trim() || undefined,
-        action: actionFilter || undefined,
-        entityType: entityFilter || undefined,
-        from: fromDate || undefined,
-        to: toDate || undefined,
-        organizationId: isSuperAdmin && organizationId ? organizationId : undefined,
-      });
-      setLogs(res.logs);
-      setTotal(res.total);
-      setHasMore(res.hasMore);
+      if (isDemo) {
+        const res = await fetchAuditLogs({
+          page,
+          pageSize,
+          search: search.trim() || undefined,
+          actor: actorFilter.trim() || undefined,
+          action: actionFilter || undefined,
+          entityType: entityFilter || undefined,
+          from: fromDate || undefined,
+          to: toDate || undefined,
+          organizationId: effectiveOrganizationId,
+        });
+        setLogs(res.logs);
+        setOrganizationsMap({});
+        setTotal(res.total);
+        setHasMore(res.hasMore);
+      } else {
+        const params = new URLSearchParams();
+        params.set('page', String(page));
+        params.set('pageSize', String(pageSize));
+        if (search.trim()) params.set('search', search.trim());
+        if (actorFilter.trim()) params.set('actor', actorFilter.trim());
+        if (actionFilter) params.set('action', actionFilter);
+        if (entityFilter) params.set('entityType', entityFilter);
+        if (fromDate) params.set('from', fromDate);
+        if (toDate) params.set('to', toDate);
+        if (effectiveOrganizationId) params.set('organizationId', effectiveOrganizationId);
+
+        const res = await fetch(`/api/audit?${params.toString()}`);
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error || 'No se pudo consultar la bitácora de auditoría.');
+        }
+        setLogs(data.logs || []);
+        setOrganizationsMap(
+          data.organizations && typeof data.organizations === 'object' ? data.organizations : {}
+        );
+        setTotal(Number(data.total) || 0);
+        setHasMore(Boolean(data.hasMore));
+      }
     } catch (err: any) {
       setError(err?.message || 'No se pudo cargar la bitácora de auditoría.');
     } finally {
@@ -130,6 +166,7 @@ export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
     }
   }, [
     canView,
+    isDemo,
     page,
     pageSize,
     search,
@@ -138,8 +175,7 @@ export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
     entityFilter,
     fromDate,
     toDate,
-    isSuperAdmin,
-    organizationId,
+    effectiveOrganizationId,
   ]);
 
   useEffect(() => {
@@ -153,6 +189,7 @@ export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
     setEntityFilter('');
     setFromDate('');
     setToDate('');
+    setSelectedOrgFilter('all');
     setPage(1);
   };
 
@@ -181,7 +218,7 @@ export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
         if (entityFilter) params.set('entityType', entityFilter);
         if (fromDate) params.set('from', fromDate);
         if (toDate) params.set('to', toDate);
-        if (isSuperAdmin && organizationId) params.set('organizationId', organizationId);
+        if (effectiveOrganizationId) params.set('organizationId', effectiveOrganizationId);
 
         const res = await fetch(`/api/audit?${params.toString()}`);
         if (!res.ok) {
@@ -205,7 +242,10 @@ export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
         action: 'export_csv',
         entityType: 'audit_logs',
         entityLabel: `Exportación CSV (${total} registros filtrados)`,
-        organizationId: organizationId || organization?.id,
+        organizationId:
+          (effectiveOrganizationId && effectiveOrganizationId !== 'all'
+            ? effectiveOrganizationId
+            : undefined) || organization?.id,
         actor: {
           id: profile?.id,
           email: profile?.email,
@@ -301,7 +341,11 @@ export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
 
       <CardContent className="space-y-4">
         {/* Filter bar */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 p-3 rounded-xl border bg-muted/20">
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-2 ${
+            showAllCompaniesMode ? 'lg:grid-cols-7' : 'lg:grid-cols-6'
+          } gap-2.5 p-3 rounded-xl border bg-muted/20`}
+        >
           <div className="lg:col-span-2 relative">
             <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
             <Input
@@ -314,6 +358,23 @@ export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
               className="pl-8 h-9 text-xs"
             />
           </div>
+          {showAllCompaniesMode && (
+            <div>
+              <Select
+                aria-label="Filtrar por empresa"
+                value={selectedOrgFilter}
+                options={[
+                  { value: 'all', label: 'Todas las empresas' },
+                  ...(companies || []).map((c) => ({ value: c.id, label: c.name })),
+                ]}
+                onChange={(e) => {
+                  setSelectedOrgFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="h-9 text-xs"
+              />
+            </div>
+          )}
           <div>
             <Input
               placeholder="Filtrar por correo..."
@@ -398,6 +459,7 @@ export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Fecha y Hora</TableHead>
+                  {showAllCompaniesMode && <TableHead>Empresa</TableHead>}
                   <TableHead>Usuario</TableHead>
                   <TableHead>Acción</TableHead>
                   <TableHead>Entidad / Detalle</TableHead>
@@ -409,6 +471,10 @@ export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
                   const isExpanded = expandedId === log.id;
                   const roleMeta = ROLE_METADATA[(log.actor_role || 'member') as ProfileRole];
                   const hasDiff = Boolean(log.before_data || log.after_data);
+                  const companyName = log.organization_id
+                    ? organizationsMap[log.organization_id] ||
+                      companies?.find((c) => c.id === log.organization_id)?.name
+                    : undefined;
 
                   return (
                     <Fragment key={log.id}>
@@ -419,6 +485,13 @@ export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
                             timeStyle: 'medium',
                           })}
                         </TableCell>
+                        {showAllCompaniesMode && (
+                          <TableCell className="whitespace-nowrap">
+                            <Badge variant="outline" className="text-[10px] font-medium">
+                              {companyName || 'Global'}
+                            </Badge>
+                          </TableCell>
+                        )}
                         <TableCell>
                           <div className="text-xs font-medium">{log.actor_email || 'Sistema'}</div>
                           {log.actor_role && (
@@ -464,7 +537,7 @@ export function AuditLogsTab({ organizationId }: AuditLogsTabProps) {
                       </TableRow>
                       {isExpanded && (
                         <TableRow key={`${log.id}-diff`} className="bg-muted/20">
-                          <TableCell colSpan={5} className="p-3">
+                          <TableCell colSpan={showAllCompaniesMode ? 6 : 5} className="p-3">
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
                               <div className="p-2.5 rounded-lg border bg-background">
                                 <p className="font-semibold text-muted-foreground mb-1">

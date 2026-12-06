@@ -23,7 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
 export default function SecurityPage() {
-  const { loading, isDemo, profile, organization, role, isAdmin, isSuperAdmin, hasGranularRbac } =
+  const { loading, isDemo, isHqMode, profile, organization, role, isAdmin, isSuperAdmin, hasGranularRbac } =
     useWorkspaceConfig();
   const supabase = createClient();
 
@@ -129,7 +129,7 @@ export default function SecurityPage() {
             </p>
           </div>
         </div>
-        {(isAdmin || isSuperAdmin) && !isDemo && (
+        {!isHqMode && (isAdmin || isSuperAdmin) && !isDemo && (
           <Link href="/governance?tab=audit">
             <Button variant="outline" size="sm" className="gap-1.5 text-xs">
               <ShieldCheck className="h-3.5 w-3.5" />
@@ -203,7 +203,7 @@ export default function SecurityPage() {
             }}
           />
 
-          <OrgMfaPolicyCard />
+          {!isHqMode && <OrgMfaPolicyCard />}
 
           {/* Active Session & Device Controls */}
           <Card>

@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Shield,
   Loader2,
@@ -96,6 +96,7 @@ interface SeatSummary {
 }
 
 function GovernancePageInner() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get('tab');
   const {
@@ -166,15 +167,28 @@ function GovernancePageInner() {
 
   useEffect(() => {
     if (tabParam) {
-      if (isHqOrg && tabParam === 'policies') {
+      if (isHqOrg && (tabParam === 'policies' || tabParam === 'security')) {
         setActiveTab(isSuperAdmin ? 'companies' : 'users');
       } else {
         setActiveTab(tabParam);
       }
     } else if (!userLoading) {
-      setActiveTab((prev) => prev || (isSuperAdmin ? 'companies' : 'users'));
+      setActiveTab(isSuperAdmin ? 'companies' : 'users');
     }
   }, [tabParam, isSuperAdmin, userLoading, isHqOrg]);
+
+  const handleTabChange = (nextTab: string) => {
+    setActiveTab(nextTab);
+    const params = new URLSearchParams(searchParams.toString());
+    const defaultTab = isSuperAdmin ? 'companies' : 'users';
+    if (nextTab === defaultTab) {
+      params.delete('tab');
+    } else {
+      params.set('tab', nextTab);
+    }
+    const qs = params.toString();
+    router.replace(qs ? `/governance?${qs}` : '/governance', { scroll: false });
+  };
 
   useEffect(() => {
     if (organization) {
@@ -650,9 +664,7 @@ function GovernancePageInner() {
   const clientCompanies = companies.filter(
     (c) => !c.is_demo && c.slug !== FIGURA_HQ_ORG_SLUG
   );
-  const systemEnvs = companies.filter(
-    (c) => c.is_demo || c.slug === FIGURA_HQ_ORG_SLUG
-  );
+  const demoEnv = companies.find((c) => c.is_demo);
 
   const orgActiveUsersCount = seatSummary
     ? seatSummary.activeCount
@@ -666,8 +678,62 @@ function GovernancePageInner() {
       ? `${window.location.origin}/register?invite=${encodeURIComponent(organization.invite_code)}`
       : '';
 
+  if (isSuperAdmin && tabParam === 'plans') {
+    return (
+      <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-primary/10 rounded-xl border border-primary/20">
+              <CreditCard className="h-6 w-6 text-primary" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight">
+                Planes Comerciales, Módulos &amp; Pasarela Khipu
+              </h1>
+              <p className="text-sm text-muted-foreground">
+                Administre tarifas en CLP, add-ons, suscripciones de clientes y estado de la pasarela Khipu.
+              </p>
+            </div>
+          </div>
+          <Badge variant="outline" className="py-1.5 px-3 self-start sm:self-auto">
+            Super Admin Global
+          </Badge>
+        </div>
+
+        {feedback && (
+          <div
+            className={`rounded-xl border px-4 py-3 text-sm flex items-center justify-between ${
+              feedback.type === 'success'
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                : 'bg-destructive/10 border-destructive/30 text-destructive'
+            }`}
+          >
+            <span>{feedback.message}</span>
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              className="text-xs underline opacity-80 hover:opacity-100 cursor-pointer"
+            >
+              Cerrar
+            </button>
+          </div>
+        )}
+
+        <PlansAdminTab
+          companies={clientCompanies}
+          onRefreshCompanies={fetchGovernanceData}
+        />
+      </div>
+    );
+  }
+
   const resolvedTab = activeTab || (isSuperAdmin ? 'companies' : 'users');
-  const currentTabValue = isHqOrg && resolvedTab === 'policies' ? (isSuperAdmin ? 'companies' : 'users') : resolvedTab;
+  const currentTabValue =
+    isHqOrg && (resolvedTab === 'policies' || resolvedTab === 'security' || resolvedTab === 'plans')
+      ? isSuperAdmin
+        ? 'companies'
+        : 'users'
+      : resolvedTab;
 
   return (
     <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
@@ -808,7 +874,7 @@ function GovernancePageInner() {
       )}
 
       {/* Main Navigation Tabs */}
-      <Tabs value={currentTabValue} onValueChange={setActiveTab} className="space-y-4">
+      <Tabs value={currentTabValue} onValueChange={handleTabChange} className="space-y-4">
         <TabsList className="flex-wrap h-auto">
           {isSuperAdmin && (
             <TabsTrigger value="companies" className="gap-2">
@@ -818,7 +884,7 @@ function GovernancePageInner() {
           )}
           <TabsTrigger value="users" className="gap-2">
             <Users className="h-4 w-4" />
-            Equipo y Roles
+            {isHqOrg ? 'Usuarios y Roles' : 'Equipo y Roles'}
             {pendingUsers.length > 0 && (
               <Badge className="ml-1 bg-amber-500 text-white border-0 px-1.5 py-0 text-[10px]">
                 {pendingUsers.length}
@@ -836,14 +902,10 @@ function GovernancePageInner() {
             Bitácora de Auditoría
             {!hasGranularRbac && !isSuperAdmin && <Lock className="h-3 w-3 opacity-60" />}
           </TabsTrigger>
-          <TabsTrigger value="security" className="gap-2">
-            <ShieldCheck className="h-4 w-4" />
-            Seguridad y 2FA
-          </TabsTrigger>
-          {isSuperAdmin && (
-            <TabsTrigger value="plans" className="gap-2">
-              <CreditCard className="h-4 w-4" />
-              Planes, Precios y Khipu
+          {!isHqOrg && (
+            <TabsTrigger value="security" className="gap-2">
+              <ShieldCheck className="h-4 w-4" />
+              Seguridad y 2FA
             </TabsTrigger>
           )}
         </TabsList>
@@ -987,117 +1049,44 @@ function GovernancePageInner() {
               </div>
             )}
 
-            {/* Secondary System Environments Card (FIGURA SpA HQ & Public Demo Sandbox) */}
-            {systemEnvs.length > 0 && (
-              <Card className="border-border/60 bg-muted/20">
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm font-semibold">
-                    Entornos de Sistema (Matriz &amp; Demo)
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    Entornos internos de FIGURA SpA y Sandbox Demo Público (excluidos del conteo de clientes activos).
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {systemEnvs.map((env) => {
-                      const isHq = env.slug === FIGURA_HQ_ORG_SLUG;
-                      return (
-                        <div
-                          key={env.id}
-                          className={`rounded-xl border p-4 flex flex-col justify-between gap-3 bg-background ${
-                            env.is_demo
-                              ? 'border-amber-500/40'
-                              : isHq
-                              ? 'border-[#D8C39E]/60'
-                              : ''
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <CompanyLogoMark
-                                name={env.name}
-                                logoUrl={env.logo_url}
-                                isDemo={env.is_demo}
-                                size="sm"
-                              />
-                              <div className="min-w-0">
-                                <p className="text-sm font-semibold truncate">{env.name}</p>
-                                <p className="text-[11px] font-mono text-muted-foreground truncate">
-                                  slug: {env.slug} · {env.users_count} usuario(s)
-                                </p>
-                              </div>
-                            </div>
-                            {env.is_demo ? (
-                              <Badge className="bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30 shrink-0">
-                                <Sparkles className="h-3 w-3 mr-1" />
-                                Demo Pública
-                              </Badge>
-                            ) : (
-                              <Badge className="bg-[#0B0E15] text-[#EDE0C8] border-[#D8C39E]/40 shrink-0">
-                                Matriz Super Admin
-                              </Badge>
-                            )}
-                          </div>
-
-                          {env.is_demo ? (
-                            <div className="flex flex-wrap items-center gap-2">
-                              <a
-                                href="/demo"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center justify-center flex-1 gap-1.5 h-8 px-3 rounded-md text-xs bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold transition-colors"
-                              >
-                                <LogIn className="h-3.5 w-3.5" />
-                                Abrir Sandbox Demo
-                              </a>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={handleResetDemoSandbox}
-                                disabled={actionLoadingId === 'reset-demo'}
-                                className="h-8 gap-1.5 text-xs border-amber-500/40 hover:bg-amber-500/10"
-                              >
-                                {actionLoadingId === 'reset-demo' ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <RotateCcw className="h-3.5 w-3.5" />
-                                )}
-                                Resetear Demo Ahora
-                              </Button>
-                            </div>
-                          ) : (
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              {organization?.id === env.id ? (
-                                <span className="text-emerald-600 font-medium">
-                                  Entorno activo actual
-                                </span>
-                              ) : (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => handleSwitchCompany(env.id)}
-                                  disabled={actionLoadingId === `switch-${env.id}`}
-                                  className="h-8 gap-1.5 text-xs"
-                                >
-                                  <LogIn className="h-3.5 w-3.5" />
-                                  Volver a Matriz FIGURA SpA
-                                </Button>
-                              )}
-                              <Link
-                                href="/saas-hq"
-                                className="text-primary hover:underline font-medium"
-                              >
-                                Ir a Centro Financiero →
-                              </Link>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </CardContent>
-              </Card>
+            {/* Compact Bottom Bar for Public Demo Sandbox */}
+            {demoEnv && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Badge className="bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30 shrink-0">
+                    <Sparkles className="h-3 w-3 mr-1" />
+                    Sandbox Demo Público
+                  </Badge>
+                  <span className="text-xs text-muted-foreground truncate">
+                    Entorno de pruebas público (excluido de clientes activos).
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <a
+                    href="/demo"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md text-xs bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold transition-colors"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    Abrir Sandbox Demo
+                  </a>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleResetDemoSandbox}
+                    disabled={actionLoadingId === 'reset-demo'}
+                    className="h-8 gap-1.5 text-xs border-amber-500/40 hover:bg-amber-500/10"
+                  >
+                    {actionLoadingId === 'reset-demo' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    )}
+                    Resetear Demo Ahora
+                  </Button>
+                </div>
+              </div>
             )}
           </TabsContent>
         )}
@@ -1352,22 +1341,17 @@ function GovernancePageInner() {
 
         {/* TAB: AUDIT LOGS */}
         <TabsContent value="audit">
-          <AuditLogsTab organizationId={organization?.id} />
+          <AuditLogsTab
+            organizationId={isHqOrg ? 'all' : organization?.id}
+            companies={clientCompanies}
+          />
         </TabsContent>
 
         {/* TAB: SECURITY & 2FA */}
-        <TabsContent value="security" className="space-y-4">
-          <OrgMfaPolicyCard onUpdated={fetchGovernanceData} />
-          <MfaSettingsCard />
-        </TabsContent>
-
-        {/* TAB: PLANS, PRICING & KHIPU (SuperAdmin only) */}
-        {isSuperAdmin && (
-          <TabsContent value="plans" className="space-y-4">
-            <PlansAdminTab
-              companies={companies}
-              onRefreshCompanies={fetchGovernanceData}
-            />
+        {!isHqOrg && (
+          <TabsContent value="security" className="space-y-4">
+            <OrgMfaPolicyCard onUpdated={fetchGovernanceData} />
+            <MfaSettingsCard />
           </TabsContent>
         )}
       </Tabs>

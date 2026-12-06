@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createAdminClient, getAuthenticatedContext } from '@/lib/supabase/admin';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { FIGURA_HQ_ORG_SLUG, SUPER_ADMIN_EMAIL } from '@/lib/constants';
 import { getDailyFxRates } from '@/lib/fx-rates';
 import { isKhipuConfigured, isKhipuWebhookConfigured } from '@/lib/khipu';
 import { isResendConfigured } from '@/lib/autonomous-mailer';
 import { hydrateOrganizationSaas } from '@/lib/saas-storage';
-import { getSaasHqState } from '@/lib/saas-hq-storage';
+import { authorizeActiveSuperAdmin, getSaasHqState } from '@/lib/saas-hq-storage';
 import {
   computeChronologicalF29Ledger,
   getPreviousPeriodYm,
@@ -17,12 +17,8 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {
-    const ctx = await getAuthenticatedContext(req);
-    const isSuperAdmin =
-      Boolean(ctx?.profile?.is_super_admin) ||
-      (ctx?.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
-
-    if (!ctx || !isSuperAdmin) {
+    const ctx = await authorizeActiveSuperAdmin(req);
+    if (!ctx) {
       return NextResponse.json(
         { error: 'Acceso restringido al Super Administrador de FIGURA.' },
         { status: 403 }
@@ -140,6 +136,8 @@ export async function GET(req: NextRequest) {
       usingDatabaseTables: hqState.usingDatabaseTables,
     };
 
+    const hqOrg = orgList.find((o) => o.slug === FIGURA_HQ_ORG_SLUG) || null;
+
     return NextResponse.json({
       currentPeriodYm,
       prevPeriodYm,
@@ -153,6 +151,15 @@ export async function GET(req: NextRequest) {
       dteQueue: hqState.dteQueue,
       automationLogs: hqState.automationLogs.slice(0, 40),
       tenantsSummary,
+      hqOrganization: hqOrg
+        ? {
+            id: hqOrg.id,
+            name: hqOrg.name,
+            legal_name: hqOrg.legal_name || hqOrg.name,
+            rut: hqOrg.rut || null,
+            contact_email: hqOrg.contact_email || SUPER_ADMIN_EMAIL,
+          }
+        : null,
       stats: {
         paidClientsCount,
         totalTenants: tenantsSummary.filter((t) => !t.is_demo && t.slug !== FIGURA_HQ_ORG_SLUG).length,

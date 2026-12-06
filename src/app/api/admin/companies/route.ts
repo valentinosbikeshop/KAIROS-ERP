@@ -190,8 +190,10 @@ export async function GET(req: NextRequest) {
           admin.from('profiles').select('id', { count: 'exact', head: true }).eq('organization_id', org.id),
           admin.from('events').select('id', { count: 'exact', head: true }).eq('organization_id', org.id).is('deleted_at', null),
         ]);
+        const { __saas_hq_ledger: _omit, ...safeBankInfo } = (org.bank_info || {}) as any;
         return {
           ...org,
+          bank_info: safeBankInfo,
           users_count: usersRes.count || 0,
           events_count: eventsRes.count || 0,
         };

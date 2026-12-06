@@ -13,10 +13,11 @@ import {
   CreditCard,
   Crown,
   Eye,
-  FileSpreadsheet,
+  Landmark,
   LifeBuoy,
   Lock,
   LogOut,
+  Receipt,
   Shield,
   ShieldCheck,
   Sparkles,
@@ -58,26 +59,32 @@ function HqSidebarNav() {
       items: [
         {
           href: '/saas-hq',
-          label: 'Resumen Financiero SpA',
+          label: 'Resumen Ejecutivo',
           icon: Crown,
-          isActive: pathname === '/saas-hq' && !activeTab,
+          isActive: pathname === '/saas-hq' && (!activeTab || activeTab === 'resumen'),
         },
         {
-          href: '/saas-hq?tab=sii',
-          label: 'Orden SII, F29 & OPEX',
-          icon: FileSpreadsheet,
-          isActive: pathname === '/saas-hq' && activeTab === 'sii',
+          href: '/saas-hq?tab=f29',
+          label: 'Declaración F29 & DTE',
+          icon: Landmark,
+          isActive: pathname === '/saas-hq' && (activeTab === 'f29' || activeTab === 'sii'),
+        },
+        {
+          href: '/saas-hq?tab=opex',
+          label: 'Egresos, Facturas & Correo',
+          icon: Receipt,
+          isActive: pathname === '/saas-hq' && activeTab === 'opex',
         },
       ],
     },
     {
-      title: 'CARTERA & COMERCIAL',
+      title: 'CLIENTES & COMERCIAL',
       items: [
         {
           href: '/governance',
-          label: 'Clientes & Empresas',
+          label: 'Clientes & Accesos',
           icon: Shield,
-          isActive: pathname === '/governance' && !activeTab,
+          isActive: pathname === '/governance' && activeTab !== 'plans',
         },
         {
           href: '/governance?tab=plans',
@@ -88,11 +95,11 @@ function HqSidebarNav() {
       ],
     },
     {
-      title: 'PLATAFORMA & SEGURIDAD',
+      title: 'SISTEMA & SEGURIDAD',
       items: [
         {
           href: '/saas-hq?tab=autonomia',
-          label: 'Automatización & Salud',
+          label: 'Automatización & DNS',
           icon: Activity,
           isActive: pathname === '/saas-hq' && activeTab === 'autonomia',
         },

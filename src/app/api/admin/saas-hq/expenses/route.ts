@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { createAdminClient, getAuthenticatedContext } from '@/lib/supabase/admin';
-import { SUPER_ADMIN_EMAIL } from '@/lib/constants';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { getDailyFxRates } from '@/lib/fx-rates';
 import { getSantiagoDateParts } from '@/lib/santiago-date';
 import {
@@ -12,6 +11,7 @@ import {
 import {
   accrueDueRecurringVendorsForMonth,
   appendAutomationLog,
+  authorizeActiveSuperAdmin,
   deleteSaasExpense,
   getSaasHqState,
   markDteQueueEmitted,
@@ -85,17 +85,8 @@ const PatchActionSchema = z.discriminatedUnion('action', [
   }),
 ]);
 
-async function requireSuperAdmin(req: NextRequest) {
-  const ctx = await getAuthenticatedContext(req);
-  const isSuper =
-    Boolean(ctx?.profile?.is_super_admin) ||
-    (ctx?.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
-  if (!ctx || !isSuper) return null;
-  return ctx;
-}
-
 export async function POST(req: NextRequest) {
-  const ctx = await requireSuperAdmin(req);
+  const ctx = await authorizeActiveSuperAdmin(req);
   if (!ctx) {
     return NextResponse.json({ error: 'No autorizado.' }, { status: 403 });
   }
@@ -137,7 +128,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const ctx = await requireSuperAdmin(req);
+  const ctx = await authorizeActiveSuperAdmin(req);
   if (!ctx) {
     return NextResponse.json({ error: 'No autorizado.' }, { status: 403 });
   }
@@ -246,7 +237,7 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const ctx = await requireSuperAdmin(req);
+  const ctx = await authorizeActiveSuperAdmin(req);
   if (!ctx) {
     return NextResponse.json({ error: 'No autorizado.' }, { status: 403 });
   }

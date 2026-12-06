@@ -1,6 +1,8 @@
 import crypto from 'crypto';
-import { createAdminClient, ensureFiguraHqOrganization } from '@/lib/supabase/admin';
-import { DEFAULT_USD_RATE_CLP, FIGURA_HQ_ORG_SLUG } from '@/lib/constants';
+import type { NextRequest } from 'next/server';
+import { createAdminClient, ensureFiguraHqOrganization, getAuthenticatedContext } from '@/lib/supabase/admin';
+import { DEFAULT_USD_RATE_CLP, FIGURA_HQ_ORG_SLUG, SUPER_ADMIN_EMAIL } from '@/lib/constants';
+import { sanitizeAccountingText } from '@/lib/inbound-invoice-processor';
 import {
   DEFAULT_SAAS_VENDORS,
   computeSaasExpenseTax,
@@ -169,10 +171,66 @@ export async function saveSaasVendor(vendor: Partial<SaasRecurringVendor> & { id
   await writeFallbackLedger(admin, hqOrg, ledger);
 }
 
+export async function authorizeActiveSuperAdmin(req: NextRequest) {
+  const ctx = await getAuthenticatedContext(req);
+  if (!ctx || ctx.profile?.status !== 'active') return null;
+  const isSuper =
+    Boolean(ctx.profile.is_super_admin) ||
+    ctx.email.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+  return isSuper ? ctx : null;
+}
+
+export async function findExpenseByInboundKey(
+  inboundKey: string
+): Promise<SaasExpenseRecord | null> {
+  const cleanKey = sanitizeAccountingText(inboundKey, 120);
+  if (!cleanKey) return null;
+
+  const admin = createAdminClient();
+  const state = await getSaasHqState();
+  const marker = `[msg:${cleanKey}]`;
+
+  if (state.usingDatabaseTables) {
+    try {
+      const { data: metaMatch, error: metaErr } = await (admin as any)
+        .from('saas_expenses')
+        .select('*')
+        .eq('raw_metadata->>inbound_key', cleanKey)
+        .limit(1)
+        .maybeSingle();
+      if (!metaErr && metaMatch) {
+        return metaMatch as SaasExpenseRecord;
+      }
+    } catch {
+      // Fallback to notes marker lookup if raw_metadata column is absent
+    }
+
+    const { data: notesMatch } = await (admin as any)
+      .from('saas_expenses')
+      .select('*')
+      .ilike('notes', `%${marker}%`)
+      .limit(1)
+      .maybeSingle();
+    if (notesMatch) {
+      return notesMatch as SaasExpenseRecord;
+    }
+    return null;
+  }
+
+  return (
+    state.expenses.find(
+      (e) =>
+        (e as any).raw_metadata?.inbound_key === cleanKey ||
+        (typeof e.notes === 'string' && e.notes.includes(marker))
+    ) || null
+  );
+}
+
 export async function upsertSaasExpense(
   input: Omit<SaasExpenseRecord, 'id' | 'net_clp' | 'iva_credito_clp' | 'iva_cambio_sujeto_cod39_clp' | 'total_clp'> & {
     id?: string;
     amountIsGrossClp?: boolean;
+    inboundKey?: string | null;
   }
 ): Promise<SaasExpenseRecord> {
   const admin = createAdminClient();
@@ -185,16 +243,26 @@ export async function upsertSaasExpense(
     amountIsGrossClp: input.amountIsGrossClp,
   });
 
+  const cleanInboundKey = input.inboundKey ? sanitizeAccountingText(input.inboundKey, 120) : null;
+  const sanitizedNotes = input.notes ? sanitizeAccountingText(input.notes, 380) : null;
+  const marker = cleanInboundKey ? `[msg:${cleanInboundKey}]` : null;
+  const finalNotes =
+    marker && (!sanitizedNotes || !sanitizedNotes.includes(marker))
+      ? sanitizedNotes
+        ? `${sanitizedNotes} ${marker}`.slice(0, 400)
+        : marker
+      : sanitizedNotes;
+
   const recordId = input.id || crypto.randomUUID();
   const row: SaasExpenseRecord = {
     id: recordId,
     period_ym: input.period_ym,
     vendor_id: input.vendor_id ?? null,
-    provider_name: input.provider_name,
-    provider_rut_or_tax_id: input.provider_rut_or_tax_id || '55.555.555-5',
-    category: input.category || 'Infraestructura Cloud',
+    provider_name: sanitizeAccountingText(input.provider_name, 120) || 'Proveedor Cloud',
+    provider_rut_or_tax_id: sanitizeAccountingText(input.provider_rut_or_tax_id || '55.555.555-5', 40) || '55.555.555-5',
+    category: sanitizeAccountingText(input.category || 'Infraestructura Cloud', 80) || 'Infraestructura Cloud',
     tax_treatment: input.tax_treatment,
-    invoice_number: input.invoice_number ?? null,
+    invoice_number: input.invoice_number ? sanitizeAccountingText(input.invoice_number, 60) || null : null,
     currency: input.currency,
     amount_original: Number(input.amount_original || 0),
     fx_rate_clp: input.currency === 'USD' ? Number(input.fx_rate_clp || DEFAULT_USD_RATE_CLP) : 1,
@@ -207,7 +275,7 @@ export async function upsertSaasExpense(
     dte46_folio: input.dte46_folio ?? null,
     due_date: input.due_date ?? null,
     paid_at: input.paid_at ?? null,
-    notes: input.notes ?? null,
+    notes: finalNotes,
     created_at: new Date().toISOString(),
   };
 
@@ -233,18 +301,33 @@ export async function upsertSaasExpense(
       }
     }
 
-    await (admin as any)
+    const dbPayload: Record<string, unknown> = {
+      ...row,
+      updated_at: new Date().toISOString(),
+      ...(cleanInboundKey ? { raw_metadata: { inbound_key: cleanInboundKey } } : {}),
+    };
+
+    const { error: upsertErr } = await (admin as any)
       .from('saas_expenses')
-      .upsert(
-        {
-          ...row,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'id' }
-      );
+      .upsert(dbPayload, { onConflict: 'id' });
+
+    if (
+      upsertErr &&
+      cleanInboundKey &&
+      (upsertErr.code === '42703' ||
+        upsertErr.code === 'PGRST204' ||
+        String(upsertErr.message || '').toLowerCase().includes('raw_metadata'))
+    ) {
+      await (admin as any)
+        .from('saas_expenses')
+        .upsert({ ...row, updated_at: new Date().toISOString() }, { onConflict: 'id' });
+    }
   } else {
     const { hqOrg, ledger } = await readFallbackLedger(admin);
     if (hqOrg) {
+      const storedRow = cleanInboundKey
+        ? ({ ...row, raw_metadata: { inbound_key: cleanInboundKey } } as SaasExpenseRecord)
+        : row;
       const existingIdx = ledger.expenses.findIndex(
         (e) =>
           e.id === row.id ||
@@ -255,9 +338,9 @@ export async function upsertSaasExpense(
       );
       if (existingIdx >= 0) {
         row.id = ledger.expenses[existingIdx].id;
-        ledger.expenses[existingIdx] = row;
+        ledger.expenses[existingIdx] = { ...storedRow, id: row.id };
       } else {
-        ledger.expenses.unshift(row);
+        ledger.expenses.unshift(storedRow);
       }
       await writeFallbackLedger(admin, hqOrg, ledger);
     }
@@ -275,12 +358,20 @@ export async function deleteSaasExpense(expenseId: string): Promise<void> {
   const admin = createAdminClient();
   const state = await getSaasHqState();
   if (state.usingDatabaseTables) {
+    await (admin as any)
+      .from('saas_dte_queue')
+      .delete()
+      .eq('expense_id', expenseId)
+      .neq('status', 'emitted');
     await (admin as any).from('saas_expenses').delete().eq('id', expenseId);
     return;
   }
   const { hqOrg, ledger } = await readFallbackLedger(admin);
   if (!hqOrg) return;
   ledger.expenses = ledger.expenses.filter((e) => e.id !== expenseId);
+  ledger.dteQueue = ledger.dteQueue.filter(
+    (d) => !(d.expense_id === expenseId && d.status !== 'emitted')
+  );
   await writeFallbackLedger(admin, hqOrg, ledger);
 }
 

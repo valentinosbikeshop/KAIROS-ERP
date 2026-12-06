@@ -72,6 +72,7 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const requestedOrgId = searchParams.get('organizationId');
+    const isAllOrgs = isSuperAdmin && requestedOrgId === 'all';
     const targetOrgId =
       isSuperAdmin && requestedOrgId ? requestedOrgId : ctx.profile.organization_id;
 
@@ -81,13 +82,27 @@ export async function GET(req: NextRequest) {
 
     const admin = createAdminClient();
     let targetOrg = ctx.organization ? hydrateOrganizationSaas(ctx.organization) : null;
-    if (!targetOrg || targetOrg.id !== targetOrgId) {
+    if (!isAllOrgs && (!targetOrg || targetOrg.id !== targetOrgId)) {
       const { data: orgRow } = await admin
         .from('organizations')
         .select('*')
         .eq('id', targetOrgId)
         .single();
       targetOrg = hydrateOrganizationSaas((orgRow as Organization | null) ?? null);
+    }
+
+    let orgNameMap: Record<string, string> | undefined;
+    const nonDemoOrgIds: string[] = [];
+    if (isAllOrgs) {
+      const { data: nonDemoOrgs } = await admin
+        .from('organizations')
+        .select('id, name')
+        .eq('is_demo', false);
+      orgNameMap = {};
+      for (const org of nonDemoOrgs || []) {
+        orgNameMap[org.id] = org.name;
+        nonDemoOrgIds.push(org.id);
+      }
     }
 
     const { plans, addons } = await fetchPlansAndAddonsServer();
@@ -129,8 +144,23 @@ export async function GET(req: NextRequest) {
     let query = admin
       .from('audit_logs')
       .select('*', { count: 'exact' })
-      .eq('organization_id', targetOrgId)
       .order('created_at', { ascending: false });
+
+    if (isAllOrgs) {
+      if (nonDemoOrgIds.length === 0) {
+        return NextResponse.json({
+          logs: [],
+          total: 0,
+          page,
+          pageSize,
+          hasMore: false,
+          organizations: orgNameMap || {},
+        });
+      }
+      query = query.in('organization_id', nonDemoOrgIds);
+    } else {
+      query = query.eq('organization_id', targetOrgId);
+    }
 
     if (actor) {
       query = query.ilike('actor_email', `%${actor}%`);
@@ -209,6 +239,7 @@ export async function GET(req: NextRequest) {
       page,
       pageSize,
       hasMore: fromIdx + (data?.length || 0) < total,
+      ...(orgNameMap ? { organizations: orgNameMap } : {}),
     });
   } catch (err: any) {
     console.error('Error GET /api/audit:', err);

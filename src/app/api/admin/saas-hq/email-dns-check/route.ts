@@ -1,22 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthenticatedContext } from '@/lib/supabase/admin';
-import { SUPER_ADMIN_EMAIL } from '@/lib/constants';
+import { authorizeActiveSuperAdmin } from '@/lib/saas-hq-storage';
 import { validateEmailDomainDns } from '@/lib/email-dns-validator';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-async function authorizeSuperAdmin(req: NextRequest): Promise<boolean> {
-  const ctx = await getAuthenticatedContext(req);
-  if (!ctx) return false;
-  return (
-    Boolean(ctx.profile?.is_super_admin) ||
-    ctx.email.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()
-  );
-}
-
 export async function GET(req: NextRequest) {
-  if (!(await authorizeSuperAdmin(req))) {
+  if (!(await authorizeActiveSuperAdmin(req))) {
     return NextResponse.json(
       { error: 'Acceso restringido al Super Administrador de FIGURA.' },
       { status: 403 }
@@ -29,7 +19,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await authorizeSuperAdmin(req))) {
+  if (!(await authorizeActiveSuperAdmin(req))) {
     return NextResponse.json(
       { error: 'Acceso restringido al Super Administrador de FIGURA.' },
       { status: 403 }
