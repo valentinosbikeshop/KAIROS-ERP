@@ -100,6 +100,7 @@ interface OverviewPayload {
     khipuWebhook: boolean;
     cronSecret: boolean;
     resendAlerts: boolean;
+    resendWebhook?: boolean;
     inboundInvoiceWebhook: boolean;
     dteApiWebhook: boolean;
     usingDatabaseTables: boolean;
@@ -117,6 +118,31 @@ export default function SaasHqPage() {
     null
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [dnsReport, setDnsReport] = useState<{
+    domain: string | null;
+    scorePct: number;
+    readyForProduction: boolean;
+    checks: Record<string, { ok: boolean; status: string; host: string; detail: string }>;
+  } | null>(null);
+
+  const handleCheckEmailDns = async () => {
+    setBusyAction('check-dns');
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/admin/saas-hq/email-dns-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'No se pudo verificar el DNS.');
+      setDnsReport(json);
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.message });
+    } finally {
+      setBusyAction(null);
+    }
+  };
 
   // Manual expense form
   const [manualForm, setManualForm] = useState({
@@ -222,12 +248,15 @@ export default function SaasHqPage() {
   ) => {
     setBusyAction(`vendor-edit-${vendorId}`);
     try {
-      await fetch('/api/admin/saas-hq/expenses', {
+      const res = await fetch('/api/admin/saas-hq/expenses', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'update_vendor', id: vendorId, ...patch }),
       });
+      if (!res.ok) throw new Error('No se pudo actualizar el proveedor.');
       await loadOverview();
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.message });
     } finally {
       setBusyAction(null);
     }
@@ -284,10 +313,13 @@ export default function SaasHqPage() {
     if (!confirm('¿Eliminar este registro de gasto?')) return;
     setBusyAction(`del-${id}`);
     try {
-      await fetch(`/api/admin/saas-hq/expenses?id=${encodeURIComponent(id)}`, {
+      const res = await fetch(`/api/admin/saas-hq/expenses?id=${encodeURIComponent(id)}`, {
         method: 'DELETE',
       });
+      if (!res.ok) throw new Error('No se pudo eliminar el gasto.');
       await loadOverview();
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.message });
     } finally {
       setBusyAction(null);
     }
@@ -415,8 +447,7 @@ export default function SaasHqPage() {
 
   const handleExportAccountingExcel = async () => {
     if (!data || !activeF29) return;
-    const XLSX = await import('xlsx');
-    const wb = XLSX.utils.book_new();
+    const { downloadWorkbookXlsx } = await import('@/lib/spreadsheet-io');
 
     const f29Rows = data.f29Ledger.map((p) => ({
       Periodo: p.periodYm,
@@ -454,9 +485,10 @@ export default function SaasHqPage() {
       Origen: e.source,
     }));
 
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(f29Rows), 'Resumen_F29_SII');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(expRows), 'Libro_Compras_OPEX');
-    XLSX.writeFile(wb, `FIGURA-SpA-Contabilidad-${activeF29.periodYm}.xlsx`);
+    await downloadWorkbookXlsx(`FIGURA-SpA-Contabilidad-${activeF29.periodYm}.xlsx`, [
+      { name: 'Resumen_F29_SII', rows: f29Rows },
+      { name: 'Libro_Compras_OPEX', rows: expRows },
+    ]);
   };
 
   const handleInspectTenant = async (orgId: string) => {
@@ -1327,9 +1359,10 @@ export default function SaasHqPage() {
                   { label: 'Pasarela Khipu API v3 (Cobros CLP)', ok: data.readiness.khipuApi, env: 'KHIPU_API_KEY' },
                   { label: 'Webhook Khipu (Activación + DTE + Comisión)', ok: data.readiness.khipuWebhook, env: 'KHIPU_WEBHOOK_SECRET' },
                   { label: 'Cron Diario Vercel (Devengo OPEX + Soft-Lock)', ok: data.readiness.cronSecret, env: 'CRON_SECRET' },
-                  { label: 'Alertas Correo F29 (12/18/20) & Cobranza D-5/D-1', ok: data.readiness.resendAlerts, env: 'RESEND_API_KEY' },
+                  { label: 'Alertas & Facturas por Correo (Resend)', ok: data.readiness.resendAlerts, env: 'RESEND_API_KEY' },
+                  { label: 'Webhook Anti-Bounce Resend (Svix HMAC)', ok: Boolean(data.readiness.resendWebhook), env: 'RESEND_WEBHOOK_SECRET' },
                   { label: 'Conciliación Automática por Email Entrante', ok: data.readiness.inboundInvoiceWebhook, env: 'INBOUND_INVOICE_SECRET' },
-                  { label: 'Emisión DTE SII Automática (Opcional API Externa)', ok: data.readiness.dteApiWebhook, env: 'DTE_WEBHOOK_URL' },
+                  { label: 'Emisión DTE SII Automática (SimpleAPI / Haulmer / Webhook)', ok: data.readiness.dteApiWebhook, env: 'DTE_PROVIDER / SIMPLEAPI_API_KEY / HAULMER_API_KEY' },
                 ].map((item) => (
                   <div key={item.env} className="flex items-center justify-between p-2.5 rounded-lg border">
                     <div>
@@ -1364,7 +1397,41 @@ export default function SaasHqPage() {
                     <Mail className="h-3.5 w-3.5" />
                     Probar Alerta F29 por Correo
                   </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busyAction === 'check-dns'}
+                    onClick={handleCheckEmailDns}
+                    className="gap-1.5"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    {busyAction === 'check-dns' ? 'Verificando DNS...' : 'Verificar DNS en vivo'}
+                  </Button>
                 </div>
+
+                {dnsReport && (
+                  <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-900">
+                        Auditoría DNS Anti-Spam ({dnsReport.domain || 'sin dominio'})
+                      </span>
+                      <Badge className={dnsReport.readyForProduction ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'}>
+                        {dnsReport.scorePct}%
+                      </Badge>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                      {Object.entries(dnsReport.checks).map(([key, c]) => (
+                        <div key={key} className="flex items-center justify-between gap-2 rounded border bg-white px-2 py-1">
+                          <span className="truncate font-medium">{key.toUpperCase()}: {c.detail}</span>
+                          <span className={c.ok ? 'text-emerald-600 font-semibold' : 'text-amber-600 font-semibold'}>
+                            {c.status.toUpperCase()}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </CardContent>
             </Card>
 

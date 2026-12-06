@@ -20,7 +20,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 export default function TrashPage() {
   const supabase = createClient();
   const { isAdmin, isDemo } = useUser();
-  const { terms, entitlements, plans, isDuoExempt } = useWorkspaceConfig();
+  const { terms, entitlements, plans, isDuoExempt, organization } = useWorkspaceConfig();
   const [events, setEvents] = useState<Event[]>([]);
   const [allEventsForQuota, setAllEventsForQuota] = useState<Event[]>([]);
   const [loading, setLoading] = useState(true);
@@ -28,13 +28,19 @@ export default function TrashPage() {
 
   const fetchTrashedEvents = useCallback(async () => {
     setLoading(true);
+    let trashQuery = supabase
+      .from('events')
+      .select('*')
+      .not('deleted_at', 'is', null)
+      .order('deleted_at', { ascending: false });
+    let allQuery = supabase.from('events').select('id, status, created_at, deleted_at');
+    if (organization?.id) {
+      trashQuery = trashQuery.eq('organization_id', organization.id);
+      allQuery = allQuery.eq('organization_id', organization.id);
+    }
     const [{ data, error }, { data: allRows }] = await Promise.all([
-      supabase
-        .from('events')
-        .select('*')
-        .not('deleted_at', 'is', null)
-        .order('deleted_at', { ascending: false }),
-      supabase.from('events').select('id, status, created_at, deleted_at'),
+      trashQuery,
+      allQuery,
     ]);
 
     if (!error && data) {

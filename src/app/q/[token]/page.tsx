@@ -128,6 +128,7 @@ export default function PublicQuotePortalPage() {
   const [signerRut, setSignerRut] = useState('');
   const [signerEmail, setSignerEmail] = useState('');
   const [signerNotes, setSignerNotes] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [submittingDecision, setSubmittingDecision] = useState<'accepted' | 'rejected' | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [copiedBank, setCopiedBank] = useState(false);
@@ -398,6 +399,10 @@ export default function PublicQuotePortalPage() {
       setFormError('Ingrese un correo electrónico válido para enviarle el respaldo.');
       return;
     }
+    if (!acceptedTerms) {
+      setFormError('Debe aceptar la verificación de identidad y condiciones de respuesta digital para continuar.');
+      return;
+    }
 
     const formattedRut = formatRutCL(signerRut);
     setSignerRut(formattedRut);
@@ -453,6 +458,7 @@ export default function PublicQuotePortalPage() {
           rut: formattedRut,
           email: signerEmail.trim(),
           notes: signerNotes.trim() || null,
+          acceptedTerms: true,
         }),
       });
       const json = await res.json();
@@ -866,6 +872,26 @@ export default function PublicQuotePortalPage() {
                       onChange={(e) => setSignerNotes(e.target.value)}
                     />
                   </div>
+
+                  <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer pt-1">
+                    <input
+                      type="checkbox"
+                      checked={acceptedTerms}
+                      onChange={(e) => setAcceptedTerms(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900"
+                    />
+                    <span>
+                      Confirmo que mis datos son fidedignos y autorizo el registro electrónico de esta respuesta conforme a los{' '}
+                      <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline font-medium">
+                        Términos
+                      </a>{' '}
+                      y{' '}
+                      <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline font-medium">
+                        Política de Privacidad
+                      </a>
+                      .
+                    </span>
+                  </label>
 
                   <div className="flex flex-col sm:flex-row gap-2 pt-2">
                     <Button

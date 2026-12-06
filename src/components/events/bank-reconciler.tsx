@@ -217,15 +217,10 @@ export function BankReconciler({ events, onReconciled }: BankReconcilerProps) {
     setFileName(file.name);
 
     try {
-      const XLSX = await import('xlsx');
+      const { parseSpreadsheetArrayBufferToMatrix } = await import('@/lib/spreadsheet-io');
       const buf = await file.arrayBuffer();
-      const workbook = XLSX.read(buf, { type: 'array', cellDates: false });
-      const sheetName = workbook.SheetNames[0];
-      const worksheet = workbook.Sheets[sheetName];
-      const matrix = XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
-        header: 1,
-        defval: '',
-      });
+      const isCsv = file.name.toLowerCase().endsWith('.csv') || file.type === 'text/csv';
+      const matrix = await parseSpreadsheetArrayBufferToMatrix(buf, isCsv);
 
       if (!matrix || matrix.length < 2) {
         setFeedback({ type: 'err', message: 'El archivo no contiene suficientes filas para conciliar.' });

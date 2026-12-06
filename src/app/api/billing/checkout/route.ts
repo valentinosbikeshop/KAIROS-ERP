@@ -18,7 +18,16 @@ import {
   updateOrganizationSaasConfig,
 } from '@/lib/saas-storage';
 import { createKhipuPayment, isKhipuConfigured } from '@/lib/khipu';
+import { getDailyFxRates } from '@/lib/fx-rates';
 import { SUPER_ADMIN_EMAIL } from '@/lib/constants';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { recordKhipuBillingAccounting } from '@/lib/saas-hq-storage';
+import {
+  extractTaxFieldErrors,
+  normalizeTaxProfile,
+  resolveEffectiveTaxProfile,
+  TaxProfileSchema,
+} from '@/lib/tax-profile';
 import type { ModuleKey } from '@/types/database';
 
 export const runtime = 'nodejs';
@@ -42,6 +51,7 @@ const CheckoutSchema = z.object({
     .default([]),
   simulateSuperAdminPayment: z.boolean().optional().default(false),
   billingCycle: z.enum(['monthly', 'annual']).optional().default('monthly'),
+  taxProfile: TaxProfileSchema.optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -80,16 +90,31 @@ export async function POST(req: NextRequest) {
     const parsed = CheckoutSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || 'Datos de suscripción inválidos.' },
+        {
+          error: parsed.error.issues[0]?.message || 'Datos de suscripción inválidos.',
+          fieldErrors: extractTaxFieldErrors(parsed.error.issues),
+        },
         { status: 400 }
       );
     }
 
-    const { tier, selectedModules, simulateSuperAdminPayment, billingCycle } = parsed.data;
+    const { tier, selectedModules, simulateSuperAdminPayment, billingCycle, taxProfile } =
+      parsed.data;
     const isAnnualCycle = billingCycle === 'annual';
 
-    // 1. Si baja a Plan Gratuito ("Semilla"): activar de inmediato sin borrar ningún dato histórico
+    // 1. Si baja a Plan Gratuito ("Semilla"): expirar órdenes pending previas y activar sin borrar datos
     if (tier === 'free') {
+      try {
+        const admin = createAdminClient();
+        await admin
+          .from('billing_payments')
+          .update({ status: 'expired' } as any)
+          .eq('organization_id', ctx.organization.id)
+          .eq('status', 'pending');
+      } catch {
+        // Non-blocking
+      }
+
       const updated = await updateOrganizationSaasConfig(ctx.organization.id, {
         subscription_tier: 'free',
         subscription_status: 'active',
@@ -130,12 +155,23 @@ export async function POST(req: NextRequest) {
     }
 
     const hydratedOrg = hydrateOrganizationSaas(ctx.organization) || ctx.organization;
+    const effectiveTaxProfile = taxProfile
+      ? normalizeTaxProfile(taxProfile)
+      : resolveEffectiveTaxProfile(hydratedOrg);
+
+    if (taxProfile) {
+      await updateOrganizationSaasConfig(ctx.organization.id, {
+        ...effectiveTaxProfile,
+        tax_profile: effectiveTaxProfile,
+      });
+    }
+
     const now = new Date();
     const nowIso = now.toISOString();
+    // Siempre usar la UF oficial observada del Banco Central (NUNCA la UF configurable de cotizaciones del cliente)
+    const fxRates = await getDailyFxRates().catch(() => null);
     const currentUfRate =
-      hydratedOrg.uf_rate_clp && hydratedOrg.uf_rate_clp > 1
-        ? hydratedOrg.uf_rate_clp
-        : DEFAULT_UF_BASELINE_CLP;
+      fxRates?.ufClp && fxRates.ufClp > 1 ? fxRates.ufClp : DEFAULT_UF_BASELINE_CLP;
     const isPlanOrModuleChange = !isSameSubscriptionSelection(
       hydratedOrg.subscription_tier,
       hydratedOrg.selected_modules,
@@ -188,8 +224,14 @@ export async function POST(req: NextRequest) {
 
     const cycleTag = isAnnualCycle ? 'ANNUAL-' : '';
     const transactionId = `FIGURA-${cycleTag}${ctx.organization.id.slice(0, 8).toUpperCase()}-${Date.now()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-    const origin =
-      process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, '') || req.nextUrl.origin;
+    const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '');
+    if (process.env.NODE_ENV === 'production' && (!configuredSiteUrl || !configuredSiteUrl.startsWith('https://'))) {
+      return NextResponse.json(
+        { error: 'Configuración de dominio público (NEXT_PUBLIC_SITE_URL) inválida en el servidor.' },
+        { status: 500 }
+      );
+    }
+    const origin = configuredSiteUrl || req.nextUrl.origin;
     const returnUrl = `${origin}/billing?payment=success&tx=${encodeURIComponent(transactionId)}`;
     const cancelUrl = `${origin}/billing?payment=canceled&tx=${encodeURIComponent(transactionId)}`;
     const notifyUrl = `${origin}/api/webhooks/khipu`;
@@ -204,7 +246,7 @@ export async function POST(req: NextRequest) {
         const periodDays = isAnnualCycle ? 365 : 30;
         const periodEnd = new Date(now.getTime() + periodDays * 24 * 60 * 60 * 1000);
 
-        await recordBillingPayment({
+        const recordedSim = await recordBillingPayment({
           organization_id: ctx.organization.id,
           khipu_payment_id: null,
           transaction_id: transactionId,
@@ -214,9 +256,10 @@ export async function POST(req: NextRequest) {
           currency: 'CLP',
           status: 'paid',
           payment_url: null,
-          payer_email: ctx.email,
+          payer_email: effectiveTaxProfile.billing_email || ctx.email,
           period_start: nowIso,
           period_end: periodEnd.toISOString(),
+          tax_profile: effectiveTaxProfile,
           paid_at: nowIso,
         });
 
@@ -230,6 +273,8 @@ export async function POST(req: NextRequest) {
           subscription_uf_baseline: nextUfBaseline,
           subscription_locked_price_clp: nextLockedPriceClp,
         });
+
+        void recordKhipuBillingAccounting(recordedSim, updated || hydratedOrg);
 
         return NextResponse.json({
           activated: true,
@@ -258,6 +303,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Expirar órdenes pending anteriores de la organización antes de crear una nueva orden Khipu
+    try {
+      const admin = createAdminClient();
+      await admin
+        .from('billing_payments')
+        .update({ status: 'expired' } as any)
+        .eq('organization_id', ctx.organization.id)
+        .eq('status', 'pending');
+    } catch {
+      // Non-blocking
+    }
+
     // 4. Crear orden de pago real en Khipu API v3 y registrar en ledger sin silenciar errores
     const khipuRes = await createKhipuPayment({
       amountClp,
@@ -280,9 +337,10 @@ export async function POST(req: NextRequest) {
       currency: 'CLP',
       status: 'pending',
       payment_url: khipuRes.payment_url,
-      payer_email: ctx.email,
+      payer_email: effectiveTaxProfile.billing_email || ctx.email,
       period_start: null,
       period_end: null,
+      tax_profile: effectiveTaxProfile,
       paid_at: null,
     });
 

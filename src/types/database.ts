@@ -58,6 +58,16 @@ export type CustomTerminology = {
   locationLabel?: string;
 };
 
+export type TaxProfileData = {
+  billing_doc_type: 'dte_33' | 'dte_39';
+  billing_rut?: string | null;
+  billing_legal_name?: string | null;
+  billing_giro?: string | null;
+  billing_address?: string | null;
+  billing_comuna?: string | null;
+  billing_email?: string | null;
+};
+
 export type OrganizationSaasConfig = {
   industry_type: IndustryType;
   theme_preset: ThemePreset;
@@ -84,6 +94,14 @@ export type OrganizationSaasConfig = {
   white_label_footer?: string | null;
   hide_figura_branding?: boolean;
   require_mfa?: boolean;
+  tax_profile?: TaxProfileData;
+  billing_doc_type?: 'dte_33' | 'dte_39';
+  billing_rut?: string | null;
+  billing_legal_name?: string | null;
+  billing_giro?: string | null;
+  billing_address?: string | null;
+  billing_comuna?: string | null;
+  billing_email?: string | null;
   secondary_accounts?: Array<{
     banco?: string;
     tipo_cuenta?: string;
@@ -160,6 +178,14 @@ export type Organization = {
   white_label_footer?: string | null;
   hide_figura_branding?: boolean;
   require_mfa?: boolean;
+  tax_profile?: TaxProfileData;
+  billing_doc_type?: 'dte_33' | 'dte_39';
+  billing_rut?: string | null;
+  billing_legal_name?: string | null;
+  billing_giro?: string | null;
+  billing_address?: string | null;
+  billing_comuna?: string | null;
+  billing_email?: string | null;
   secondary_accounts?: Array<{
     banco?: string;
     tipo_cuenta?: string;
@@ -218,6 +244,7 @@ export type BillingPayment = {
   period_start: string | null;
   period_end: string | null;
   raw_webhook?: unknown;
+  tax_profile?: TaxProfileData | null;
   paid_at: string | null;
   created_at: string;
 };

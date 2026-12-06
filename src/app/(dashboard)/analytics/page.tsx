@@ -1,13 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase/client';
 import { useUser } from '@/hooks/use-user';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import { FeatureLockCard } from '@/components/billing/feature-gate';
 import { KpiCards } from '@/components/analytics/kpi-cards';
-import { RevenueChart } from '@/components/analytics/revenue-chart';
-import { CostDistribution } from '@/components/analytics/cost-distribution';
+const RevenueChart = dynamic(
+  () => import('@/components/analytics/revenue-chart').then((m) => m.RevenueChart),
+  { ssr: false }
+);
+const CostDistribution = dynamic(
+  () => import('@/components/analytics/cost-distribution').then((m) => m.CostDistribution),
+  { ssr: false }
+);
 import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { FinancialSummary, MonthlyData, CostCategory, Event, EventItem } from '@/types';
@@ -70,7 +77,7 @@ export default function AnalyticsPage() {
     setLoading(true);
     const supabase = createClient();
 
-    const { data, error } = await supabase
+    let query = supabase
       .from('events')
       .select(`
         id,
@@ -86,6 +93,12 @@ export default function AnalyticsPage() {
       `)
       .eq('status', 'completed')
       .is('deleted_at', null);
+
+    if (organization?.id) {
+      query = query.eq('organization_id', organization.id);
+    }
+
+    const { data, error } = await query;
 
     const events = (data as (Event & { event_items: EventItem[] })[]) || [];
 
@@ -267,13 +280,13 @@ export default function AnalyticsPage() {
   ];
 
   const handleExportExcel = async () => {
-    const XLSX = await import('xlsx');
+    const { downloadWorkbookXlsx } = await import('@/lib/spreadsheet-io');
     const periodName =
       selectedMonth === '0'
         ? `Año ${selectedYear}`
         : `${months.find((m) => m.value === selectedMonth)?.label} ${selectedYear}`;
 
-    const wsResumen = XLSX.utils.json_to_sheet([
+    const resumenRows = [
       {
         Período: periodName,
         'Total Ingresos Brutos (c/IVA)': summary.totalIngresosBrutos,
@@ -288,7 +301,7 @@ export default function AnalyticsPage() {
         'Retención Honorarios 15,25%': taxMetrics.retencionHonorarios,
         'Total F29 Estimado': taxMetrics.totalF29Estimado,
       },
-    ]);
+    ];
 
     const eventosExport = filteredEventsRaw.map((ev) => {
       const evFin = computeProjectFinancials(ev.event_items || [], {
@@ -317,7 +330,6 @@ export default function AnalyticsPage() {
         'F29 Estimado': evF29.totalF29Estimado,
       };
     });
-    const wsEventos = XLSX.utils.json_to_sheet(eventosExport);
 
     const itemsExport: Record<string, string | number>[] = [];
     filteredEventsRaw.forEach((ev) => {
@@ -367,17 +379,15 @@ export default function AnalyticsPage() {
           });
         });
     });
-    const wsItems = XLSX.utils.json_to_sheet(itemsExport);
-
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, wsResumen, 'Resumen_Financiero_F29');
-    XLSX.utils.book_append_sheet(wb, wsEventos, 'Proyectos_Completados');
-    XLSX.utils.book_append_sheet(wb, wsItems, 'Detalle_Partidas');
 
     const periodSlug =
       selectedMonth === '0' ? 'Anual' : getMonthName(Number(selectedMonth));
     const fileName = `FIGURA_Analitica_Contable_${selectedYear}_${periodSlug}.xlsx`;
-    XLSX.writeFile(wb, fileName);
+    await downloadWorkbookXlsx(fileName, [
+      { name: 'Resumen_Financiero_F29', rows: resumenRows },
+      { name: 'Proyectos_Completados', rows: eventosExport },
+      { name: 'Detalle_Partidas', rows: itemsExport },
+    ]);
   };
 
   const analyticsLocked =

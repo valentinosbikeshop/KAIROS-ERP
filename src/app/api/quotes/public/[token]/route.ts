@@ -89,6 +89,26 @@ export async function GET(
 
     const event = eventData as Partial<Event>;
 
+    if (event.quote_status === 'draft') {
+      return NextResponse.json(
+        { error: 'Esta cotización aún es un borrador interno y no está publicada.' },
+        { status: 404 }
+      );
+    }
+
+    const expiresAtRaw = (event.quote_metadata as any)?.quote_expires_at;
+    if (
+      expiresAtRaw &&
+      event.quote_status !== 'accepted' &&
+      !Number.isNaN(new Date(expiresAtRaw).getTime()) &&
+      new Date(expiresAtRaw).getTime() < Date.now()
+    ) {
+      return NextResponse.json(
+        { error: 'Esta cotización ha vencido. Solicita una versión actualizada al emisor.' },
+        { status: 410 }
+      );
+    }
+
     const [orgRes, { data: itemsData }, { plans, addons }] = await Promise.all([
       (async () => {
         const primary = await admin
@@ -204,17 +224,28 @@ export async function GET(
     const parsedTerms = parsePaymentTerms(event.payment_terms);
     const depositPct = parsedTerms.depositPct;
     const suggestedDepositClp =
-      depositPct > 0 ? Math.round(totalVenta * depositPct) : totalVenta;
+      depositPct > 0 ? Math.round(totalVenta * depositPct) : 0;
 
     const rawQuoteMeta =
       event.quote_metadata && typeof event.quote_metadata === 'object'
         ? (event.quote_metadata as Record<string, unknown>)
         : {};
-    const {
-      views_count: _vc,
-      last_viewed_at: _lva,
-      ...sanitizedQuoteMeta
-    } = rawQuoteMeta;
+    const ALLOWED_META_KEYS = new Set([
+      'greeting',
+      'title',
+      'subtitle',
+      'intro',
+      'technical_sections',
+      'conditions',
+      'closing_signature',
+      'validity_days',
+      'quote_expires_at',
+      'pricing_mode',
+      'deposit_pct',
+    ]);
+    const sanitizedQuoteMeta = Object.fromEntries(
+      Object.entries(rawQuoteMeta).filter(([k]) => ALLOWED_META_KEYS.has(k))
+    );
 
     return NextResponse.json({
       event: {

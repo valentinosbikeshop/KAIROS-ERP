@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import pdf from 'pdf-parse';
-import * as XLSX from 'xlsx';
+import { extractPdfTextSafe } from '@/lib/pdf-extract';
+import { parseSpreadsheetBufferToText } from '@/lib/spreadsheet-io';
 import { getAuthenticatedContext } from '@/lib/supabase/admin';
 import { validateSpreadsheetMagicBytes } from '@/lib/file-validation';
 import {
@@ -123,9 +123,10 @@ export async function POST(req: NextRequest) {
     const runMultimodalOcrWithFallback = async (
       mimeType: string,
       localFallbackText: string,
-      isDemoMode: boolean
+      isDemoMode: boolean,
+      forceDeterministic = false
     ): Promise<string> => {
-      if (!process.env.GEMINI_API_KEY?.trim()) {
+      if (forceDeterministic || !process.env.GEMINI_API_KEY?.trim()) {
         fallbackMode = true;
         return localFallbackText;
       }
@@ -134,6 +135,7 @@ export async function POST(req: NextRequest) {
         const { text: ocrResult } = await executeGeminiWithCascade({
           task: isDemoMode ? 'demo_sandbox' : 'ocr',
           routeLabel: 'parse-file',
+          organizationId: ctx.organization?.id || null,
           contents: [
             {
               role: 'user',
@@ -184,7 +186,7 @@ export async function POST(req: NextRequest) {
 
       let pdfParseFailed = false;
       try {
-        const pdfData = await pdf(new Uint8Array(buffer) as unknown as Buffer);
+        const pdfData = await extractPdfTextSafe(buffer);
         text = pdfData.text || '';
         pages = pdfData.numpages || 1;
       } catch {
@@ -220,7 +222,12 @@ export async function POST(req: NextRequest) {
       const localFallback =
         cleanExisting ||
         `Archivo PDF escaneado (${rawName}, ${pages} pág.). OCR visual en modo respaldo local; ingresa o pega líneas clave si necesitas mayor detalle.`;
-      text = await runMultimodalOcrWithFallback('application/pdf', localFallback, ocrGuard.isDemoMode);
+      text = await runMultimodalOcrWithFallback(
+        'application/pdf',
+        localFallback,
+        ocrGuard.isDemoMode,
+        Boolean(ocrGuard.forceDeterministicDemo)
+      );
     } else if (
       fileType === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
       fileType === 'application/vnd.ms-excel' ||
@@ -242,26 +249,13 @@ export async function POST(req: NextRequest) {
         }
       }
       try {
-        const workbook = isCsv
-          ? XLSX.read(buffer.toString('utf8').replace(/^\uFEFF/, ''), { type: 'string' })
-          : XLSX.read(buffer, { type: 'buffer' });
-        if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+        text = await parseSpreadsheetBufferToText(buffer, { isCsv });
+        if (!text.trim()) {
           return NextResponse.json(
             { error: 'La planilla adjunta no contiene hojas válidas.' },
             { status: 400 }
           );
         }
-        text = workbook.SheetNames.map((sheetName) => {
-          const sheet = workbook.Sheets[sheetName];
-          const csv = XLSX.utils
-            .sheet_to_csv(sheet, { blankrows: false })
-            .replace(/,{2,}/g, ',')
-            .replace(/,+$/gm, '')
-            .trim();
-          return csv ? `--- Hoja: ${sheetName} ---\n${csv}` : '';
-        })
-          .filter(Boolean)
-          .join('\n\n');
       } catch {
         return NextResponse.json(
           { error: 'La planilla adjunta está dañada o no tiene un formato válido.' },
@@ -289,7 +283,8 @@ export async function POST(req: NextRequest) {
       text = await runMultimodalOcrWithFallback(
         fileType || 'image/jpeg',
         localFallback,
-        ocrGuard.isDemoMode
+        ocrGuard.isDemoMode,
+        Boolean(ocrGuard.forceDeterministicDemo)
       );
     } else {
       return NextResponse.json({ error: 'Formato de archivo no soportado.' }, { status: 400 });

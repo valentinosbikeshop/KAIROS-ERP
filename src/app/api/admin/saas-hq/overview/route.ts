@@ -130,8 +130,13 @@ export async function GET(req: NextRequest) {
       khipuWebhook: isKhipuWebhookConfigured(),
       cronSecret: Boolean(process.env.CRON_SECRET?.trim()),
       resendAlerts: isResendConfigured(),
+      resendWebhook: Boolean(process.env.RESEND_WEBHOOK_SECRET?.trim()),
       inboundInvoiceWebhook: Boolean(process.env.INBOUND_INVOICE_SECRET?.trim()),
-      dteApiWebhook: Boolean(process.env.DTE_WEBHOOK_URL?.trim()),
+      dteApiWebhook: Boolean(
+        process.env.DTE_WEBHOOK_URL?.trim() ||
+          process.env.SIMPLEAPI_API_KEY?.trim() ||
+          process.env.HAULMER_API_KEY?.trim()
+      ),
       usingDatabaseTables: hqState.usingDatabaseTables,
     };
 

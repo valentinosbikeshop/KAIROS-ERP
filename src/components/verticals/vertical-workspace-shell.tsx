@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   CheckCircle2,
@@ -29,15 +30,42 @@ import {
 import { useVerticalWorkspace } from '@/components/verticals/use-vertical-workspace';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { EventosBanqueteriaModule } from '@/components/verticals/modules/eventos-banqueteria-module';
-import { MarketingAudiovisualModule } from '@/components/verticals/modules/marketing-audiovisual-module';
-import { ConstruccionEdpModule } from '@/components/verticals/modules/construccion-edp-module';
-import { CateringEscandalloModule } from '@/components/verticals/modules/catering-escandallo-module';
-import { FeriasStandModule } from '@/components/verticals/modules/ferias-stand-module';
-import { MaestranzaTallerModule } from '@/components/verticals/modules/maestranza-taller-module';
-import { IngenieriaHvacModule } from '@/components/verticals/modules/ingenieria-hvac-module';
-import { ConsultoriaHorasUfModule } from '@/components/verticals/modules/consultoria-horas-uf-module';
-import { TurismoRoomingModule } from '@/components/verticals/modules/turismo-rooming-module';
+const EventosBanqueteriaModule = dynamic(
+  () => import('@/components/verticals/modules/eventos-banqueteria-module').then((m) => m.EventosBanqueteriaModule),
+  { ssr: false }
+);
+const MarketingAudiovisualModule = dynamic(
+  () => import('@/components/verticals/modules/marketing-audiovisual-module').then((m) => m.MarketingAudiovisualModule),
+  { ssr: false }
+);
+const ConstruccionEdpModule = dynamic(
+  () => import('@/components/verticals/modules/construccion-edp-module').then((m) => m.ConstruccionEdpModule),
+  { ssr: false }
+);
+const CateringEscandalloModule = dynamic(
+  () => import('@/components/verticals/modules/catering-escandallo-module').then((m) => m.CateringEscandalloModule),
+  { ssr: false }
+);
+const FeriasStandModule = dynamic(
+  () => import('@/components/verticals/modules/ferias-stand-module').then((m) => m.FeriasStandModule),
+  { ssr: false }
+);
+const MaestranzaTallerModule = dynamic(
+  () => import('@/components/verticals/modules/maestranza-taller-module').then((m) => m.MaestranzaTallerModule),
+  { ssr: false }
+);
+const IngenieriaHvacModule = dynamic(
+  () => import('@/components/verticals/modules/ingenieria-hvac-module').then((m) => m.IngenieriaHvacModule),
+  { ssr: false }
+);
+const ConsultoriaHorasUfModule = dynamic(
+  () => import('@/components/verticals/modules/consultoria-horas-uf-module').then((m) => m.ConsultoriaHorasUfModule),
+  { ssr: false }
+);
+const TurismoRoomingModule = dynamic(
+  () => import('@/components/verticals/modules/turismo-rooming-module').then((m) => m.TurismoRoomingModule),
+  { ssr: false }
+);
 import type { IndustryType } from '@/types/database';
 
 function ActiveIndustryWorkspace({

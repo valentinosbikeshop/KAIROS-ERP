@@ -48,10 +48,65 @@ function redirectWithCookies(url: URL, source: NextResponse): NextResponse {
   return redirect;
 }
 
+function isSameOriginMutation(request: NextRequest): boolean {
+  const method = (request.method || 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+    return true;
+  }
+  const pathname = request.nextUrl.pathname;
+  if (
+    pathname === '/api/webhooks/khipu' ||
+    pathname === '/api/webhooks/inbound-invoice' ||
+    pathname === '/api/webhooks/resend' ||
+    pathname === '/api/cron/keep-alive' ||
+    pathname.startsWith('/api/quotes/public/')
+  ) {
+    return true;
+  }
+  const secFetchSite = request.headers?.get?.('sec-fetch-site') ?? null;
+  if (secFetchSite === 'cross-site') {
+    return false;
+  }
+  const originHeader = request.headers?.get?.('origin') ?? null;
+  if (!originHeader) {
+    return true;
+  }
+  const expectedOrigin = request.nextUrl.origin;
+  const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, '');
+  try {
+    const parsedOrigin = new URL(originHeader).origin;
+    if (parsedOrigin === expectedOrigin) return true;
+    if (configuredSiteUrl && parsedOrigin === new URL(configuredSiteUrl).origin) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   try {
+    if (pathname.startsWith('/api/') && !isSameOriginMutation(request)) {
+      return NextResponse.json(
+        { error: 'Solicitud rechazada por validación de origen (CSRF).' },
+        { status: 403 }
+      );
+    }
+
+    // Fast-path para páginas públicas de marketing sin cookies de sesión ni demo
+    const allCookies =
+      typeof request.cookies?.getAll === 'function' ? request.cookies.getAll() : [];
+    const hasAuthOrDemoCookie = allCookies.some(
+      (c) =>
+        c.name.startsWith('sb-') ||
+        c.name === 'figura_local_demo_mode' ||
+        c.name === EMAIL_MFA_COOKIE_NAME
+    );
+    if (isPublicPagePath(pathname) && !hasAuthOrDemoCookie) {
+      return NextResponse.next();
+    }
+
     const { supabaseResponse, user, supabase } = await updateSession(request);
     let isLocalDemoCookie = request.cookies.get('figura_local_demo_mode')?.value === '1';
     const isAuthEntryPath = pathname === '/login' || pathname === '/register';
@@ -76,10 +131,13 @@ export async function middleware(request: NextRequest) {
     const isPublicApi =
       pathname.startsWith('/api/auth/') ||
       isDemoAllowedApi ||
+      pathname === '/api/health' ||
       pathname === '/api/cron/keep-alive' ||
       pathname === '/api/plans' ||
       pathname === '/api/fx' ||
       pathname === '/api/webhooks/khipu' ||
+      pathname === '/api/webhooks/inbound-invoice' ||
+      pathname === '/api/webhooks/resend' ||
       pathname.startsWith('/api/quotes/public/');
 
     if (isPublicApi) {
@@ -120,7 +178,9 @@ export async function middleware(request: NextRequest) {
     }
 
     if (isApiRoute) {
-      if (!user || requiresMfaVerification) {
+      const hasUnconfirmedEmail =
+        user !== null && 'email_confirmed_at' in user && !user.email_confirmed_at;
+      if (!user || hasUnconfirmedEmail || requiresMfaVerification) {
         return NextResponse.json(
           {
             error: requiresMfaVerification
@@ -130,20 +190,47 @@ export async function middleware(request: NextRequest) {
           { status: 401 }
         );
       }
-      if (pathname.startsWith('/api/admin/saas-hq')) {
-        const isEmailSuper =
-          (user.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
-        if (!isEmailSuper && supabase) {
-          const { data: p } = await supabase
-            .from('profiles')
-            .select('is_super_admin')
-            .eq('id', user.id)
-            .maybeSingle();
-          if (!p?.is_super_admin) {
-            return NextResponse.json({ error: 'Acceso exclusivo de Super Admin.' }, { status: 403 });
-          }
+
+      if (supabase) {
+        const { data: apiProfile, error: apiProfileErr } = await supabase
+          .from('profiles')
+          .select('status, role, is_super_admin, organization_id, organizations(is_demo, is_active, require_mfa, bank_info)')
+          .eq('id', user.id)
+          .single();
+
+        if (apiProfileErr || !apiProfile) {
+          return NextResponse.json({ error: 'Perfil no encontrado o no autorizado.' }, { status: 401 });
+        }
+
+        const apiOrg = (apiProfile as any).organizations as any;
+        const apiIsSuper = Boolean((apiProfile as any).is_super_admin);
+
+        if (apiProfile.status !== 'active' || (!apiIsSuper && apiOrg?.is_active === false)) {
+          return NextResponse.json({ error: 'Cuenta o empresa pendiente o inactiva.' }, { status: 403 });
+        }
+
+        const apiOrgRequiresMfa =
+          !apiOrg?.is_demo &&
+          Boolean(
+            apiOrg?.require_mfa !== undefined
+              ? apiOrg.require_mfa
+              : apiOrg?.bank_info?.__saas_config?.require_mfa
+          );
+        if (apiOrgRequiresMfa && !hasVerifiedMfa && pathname !== '/api/onboarding/complete') {
+          return NextResponse.json(
+            {
+              error: 'La política de seguridad de su empresa exige activar 2FA en /security antes de operar.',
+              mfaEnrollmentRequired: true,
+            },
+            { status: 403 }
+          );
+        }
+
+        if (pathname.startsWith('/api/admin/saas-hq') && !apiIsSuper) {
+          return NextResponse.json({ error: 'Acceso exclusivo de Super Admin.' }, { status: 403 });
         }
       }
+
       return supabaseResponse;
     }
 
@@ -189,6 +276,13 @@ export async function middleware(request: NextRequest) {
         .select('status, role, is_super_admin, organization_id, organizations(*)')
         .eq('id', user.id)
         .single();
+
+      if (error || !profile) {
+        if (isPublicRoute) {
+          return supabaseResponse;
+        }
+        return redirectWithCookies(new URL('/pending', request.url), supabaseResponse);
+      }
 
       if (!error && profile) {
         const org = (profile as any).organizations as any;

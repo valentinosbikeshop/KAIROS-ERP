@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 };
 
 interface PlanesPageProps {
-  searchParams?: { industry?: string };
+  searchParams?: Promise<{ industry?: string }>;
 }
 
 export default async function PlanesPage({ searchParams }: PlanesPageProps) {
@@ -21,7 +21,8 @@ export default async function PlanesPage({ searchParams }: PlanesPageProps) {
   const activePlans = plans.filter((p) => p.is_active !== false);
   const activeAddons = addons.filter((a) => a.is_active !== false);
 
-  const raw = searchParams?.industry;
+  const resolvedSearch = await searchParams;
+  const raw = resolvedSearch?.industry;
   const initialIndustry: IndustryType =
     raw && Object.prototype.hasOwnProperty.call(INDUSTRY_BLUEPRINTS, raw)
       ? (raw as IndustryType)

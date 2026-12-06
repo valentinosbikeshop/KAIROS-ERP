@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyKhipuWebhookSignature } from '@/lib/khipu';
+import { getKhipuPaymentStatus, isKhipuConfigured, verifyKhipuWebhookSignature } from '@/lib/khipu';
 import { calculateCheckoutAmountClp, type BillingCycle } from '@/lib/entitlements';
 import {
   claimAndActivateBillingPayment,
@@ -56,17 +56,36 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ received: true, idempotent: true });
     }
 
-    const isSuccess =
-      eventType.includes('conciliated') ||
-      eventType.includes('done') ||
-      eventType.includes('paid') ||
-      event.status === 'done';
+    const SUCCESS_EVENT_TYPES = new Set([
+      'conciliated',
+      'done',
+      'paid',
+      'payment.conciliated',
+      'payment.done',
+      'payment.paid',
+      'khipu.payment.conciliated',
+      'khipu.payment.done',
+    ]);
+    const FAILED_EVENT_TYPES = new Set([
+      'rejected',
+      'expired',
+      'canceled',
+      'cancelled',
+      'failed',
+      'unpaid',
+      'payment.rejected',
+      'payment.expired',
+      'payment.failed',
+      'khipu.payment.rejected',
+      'khipu.payment.expired',
+      'khipu.payment.failed',
+    ]);
 
-    const isFailed =
-      eventType.includes('reject') ||
-      eventType.includes('expired') ||
-      eventType.includes('cancel') ||
-      eventType.includes('failed');
+    const normalizedStatus = String(event.status || '').toLowerCase();
+    const isFailed = FAILED_EVENT_TYPES.has(eventType) || FAILED_EVENT_TYPES.has(normalizedStatus);
+    const isSuccess =
+      !isFailed &&
+      (SUCCESS_EVENT_TYPES.has(eventType) || normalizedStatus === 'done' || normalizedStatus === 'conciliated');
 
     if (isSuccess) {
       if (webhookCurrency && String(webhookCurrency).toUpperCase() !== 'CLP') {
@@ -101,6 +120,30 @@ export async function POST(req: NextRequest) {
             { error: 'Monto en webhook no coincide con la orden' },
             { status: 400 }
           );
+        }
+      }
+
+      // Fuente autoritativa: validar directamente contra Khipu API v3 si está configurada
+      const targetPaymentId = paymentId || paymentRow.khipu_payment_id;
+      if (isKhipuConfigured() && targetPaymentId) {
+        const khipuStatus = await getKhipuPaymentStatus(targetPaymentId);
+        if (khipuStatus.status !== 'done') {
+          return NextResponse.json({ received: true, pendingVerification: khipuStatus.status });
+        }
+        if (khipuStatus.currency && khipuStatus.currency.toUpperCase() !== 'CLP') {
+          return NextResponse.json({ error: 'Moneda inválida en Khipu API' }, { status: 400 });
+        }
+        if (
+          typeof khipuStatus.amount === 'number' &&
+          Math.round(khipuStatus.amount) !== Math.round(expectedAmountClp)
+        ) {
+          return NextResponse.json({ error: 'Monto en Khipu API no coincide' }, { status: 400 });
+        }
+        if (
+          khipuStatus.transaction_id &&
+          khipuStatus.transaction_id !== paymentRow.transaction_id
+        ) {
+          return NextResponse.json({ error: 'transaction_id no coincide' }, { status: 400 });
         }
       }
 

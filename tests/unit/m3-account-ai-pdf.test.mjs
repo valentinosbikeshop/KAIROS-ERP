@@ -29,7 +29,7 @@ function tryResolveFile(candidatePath) {
 
 const MOCK_ADMIN_URL = 'test-mock-m3:supabase-admin';
 const MOCK_NEXT_SERVER_URL = 'test-mock-m3:next-server';
-const MOCK_PDF_PARSE_URL = 'test-mock-m3:pdf-parse';
+const MOCK_PDF_PARSE_URL = 'test-mock-m3:pdf-extract';
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -39,7 +39,7 @@ registerHooks({
     if (specifier === 'next/server') {
       return { url: MOCK_NEXT_SERVER_URL, shortCircuit: true };
     }
-    if (specifier === 'pdf-parse' && !context.parentURL?.includes('real_pdf_parse=1')) {
+    if (specifier === '@/lib/pdf-extract' && !context.parentURL?.includes('real_pdf_parse=1')) {
       return { url: MOCK_PDF_PARSE_URL, shortCircuit: true };
     }
     if (specifier.startsWith('@/')) {
@@ -71,7 +71,7 @@ registerHooks({
         format: 'module',
         shortCircuit: true,
         source: `
-          export default async function pdfParse(buf) {
+          export async function extractPdfTextSafe(buf) {
             const nodeBuf = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
             if (!nodeBuf.includes(Buffer.from('%%EOF'))) {
               throw new Error('Invalid PDF structure: missing %%EOF');
@@ -182,6 +182,10 @@ registerHooks({
             const db = globalThis.__m3TestDb;
             return db.authContext;
           }
+
+          export async function ensureFiguraHqOrganization() {
+            return null;
+          }
         `,
       };
     }
@@ -246,6 +250,7 @@ function makeOrg(overrides = {}) {
     created_at: '2026-11-28T00:00:00.000Z',
     subscription_tier: 'growth',
     subscription_status: 'active',
+    current_period_end: new Date(Date.now() + 30 * 86_400_000).toISOString(),
     selected_modules: [],
     ...overrides,
   };
@@ -1217,7 +1222,7 @@ test('POST /api/parse-file retorna HTTP 400 (nunca 500) ante PDF corrupto o sin 
 });
 
 test('POST /api/parse-file y /api/admin/quote-examples rechazan .xlsx sin firma ZIP y .xls inválidos con HTTP 400', async () => {
-  const XLSX = await import('xlsx');
+  const { buildWorkbookXlsxBytes } = await import('../../src/lib/spreadsheet-io.ts');
   const growthOrg = makeOrg({ subscription_tier: 'growth' });
   globalThis.__m3TestDb = {
     organizations: [growthOrg],
@@ -1285,10 +1290,12 @@ test('POST /api/parse-file y /api/admin/quote-examples rechazan .xlsx sin firma 
   assert.match(json4.text, /Sonido/);
 
   // 5. Valid .xlsx -> 200
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet([['Servicio', 'Valor Neto'], ['Sonido', 250000]]);
-  XLSX.utils.book_append_sheet(wb, ws, 'Cotizacion');
-  const validXlsxBuf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  const validXlsxBuf = buildWorkbookXlsxBytes([
+    {
+      name: 'Cotizacion',
+      rows: [{ Servicio: 'Sonido', 'Valor Neto': 250000 }],
+    },
+  ]);
   const validXlsx = new File([validXlsxBuf], 'valid.xlsx', {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
@@ -1592,10 +1599,11 @@ test('Real pdf-parse + jsPDF (<= 4096 B) en free plan retorna 200 (ocrApplied: f
 
   const doc = new jsPDF();
   doc.text(
-    'Cotizacion Productora de eventos DUO - Servicio Integral de Musica y Sonido $929.500 neto + IVA 19% - Reserva 50%',
+    'Cotizacion Productora de eventos DUO - Servicio Integral de Musica y Sonido',
     15,
     20
   );
+  doc.text('$929.500 neto + IVA 19% - Reserva 50%', 15, 30);
   const compactPdfBuf = Buffer.from(doc.output('arraybuffer'));
   assert.ok(
     compactPdfBuf.length <= 4096,

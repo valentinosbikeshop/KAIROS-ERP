@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowLeft, CalendarClock, FileText, Scale, ShieldCheck } from 'lucide-react';
-import { FiguraLogo } from '@/components/ui/figura-logo';
+import { CalendarClock, FileText, Scale, ShieldCheck } from 'lucide-react';
+import { PublicSiteShell } from '@/components/marketing/public-site-shell';
+import { LEGAL_ENTITY_CONFIG } from '@/lib/constants';
 
 export const metadata: Metadata = {
   title: 'Términos de Servicio | FIGURA ERP',
@@ -22,7 +23,7 @@ const SECTIONS = [
     id: 'precios-uf',
     title: '2. Precios en CLP Fijos por 12 Meses y Renovación Anual según UF Observada',
     content: [
-      'Todos los planes pagos y la modalidad modular "A tu Medida" se expresan y cobran mensualmente en Pesos Chilenos (CLP) con el Impuesto al Valor Agregado (IVA 19%) incluido, sin cobros ocultos de habilitación o puesta en marcha.',
+      'Todos los planes pagos y la modalidad modular "A tu Medida" se expresan y cobran mensualmente en Pesos Chilenos (CLP) con el Impuesto al Valor Agregado (IVA 19%) incluido, sin cobros ocultos de habilitación o puesta en marcha. El ciclo de facturación anual prepago otorga un descuento del 15% sobre la tarifa mensual equivalente.',
       'Garantía de tarifa fija por ciclo anual: el valor mensual en CLP contratado por el cliente permanece fijo durante los 12 meses consecutivos (365 días) contados desde la fecha ancla de inicio del ciclo anual (subscription_annual_anchor_at), evitando variaciones mes a mes derivadas de fluctuaciones diarias de la Unidad de Fomento.',
       'Regla de renovación anual por UF observada (CLP_FIXED_ANNUAL_UF_OBSERVADA): al cumplirse cada período anual de 12 meses, la tarifa mensual en CLP se ajusta exclusivamente según la variación experimentada por la UF observada publicada por el Banco Central de Chile entre la UF base de inicio del ciclo (subscription_uf_baseline) y la UF observada vigente en la fecha de renovación anual, conforme a la fórmula: Precio_Renovación_CLP = Math.round(Precio_Base_CLP × (UF_Renovación / UF_Inicio)).',
       'El cliente puede consultar en todo momento su fecha ancla anual, la UF base de contratación, la fecha estimada del próximo ajuste y el monto proyectado en su panel de Suscripción y Facturación (/billing).',
@@ -72,50 +73,14 @@ const SECTIONS = [
 
 export default function TermsPage() {
   return (
-    <div className="min-h-screen alabaster-canvas alabaster-grid bg-grain text-slate-900 relative overflow-x-clip">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed -top-40 -left-32 h-[440px] w-[440px] rounded-full bg-[#B59666]/[0.11] blur-[130px]"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed -bottom-40 -right-32 h-[440px] w-[440px] rounded-full bg-[#4A607A]/[0.09] blur-[130px]"
-      />
-
-      <header className="sticky top-0 z-40 border-b border-white/85 bg-white/80 backdrop-blur-2xl">
-        <div className="max-w-5xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
-          <Link href="/" aria-label="Volver a inicio de FIGURA ERP">
-            <FiguraLogo size="md" surface="light" subtitle="Marco Legal & Contractual" />
-          </Link>
-          <nav className="flex items-center gap-2 sm:gap-3 text-xs font-medium">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white/75 text-slate-700 hover:text-slate-950 hover:bg-white transition-colors"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Inicio
-            </Link>
-            <Link
-              href="/privacy"
-              className="px-3 py-1.5 rounded-full border border-slate-200 bg-white/75 text-slate-700 hover:text-slate-950 hover:bg-white transition-colors"
-            >
-              Privacidad
-            </Link>
-            <Link
-              href="/register"
-              className="px-3.5 py-1.5 rounded-full bg-[#0F172A] text-[#EDE0C8] hover:bg-[#1E293B] font-semibold transition-colors"
-            >
-              Crear Cuenta
-            </Link>
-          </nav>
-        </div>
-      </header>
-
-      <main className="relative z-10 max-w-4xl mx-auto px-4 sm:px-8 py-10 sm:py-14 space-y-6">
+    <PublicSiteShell>
+      <div className="max-w-4xl mx-auto px-4 sm:px-8 py-10 sm:py-14 space-y-6">
         <section className="glass-luxury rounded-3xl p-6 sm:p-8 space-y-4">
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#7A5F36]">
             <Scale className="h-3.5 w-3.5" />
-            <span>Documentación Contractual · República de Chile · Noviembre 2026</span>
+            <span>
+              Documentación Contractual · {LEGAL_ENTITY_CONFIG.legalName} ({LEGAL_ENTITY_CONFIG.rut}) · República de Chile
+            </span>
           </div>
           <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-slate-950">
             Términos de Servicio{' '}
@@ -184,27 +149,16 @@ export default function TermsPage() {
             </section>
           ))}
         </div>
-      </main>
 
-      <footer className="relative z-10 border-t border-slate-200/70 bg-white/60 backdrop-blur-md">
-        <div className="max-w-5xl mx-auto px-4 sm:px-8 py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-600">
-          <span>© 2026 FIGURA · Arquitectura Financiera Multi-Rubro · Chile</span>
-          <div className="flex flex-wrap items-center gap-4">
-            <Link href="/" className="hover:text-slate-950 transition-colors">
-              Landing
-            </Link>
-            <Link href="/demo" className="hover:text-slate-950 transition-colors">
-              Demo Interactiva
-            </Link>
-            <Link href="/privacy" className="hover:text-slate-950 transition-colors font-medium">
-              Política de Privacidad
-            </Link>
-            <Link href="/login" className="hover:text-slate-950 transition-colors">
-              Iniciar Sesión
-            </Link>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-2 text-xs text-slate-600">
+          <span>
+            Consultas legales: <a href={`mailto:${LEGAL_ENTITY_CONFIG.legalEmail}`} className="underline">{LEGAL_ENTITY_CONFIG.legalEmail}</a>
+          </span>
+          <Link href="/privacy" className="underline font-medium hover:text-slate-950">
+            Ver Política de Privacidad
+          </Link>
         </div>
-      </footer>
-    </div>
+      </div>
+    </PublicSiteShell>
   );
 }

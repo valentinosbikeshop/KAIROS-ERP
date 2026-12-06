@@ -105,11 +105,15 @@ export default function TreasuryPage() {
     }
     try {
       const supabase = createClient();
-      const { data } = await supabase
+      let query = supabase
         .from('events')
         .select('*, event_items(*)')
         .is('deleted_at', null)
         .order('event_date', { ascending: true });
+      if (organization?.id) {
+        query = query.eq('organization_id', organization.id);
+      }
+      const { data } = await query;
 
       setEvents((data as (Event & { event_items?: EventItem[] })[]) || []);
     } finally {
@@ -358,7 +362,7 @@ export default function TreasuryPage() {
 
   const handleExportF29Excel = async () => {
     if (!canDownloadF29Excel) return;
-    const XLSX = await import('xlsx');
+    const { downloadWorkbookXlsx } = await import('@/lib/spreadsheet-io');
     const periodLabel =
       Number(selectedMonth) === 0
         ? `Anual_${selectedYear}`
@@ -398,10 +402,10 @@ export default function TreasuryPage() {
       Gastos_Reales_CLP: s.gastosReales,
     }));
 
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(resumenRows), 'Resumen_F29');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cxcRows), 'Cuentas_Por_Cobrar');
-    XLSX.writeFile(wb, `FIGURA_Tesoreria_F29_${periodLabel}.xlsx`);
+    await downloadWorkbookXlsx(`FIGURA_Tesoreria_F29_${periodLabel}.xlsx`, [
+      { name: 'Resumen_F29', rows: resumenRows },
+      { name: 'Cuentas_Por_Cobrar', rows: cxcRows },
+    ]);
   };
 
   const yearOptions = useMemo(() => {

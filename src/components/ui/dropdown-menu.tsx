@@ -24,8 +24,17 @@ function DropdownMenu({ children }: DropdownMenuProps) {
         setOpen(false);
       }
     }
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setOpen(false);
+      }
+    }
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
   return (
@@ -40,7 +49,20 @@ function DropdownMenu({ children }: DropdownMenuProps) {
 function DropdownMenuTrigger({ children, className }: { children: React.ReactNode; className?: string }) {
   const { setOpen, open } = React.useContext(DropdownMenuContext);
   return (
-    <div className={cn('cursor-pointer', className)} onClick={() => setOpen(!open)}>
+    <div
+      role="button"
+      tabIndex={0}
+      aria-expanded={open}
+      aria-haspopup="menu"
+      className={cn('cursor-pointer', className)}
+      onClick={() => setOpen(!open)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          setOpen(!open);
+        }
+      }}
+    >
       {children}
     </div>
   );
@@ -51,6 +73,7 @@ function DropdownMenuContent({ children, className, align = 'end' }: { children:
   if (!open) return null;
   return (
     <div
+      role="menu"
       className={cn(
         'absolute z-50 min-w-[8rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md animate-in fade-in-0 zoom-in-95',
         align === 'end' ? 'right-0' : 'left-0',
@@ -67,6 +90,8 @@ function DropdownMenuItem({ className, onClick, ...props }: React.HTMLAttributes
   const { setOpen } = React.useContext(DropdownMenuContext);
   return (
     <div
+      role="menuitem"
+      tabIndex={0}
       className={cn(
         'relative flex cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground',
         className
@@ -74,6 +99,13 @@ function DropdownMenuItem({ className, onClick, ...props }: React.HTMLAttributes
       onClick={() => {
         onClick?.();
         setOpen(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onClick?.();
+          setOpen(false);
+        }
       }}
       {...props}
     />

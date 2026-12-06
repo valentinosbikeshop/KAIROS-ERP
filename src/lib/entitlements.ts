@@ -553,13 +553,12 @@ export function resolveOrgEntitlements(
   const currentPeriodEnd = org?.current_period_end ?? saas?.current_period_end ?? null;
   const selectedModules: ModuleKey[] = org?.selected_modules || saas?.selected_modules || [];
 
-  // Verificar si un plan de pago está vencido o impago -> Soft-Lock a 'free'
+  // Verificar si un plan de pago está vencido, sin fecha de término o impago -> Soft-Lock a 'free'
   const isPaidTier = tier !== 'free';
   const periodEndMs = currentPeriodEnd ? new Date(currentPeriodEnd).getTime() : NaN;
   const isPeriodExpired =
     isPaidTier &&
-    Boolean(currentPeriodEnd) &&
-    (Number.isNaN(periodEndMs) || periodEndMs < Date.now());
+    (!currentPeriodEnd || Number.isNaN(periodEndMs) || periodEndMs < Date.now());
   const isExpiredLock = isPaidTier && (status !== 'active' || isPeriodExpired);
 
   const effectiveTier: SubscriptionTier = isExpiredLock ? 'free' : tier;

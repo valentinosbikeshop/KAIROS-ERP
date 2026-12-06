@@ -1,12 +1,16 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import dynamic from 'next/dynamic'
 import { createClient } from '@/lib/supabase/client'
 import { useUser } from '@/hooks/use-user'
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { RevenueChart } from '@/components/analytics/revenue-chart'
+const RevenueChart = dynamic(
+  () => import('@/components/analytics/revenue-chart').then((m) => m.RevenueChart),
+  { ssr: false }
+)
 import { formatCLP, getMonthName } from '@/lib/utils'
 import { computePortfolioFinancials } from '@/lib/finance-core'
 import { getVerticalModuleIcon, getVerticalModuleMeta } from '@/lib/vertical-modules'
@@ -95,10 +99,14 @@ export default function DashboardPage() {
     const supabase = createClient()
 
     try {
-      const { data: eventsData, error: eventsError } = await supabase
+      let query = supabase
         .from('events')
         .select('id, name, status, event_date, month, year, tax_regime, has_retail_sales, event_items(*)')
         .is('deleted_at', null)
+      if (organization?.id) {
+        query = query.eq('organization_id', organization.id)
+      }
+      const { data: eventsData, error: eventsError } = await query
 
       if (eventsError) throw eventsError
 

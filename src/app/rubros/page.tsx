@@ -10,11 +10,12 @@ export const metadata: Metadata = {
 };
 
 interface RubrosPageProps {
-  searchParams?: { industry?: string };
+  searchParams?: Promise<{ industry?: string }>;
 }
 
-export default function RubrosPage({ searchParams }: RubrosPageProps) {
-  const raw = searchParams?.industry;
+export default async function RubrosPage({ searchParams }: RubrosPageProps) {
+  const resolvedSearch = await searchParams;
+  const raw = resolvedSearch?.industry;
   const initialIndustry: IndustryType =
     raw && Object.prototype.hasOwnProperty.call(INDUSTRY_BLUEPRINTS, raw)
       ? (raw as IndustryType)

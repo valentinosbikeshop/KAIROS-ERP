@@ -4,9 +4,12 @@ import {
   GoogleGenAI,
   MediaResolution,
   ThinkingLevel,
+  type Content,
+  type FunctionCall,
   type GenerateContentConfig,
   type GenerateContentParameters,
   type GenerateContentResponse,
+  type Tool,
 } from '@google/genai';
 import type { AuthenticatedContext } from '@/lib/supabase/admin';
 import { resolveOrgEntitlements, isDuoProducciones } from '@/lib/entitlements';
@@ -38,7 +41,8 @@ export type AiTaskKey =
   | 'suggest_costs'
   | 'optimize_margins'
   | 'financial_advisor'
-  | 'demo_sandbox';
+  | 'demo_sandbox'
+  | 'support_agent';
 
 export interface AiEngineProfile {
   models: string[];
@@ -91,6 +95,12 @@ export const AI_ENGINE_PROFILES: Record<AiTaskKey, AiEngineProfile> = {
     maxOutputTokens: 1000,
     temperature: 0.2,
   },
+  support_agent: {
+    models: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'],
+    thinkingLevel: ThinkingLevel.LOW,
+    maxOutputTokens: 650,
+    temperature: 0.15,
+  },
 };
 
 // Alias de compatibilidad para importaciones existentes
@@ -123,19 +133,52 @@ export function checkSlidingWindowLimit(key: string, maxRequests: number, window
   active.push(now);
   RATE_LIMIT_BUCKETS.set(key, { timestamps: active });
 
-  // Evitar crecimiento ilimitado de llaves antiguas
+  // Limpiar cubetas expiradas primero antes de acotar tamaño
   if (RATE_LIMIT_BUCKETS.size > 500) {
-    const firstKey = RATE_LIMIT_BUCKETS.keys().next().value;
-    if (firstKey) RATE_LIMIT_BUCKETS.delete(firstKey);
+    for (const [k, b] of RATE_LIMIT_BUCKETS.entries()) {
+      if (b.timestamps.every((ts) => now - ts >= windowMs)) {
+        RATE_LIMIT_BUCKETS.delete(k);
+      }
+      if (RATE_LIMIT_BUCKETS.size <= 400) break;
+    }
+    if (RATE_LIMIT_BUCKETS.size > 500) {
+      const firstKey = RATE_LIMIT_BUCKETS.keys().next().value;
+      if (firstKey) RATE_LIMIT_BUCKETS.delete(firstKey);
+    }
+  }
+  return true;
+}
+
+export async function checkDistributedRateLimit(
+  key: string,
+  maxRequests: number,
+  windowSeconds: number
+): Promise<boolean> {
+  if (!checkSlidingWindowLimit(key, maxRequests, windowSeconds * 1000)) {
+    return false;
+  }
+  try {
+    const { createAdminClient } = await import('@/lib/supabase/admin');
+    const admin = createAdminClient();
+    const { data, error } = await (admin as any).rpc('check_rate_limit_rpc', {
+      p_key: key,
+      p_limit: maxRequests,
+      p_window_seconds: windowSeconds,
+    });
+    if (!error && typeof data === 'boolean') {
+      return data;
+    }
+  } catch {
+    // Fallback al limitador en memoria si la RPC aún no existe
   }
   return true;
 }
 
 export function extractClientIp(headers: Headers): string {
   const ip =
-    headers.get('x-real-ip') ||
     headers.get('x-vercel-forwarded-for')?.split(',').pop()?.trim() ||
     headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    headers.get('x-real-ip') ||
     'local';
   return ip.slice(0, 64) || 'local';
 }
@@ -365,6 +408,129 @@ export async function executeGeminiWithCascade(params: {
   throw lastError || new Error('Sin respuesta de los motores Gemini');
 }
 
+export interface GeminiToolTurnResult {
+  text: string;
+  functionCalls: FunctionCall[];
+  modelContent: Content | null;
+  modelUsed: string;
+}
+
+/**
+ * Ejecuta un turno conversacional con soporte de Function Calling (tools) siguiendo la cascada
+ * de modelos y telemetría unificada de FIGURA. Preserva tope estricto de tokens de salida.
+ */
+export async function executeGeminiToolTurn(params: {
+  task?: AiTaskKey;
+  contents: Content[];
+  systemInstruction: string;
+  tools: Tool[];
+  maxOutputTokensOverride?: number;
+  thinkingLevelOverride?: ThinkingLevel;
+  routeLabel: string;
+  organizationId?: string | null;
+}): Promise<GeminiToolTurnResult> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    throw Object.assign(new Error('Falta GEMINI_API_KEY'), { status: 401 });
+  }
+
+  const ai = new GoogleGenAI({ apiKey });
+  const taskKey: AiTaskKey = params.task ?? 'support_agent';
+  const profile = AI_ENGINE_PROFILES[taskKey];
+  const effectiveThinking = params.thinkingLevelOverride || profile.thinkingLevel;
+  const maxOutputTokens = Math.max(
+    128,
+    Math.min(params.maxOutputTokensOverride ?? profile.maxOutputTokens, 650)
+  );
+
+  let lastError: any = null;
+
+  for (const model of profile.models) {
+    const isGemini4 = model.startsWith('gemini-4');
+    const modelThinking =
+      isGemini4 && effectiveThinking === ThinkingLevel.MINIMAL
+        ? ThinkingLevel.LOW
+        : effectiveThinking;
+
+    const config: GenerateContentConfig = {
+      maxOutputTokens,
+      thinkingConfig: {
+        thinkingLevel: modelThinking,
+        includeThoughts: false,
+      },
+      systemInstruction: params.systemInstruction,
+      tools: params.tools,
+      ...(!isGemini4 && typeof profile.temperature === 'number'
+        ? { temperature: profile.temperature }
+        : {}),
+    };
+
+    const maxAttempts = 2;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        const response: GenerateContentResponse = await ai.models.generateContent({
+          model,
+          contents: params.contents,
+          config,
+        });
+
+        const functionCalls = Array.isArray(response?.functionCalls)
+          ? response.functionCalls
+          : [];
+        const modelContent = response?.candidates?.[0]?.content ?? null;
+        const text = response?.text?.trim() || '';
+
+        if (!text && functionCalls.length === 0) {
+          throw new Error('Respuesta vacía del modelo en turno con herramientas');
+        }
+
+        const usage = response?.usageMetadata;
+        if (usage) {
+          console.info(
+            `[AI_USAGE] route=${params.routeLabel} task=${taskKey} model=${model} in=${usage.promptTokenCount ?? 0} out=${usage.candidatesTokenCount ?? 0} think=${usage.thoughtsTokenCount ?? 0} tools=${functionCalls.length}`
+          );
+          void recordAiUsageTelemetry({
+            organizationId: params.organizationId ?? null,
+            taskKey,
+            model,
+            promptTokens: usage.promptTokenCount ?? 0,
+            outputTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
+          });
+        }
+
+        return {
+          text,
+          functionCalls,
+          modelContent,
+          modelUsed: model,
+        };
+      } catch (err: any) {
+        lastError = err;
+        const status = getHttpStatusFromError(err);
+        const msg = String(err?.message || '');
+
+        console.warn(
+          `[AI_TOOL_FALLBACK] route=${params.routeLabel} model=${model} attempt=${attempt + 1} status=${status} msg=${msg.slice(0, 140)}`
+        );
+
+        if ([400, 401, 403].includes(status)) {
+          throw err;
+        }
+        if (status === 404) {
+          break;
+        }
+        if (attempt === 0 && isRetryableProviderError(status, msg)) {
+          await sleep(350 + Math.floor(Math.random() * 200));
+          continue;
+        }
+        break;
+      }
+    }
+  }
+
+  throw lastError || new Error('Sin respuesta de los motores Gemini para soporte');
+}
+
 export interface AiGuardResult {
   allowed: boolean;
   response?: NextResponse;
@@ -373,6 +539,7 @@ export interface AiGuardResult {
   targetMarginPct: number;
   isExempt: boolean;
   isDemoMode: boolean;
+  forceDeterministicDemo?: boolean;
   consumeCredit: () => Promise<void>;
 }
 
@@ -528,6 +695,8 @@ export async function guardAiEndpoint(
       targetMarginPct: blueprint.targetMarginPct,
       isExempt: false,
       isDemoMode: true,
+      // Sandbox Demo anónimo (/demo sin sesión real) opera 100% en motor determinístico (riesgo $0 Denial-of-Wallet)
+      forceDeterministicDemo: hydratedOrg.id === DEMO_LOCAL_ORG_ID,
       consumeCredit: async () => {
         if (hydratedOrg.id === DEMO_LOCAL_ORG_ID) return;
         try {
@@ -776,7 +945,12 @@ export function compactChatHistory(
     if (!text) continue;
     if (sanitized.length === 0 && role === 'model') continue;
 
-    const clipped = role === 'model' && text.length > 900 ? `${text.slice(0, 900)}...` : text;
+    const clipped =
+      role === 'model' && text.length > 900
+        ? `${text.slice(0, 900)}...`
+        : role === 'user' && text.length > 4000
+        ? `${text.slice(0, 4000)}...`
+        : text;
     if (sanitized.length > 0 && sanitized[sanitized.length - 1].role === role) {
       sanitized[sanitized.length - 1].parts[0].text += `\n${clipped}`;
     } else {

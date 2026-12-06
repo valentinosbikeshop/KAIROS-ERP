@@ -111,18 +111,26 @@ async function refreshUser() {
       }
       const { data: profileData } = await supabase
         .from('profiles')
-        .select('*')
+        .select('*, organization:organizations(*)')
         .eq('id', user.id)
         .single();
-      nextProfile = (profileData as Profile | null) ?? null;
-
-      if (nextProfile?.organization_id) {
-        const { data: orgData } = await supabase
-          .from('organizations')
-          .select('*')
-          .eq('id', nextProfile.organization_id)
-          .single();
-        nextOrg = hydrateOrganizationSaas((orgData as Organization | null) ?? null);
+      const joined = profileData as (Profile & { organization?: Organization | Organization[] | null }) | null;
+      if (joined) {
+        const rawOrg = Array.isArray(joined.organization)
+          ? joined.organization[0] || null
+          : joined.organization || null;
+        const { organization: _ignored, ...restProfile } = joined;
+        nextProfile = restProfile as Profile;
+        if (rawOrg) {
+          nextOrg = hydrateOrganizationSaas(rawOrg);
+        } else if (nextProfile.organization_id) {
+          const { data: orgData } = await supabase
+            .from('organizations')
+            .select('*')
+            .eq('id', nextProfile.organization_id)
+            .single();
+          nextOrg = hydrateOrganizationSaas((orgData as Organization | null) ?? null);
+        }
       }
     }
 

@@ -16,7 +16,12 @@ import {
   getSaasHqState,
   upsertTaxPeriodMeta,
 } from '@/lib/saas-hq-storage';
-import { sendF29ReminderEmail, sendTenantRenewalReminderEmail } from '@/lib/autonomous-mailer';
+import {
+  processEmailOutboxRetries,
+  sendF29ReminderEmail,
+  sendTenantRenewalReminderEmail,
+} from '@/lib/autonomous-mailer';
+import { processDteRetryQueue } from '@/lib/dte-retry-queue';
 import { hydrateOrganizationSaas } from '@/lib/saas-storage';
 import { DEFAULT_PLANS } from '@/lib/entitlements';
 
@@ -26,7 +31,7 @@ export const runtime = 'nodejs';
 export async function GET(req: Request) {
   try {
     const expected = process.env.CRON_SECRET?.trim();
-    if (process.env.NODE_ENV === 'production' && !expected) {
+    if (!expected && process.env.NODE_ENV !== 'test') {
       return NextResponse.json({ error: 'CRON_SECRET no configurado' }, { status: 500 });
     }
     if (expected) {
@@ -68,6 +73,15 @@ export async function GET(req: Request) {
     let accruedVendorsCount = 0;
     let f29ReminderSent = false;
     let renewalRemindersSent = 0;
+    let emailRetriesProcessed = { processed: 0, sent: 0, failed: 0, suppressed: 0 };
+    let dteRetry = {
+      processed: 0,
+      emitted: 0,
+      stillFailing: 0,
+      promotedReceipts: 0,
+      lowFolioAlerts: 0,
+      criticalAlerts: 0,
+    };
     if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
       try {
         const admin = createAdminClient();
@@ -143,18 +157,23 @@ export async function GET(req: Request) {
           }
         }
 
-        // Recordatorios de renovación D-5 y D-1 para clientes pagados activos
+        // Recordatorios de renovación D-5 y D-1 para clientes pagados activos (con deduplicación diaria)
         const { data: activePaidOrgs } = await admin
           .from('organizations')
-          .select('*')
+          .select('id, name, slug, contact_email, subscription_tier, subscription_status, current_period_end, bank_info')
           .eq('is_exempt', false)
-          .eq('is_demo', false);
+          .eq('is_demo', false)
+          .neq('subscription_tier', 'free')
+          .eq('subscription_status', 'active');
 
         const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://app.figura.cl';
         for (const rawOrg of activePaidOrgs || []) {
           const org = hydrateOrganizationSaas(rawOrg as any);
           if (!org || org.subscription_status !== 'active' || org.subscription_tier === 'free') continue;
           if (!org.current_period_end || !org.contact_email) continue;
+          const lastRenewalSentAt = (rawOrg as any)?.bank_info?.__saas_config?.last_renewal_reminder_date;
+          if (lastRenewalSentAt === santiagoToday) continue;
+
           const daysLeft = diffSantiagoDays(org.current_period_end, now);
           if (daysLeft === 5 || daysLeft === 1) {
             const tierName =
@@ -167,17 +186,38 @@ export async function GET(req: Request) {
               daysRemaining: daysLeft,
               siteUrl,
             });
+            const prevBank = ((rawOrg as any)?.bank_info || {}) as Record<string, unknown>;
+            const prevSaas = (prevBank.__saas_config || {}) as Record<string, unknown>;
+            await admin
+              .from('organizations')
+              .update({
+                bank_info: {
+                  ...prevBank,
+                  __saas_config: {
+                    ...prevSaas,
+                    last_renewal_reminder_date: santiagoToday,
+                  },
+                },
+              } as any)
+              .eq('id', org.id);
             renewalRemindersSent += 1;
           }
         }
 
+        dteRetry = await processDteRetryQueue(admin, now);
+        emailRetriesProcessed = await processEmailOutboxRetries(admin);
+
         await appendAutomationLog({
           job_type: 'daily_cron_heartbeat',
           status: 'sent',
-          summary: `Cron diario OK: devengos=${accruedVendorsCount}, softLocks=${expiredSubscriptionsMarked}, f29Alert=${f29ReminderSent}, cobranza=${renewalRemindersSent}`,
+          summary: `Cron diario OK: devengos=${accruedVendorsCount}, softLocks=${expiredSubscriptionsMarked}, f29Alert=${f29ReminderSent}, cobranza=${renewalRemindersSent}, dte=${dteRetry.emitted}/${dteRetry.processed}, emailRetries=${emailRetriesProcessed.sent}/${emailRetriesProcessed.processed}`,
         });
       } catch (cleanupErr) {
-        console.warn('Advertencia en mantenimiento automático cron:', cleanupErr);
+        console.error('Error en mantenimiento automático cron:', cleanupErr);
+        return NextResponse.json(
+          { status: 'error', message: 'Error ejecutando mantenimiento programado.' },
+          { status: 500 }
+        );
       }
     }
 
@@ -190,6 +230,8 @@ export async function GET(req: Request) {
       accruedVendorsCount,
       f29ReminderSent,
       renewalRemindersSent,
+      dteRetry,
+      emailRetriesProcessed,
       message: 'Supabase mantenido activo y automatización FIGURA HQ ejecutada.',
     });
   } catch (err: any) {

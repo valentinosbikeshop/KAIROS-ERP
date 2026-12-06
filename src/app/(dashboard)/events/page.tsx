@@ -36,15 +36,23 @@ export default function EventsPage() {
   const fetchEvents = useCallback(async () => {
     setLoading(true);
     const supabase = createClient();
+    let listQuery = supabase
+      .from('events')
+      .select('*')
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false });
+    let quotaQuery = supabase
+      .from('events')
+      .select('id, status, created_at, deleted_at');
+
+    if (organization?.id) {
+      listQuery = listQuery.eq('organization_id', organization.id);
+      quotaQuery = quotaQuery.eq('organization_id', organization.id);
+    }
+
     const [{ data, error }, { data: quotaRows }] = await Promise.all([
-      supabase
-        .from('events')
-        .select('*')
-        .is('deleted_at', null)
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('events')
-        .select('id, status, created_at, deleted_at'),
+      listQuery,
+      quotaQuery,
     ]);
 
     if (!error && data) {

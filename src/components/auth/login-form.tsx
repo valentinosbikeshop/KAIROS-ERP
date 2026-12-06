@@ -268,6 +268,48 @@ export function LoginForm() {
                 {loading ? 'Verificando...' : 'Confirmar Acceso'}
               </Button>
 
+              {mfaMethod === 'totp' ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleSendEmailOtp}
+                  disabled={busy}
+                  className="w-full text-xs gap-1.5"
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                  {emailOtpSending ? 'Enviando código...' : '¿Sin app? Enviar código a mi correo'}
+                </Button>
+              ) : (
+                <div className="flex w-full gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleSendEmailOtp}
+                    disabled={busy}
+                    className="flex-1 text-xs"
+                  >
+                    {emailOtpSending ? 'Reenviando...' : 'Reenviar código'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setMfaMethod('totp');
+                      setMfaCode('');
+                      setError(null);
+                      setInfoMessage(null);
+                    }}
+                    disabled={busy}
+                    className="flex-1 text-xs"
+                  >
+                    Usar app autenticadora
+                  </Button>
+                </div>
+              )}
+
               <Button
                 type="button"
                 variant="ghost"

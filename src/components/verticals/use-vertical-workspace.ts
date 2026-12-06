@@ -116,6 +116,21 @@ export function useVerticalWorkspace<K extends IndustryType>({
           .update({ bank_info: mergedBank })
           .eq('id', targetOrgId);
 
+        // Sincronización dual con tabla normalizada vertical_workspaces (si la migración 20261207 fue aplicada)
+        try {
+          await (supabase.from('vertical_workspaces') as any).upsert(
+            {
+              organization_id: targetOrgId,
+              industry_type: industryType,
+              state: nextState,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'organization_id,industry_type' }
+          );
+        } catch {
+          // fallback silencioso a bank_info.__vertical_workspace
+        }
+
         setSyncStatus(error ? 'local_only' : 'saved');
       } catch {
         setSyncStatus('local_only');

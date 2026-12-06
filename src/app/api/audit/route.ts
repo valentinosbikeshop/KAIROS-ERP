@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient, getAuthenticatedContext } from '@/lib/supabase/admin';
-import { extractClientIp } from '@/lib/ai-optimizer';
+import { checkSlidingWindowLimit, extractClientIp } from '@/lib/ai-optimizer';
 import { SUPER_ADMIN_EMAIL } from '@/lib/constants';
 import { resolveOrgEntitlements } from '@/lib/entitlements';
 import { fetchPlansAndAddonsServer, hydrateOrganizationSaas } from '@/lib/saas-storage';
@@ -13,14 +13,43 @@ import type { AuditLog, Organization } from '@/types/database';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const AllowedAuditActionSchema = z.enum([
+  'create',
+  'update',
+  'delete',
+  'restore',
+  'approve_margin',
+  'approve_user',
+  'role_change',
+  'branding_change',
+  'policy_change',
+  'quote_sent',
+  'transaction_recorded',
+  'export_csv',
+  'export_excel',
+  'login_mfa',
+]);
+
+const AllowedAuditEntitySchema = z.enum([
+  'event',
+  'event_item',
+  'master_cost',
+  'profile',
+  'organization',
+  'transaction',
+  'quote',
+  'margin_policy',
+  'audit_logs',
+]);
+
 const CreateAuditLogSchema = z.object({
-  action: z.string().trim().min(2).max(64),
-  entity_type: z.string().trim().min(2).max(64),
+  action: AllowedAuditActionSchema,
+  entity_type: AllowedAuditEntitySchema,
   entity_id: z.string().trim().max(128).nullable().optional(),
   entity_label: z.string().trim().max(240).nullable().optional(),
-  before_data: z.record(z.unknown()).nullable().optional(),
-  after_data: z.record(z.unknown()).nullable().optional(),
-  metadata: z.record(z.unknown()).nullable().optional(),
+  before_data: z.record(z.string(), z.unknown()).nullable().optional(),
+  after_data: z.record(z.string(), z.unknown()).nullable().optional(),
+  metadata: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -83,8 +112,12 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const page = Math.max(1, Number(searchParams.get('page') || 1));
-    const pageSize = Math.min(100, Math.max(1, Number(searchParams.get('pageSize') || 25)));
+    const rawPage = Number(searchParams.get('page') || 1);
+    const rawPageSize = Number(searchParams.get('pageSize') || 25);
+    const page = Number.isFinite(rawPage) ? Math.max(1, Math.floor(rawPage)) : 1;
+    const pageSize = Number.isFinite(rawPageSize)
+      ? Math.min(100, Math.max(1, Math.floor(rawPageSize)))
+      : 25;
     const actor = searchParams.get('actor')?.trim() || '';
     const action = searchParams.get('action')?.trim() || '';
     const entityType = searchParams.get('entityType')?.trim() || '';
@@ -197,11 +230,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, demoLocalOnly: true });
     }
 
+    if (ctx.profile.role === 'contador_lectura') {
+      return NextResponse.json({ error: 'Rol de solo lectura.' }, { status: 403 });
+    }
+
+    if (!checkSlidingWindowLimit(`audit_post:${ctx.userId}`, 60, 60_000)) {
+      return NextResponse.json({ error: 'Demasiados eventos de auditoría.' }, { status: 429 });
+    }
+
     const rawBody = await req.json();
+    if (JSON.stringify(rawBody).length > 8192) {
+      return NextResponse.json({ error: 'Payload de auditoría excede 8 KB.' }, { status: 413 });
+    }
     const parsed = CreateAuditLogSchema.safeParse(rawBody);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || 'Evento de auditoría inválido.' },
+        { error: parsed.error.issues[0]?.message || 'Evento de auditoría inválido.' },
         { status: 400 }
       );
     }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient, getAuthenticatedContext } from '@/lib/supabase/admin';
-import { DUO_ORG_SLUG, SUPER_ADMIN_EMAIL } from '@/lib/constants';
+import { DUO_ORG_SLUG, FIGURA_HQ_ORG_SLUG, SUPER_ADMIN_EMAIL } from '@/lib/constants';
 import {
   calculateCheckoutAmountClp,
   DEFAULT_UF_BASELINE_CLP,
@@ -101,7 +101,7 @@ export async function PATCH(req: NextRequest) {
     const parsed = PatchBodySchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || 'Payload inválido.' },
+        { error: parsed.error.issues[0]?.message || 'Payload inválido.' },
         { status: 400 }
       );
     }
@@ -184,9 +184,12 @@ export async function PATCH(req: NextRequest) {
 
     const targetOrg = hydrateOrganizationSaas((targetOrgRaw as Organization) || null);
 
-    if (targetOrg?.slug === DUO_ORG_SLUG && orgUpdates.is_exempt === false) {
+    if (
+      (targetOrg?.slug === DUO_ORG_SLUG || targetOrg?.slug === FIGURA_HQ_ORG_SLUG) &&
+      orgUpdates.is_exempt === false
+    ) {
       return NextResponse.json(
-        { error: 'DUO Producciones está protegida como organización exenta.' },
+        { error: 'Esta organización está protegida como organización exenta.' },
         { status: 400 }
       );
     }

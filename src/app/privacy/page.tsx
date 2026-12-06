@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowLeft, Database, Lock, ShieldCheck, UserCheck } from 'lucide-react';
-import { FiguraLogo } from '@/components/ui/figura-logo';
+import { Database, Lock, ShieldCheck, UserCheck } from 'lucide-react';
+import { PublicSiteShell } from '@/components/marketing/public-site-shell';
+import { LEGAL_ENTITY_CONFIG } from '@/lib/constants';
 
 export const metadata: Metadata = {
   title: 'Política de Privacidad | FIGURA ERP',
@@ -55,57 +56,21 @@ const SECTIONS = [
     title: '6. Plazo de Conservación y Derechos ARCO+',
     content: [
       'Los datos permanecen resguardados mientras la cuenta esté activa o en modo lectura Soft-Lock tras pausar una suscripción paga, hasta que el titular o representante legal de la organización solicite su eliminación o exportación.',
-      'De acuerdo con la Ley N° 19.628 y Ley N° 21.719, todo titular puede ejercer sus derechos de Acceso, Rectificación, Cancelación/Supresión, Oposición y Portabilidad (exportación directa de datos en Excel y PDF dentro de la plataforma o mediante solicitud formal al canal oficial de privacidad de su cuenta administrativa: privacidad@figura-erp.cl).',
+      `De acuerdo con la Ley N° 19.628 y Ley N° 21.719, todo titular puede ejercer sus derechos de Acceso, Rectificación, Cancelación/Supresión, Oposición y Portabilidad (exportación directa de datos en Excel y PDF dentro de la plataforma o mediante solicitud formal al canal oficial de privacidad: ${LEGAL_ENTITY_CONFIG.privacyEmail}).`,
     ],
   },
 ];
 
 export default function PrivacyPage() {
   return (
-    <div className="min-h-screen alabaster-canvas alabaster-grid bg-grain text-slate-900 relative overflow-x-clip">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed -top-40 -left-32 h-[440px] w-[440px] rounded-full bg-[#B59666]/[0.11] blur-[130px]"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed -bottom-40 -right-32 h-[440px] w-[440px] rounded-full bg-[#4A607A]/[0.09] blur-[130px]"
-      />
-
-      <header className="sticky top-0 z-40 border-b border-white/85 bg-white/80 backdrop-blur-2xl">
-        <div className="max-w-5xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
-          <Link href="/" aria-label="Volver a inicio de FIGURA ERP">
-            <FiguraLogo size="md" surface="light" subtitle="Privacidad & Resguardo" />
-          </Link>
-          <nav className="flex items-center gap-2 sm:gap-3 text-xs font-medium">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white/75 text-slate-700 hover:text-slate-950 hover:bg-white transition-colors"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Inicio
-            </Link>
-            <Link
-              href="/terms"
-              className="px-3 py-1.5 rounded-full border border-slate-200 bg-white/75 text-slate-700 hover:text-slate-950 hover:bg-white transition-colors"
-            >
-              Términos
-            </Link>
-            <Link
-              href="/register"
-              className="px-3.5 py-1.5 rounded-full bg-[#0F172A] text-[#EDE0C8] hover:bg-[#1E293B] font-semibold transition-colors"
-            >
-              Crear Cuenta
-            </Link>
-          </nav>
-        </div>
-      </header>
-
-      <main className="relative z-10 max-w-4xl mx-auto px-4 sm:px-8 py-10 sm:py-14 space-y-6">
+    <PublicSiteShell>
+      <div className="max-w-4xl mx-auto px-4 sm:px-8 py-10 sm:py-14 space-y-6">
         <section className="glass-luxury rounded-3xl p-6 sm:p-8 space-y-4">
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#467366]">
             <ShieldCheck className="h-3.5 w-3.5" />
-            <span>Ley N° 19.628 & Estándares Ley N° 21.719 · Chile · Noviembre 2026</span>
+            <span>
+              Ley N° 19.628 & Ley N° 21.719 · {LEGAL_ENTITY_CONFIG.legalName} ({LEGAL_ENTITY_CONFIG.rut})
+            </span>
           </div>
           <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-slate-950">
             Política de Privacidad{' '}
@@ -174,27 +139,16 @@ export default function PrivacyPage() {
             </section>
           ))}
         </div>
-      </main>
 
-      <footer className="relative z-10 border-t border-slate-200/70 bg-white/60 backdrop-blur-md">
-        <div className="max-w-5xl mx-auto px-4 sm:px-8 py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-600">
-          <span>© 2026 FIGURA · Arquitectura Financiera Multi-Rubro · Chile</span>
-          <div className="flex flex-wrap items-center gap-4">
-            <Link href="/" className="hover:text-slate-950 transition-colors">
-              Landing
-            </Link>
-            <Link href="/demo" className="hover:text-slate-950 transition-colors">
-              Demo Interactiva
-            </Link>
-            <Link href="/terms" className="hover:text-slate-950 transition-colors font-medium">
-              Términos de Servicio
-            </Link>
-            <Link href="/login" className="hover:text-slate-950 transition-colors">
-              Iniciar Sesión
-            </Link>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-2 text-xs text-slate-600">
+          <span>
+            Delegado de Privacidad: <a href={`mailto:${LEGAL_ENTITY_CONFIG.privacyEmail}`} className="underline">{LEGAL_ENTITY_CONFIG.privacyEmail}</a>
+          </span>
+          <Link href="/terms" className="underline font-medium hover:text-slate-950">
+            Ver Términos de Servicio
+          </Link>
         </div>
-      </footer>
-    </div>
+      </div>
+    </PublicSiteShell>
   );
 }

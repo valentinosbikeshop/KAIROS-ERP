@@ -7,6 +7,7 @@ import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { FlaskConical, Menu, Moon, Sun, X } from 'lucide-react';
 import { FiguraLogo } from '@/components/ui/figura-logo';
 import { ScrollProgressHairline } from '@/components/ui/motion-primitives';
+import { CookieConsentBanner } from '@/components/legal/cookie-consent-banner';
 import { cn } from '@/lib/utils';
 
 type ThemeMode = 'light' | 'dark';
@@ -280,6 +281,7 @@ export function PublicSiteShell({ children }: { children: ReactNode }) {
         </main>
 
         <SiteFooter isDark={isDark} />
+        <CookieConsentBanner />
       </div>
     </SiteThemeContext.Provider>
   );

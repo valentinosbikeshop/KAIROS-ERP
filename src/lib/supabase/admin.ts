@@ -129,7 +129,7 @@ function buildLocalDemoAuthenticatedContext(req: NextRequest): AuthenticatedCont
       slug: demoMeta.slug,
       invite_code: 'FIGURA-DEMO-2026',
       legal_name: demoMeta.name,
-      rut: '76.890.123-4',
+      rut: '76.890.123-6',
       subtitle: 'SANDBOX LOCAL',
       location: 'Santiago, Chile',
       contact_email: demoMeta.email,
@@ -299,7 +299,9 @@ export async function getAuthenticatedContext(
       error: userError,
     } = await supabase.auth.getUser();
 
-    if (userError || !user) {
+    const hasUnconfirmedEmail =
+      user !== null && 'email_confirmed_at' in user && !user.email_confirmed_at;
+    if (userError || !user || hasUnconfirmedEmail) {
       if (isLocalDemo) {
         return buildLocalDemoAuthenticatedContext(req);
       }
@@ -307,7 +309,9 @@ export async function getAuthenticatedContext(
     }
 
     // Enforce 2FA (AAL2 or complementary verified Email OTP) when the user has a verified MFA factor enrolled
-    const hasVerifiedMfa = Boolean(user.factors?.some((f) => f.status === 'verified'));
+    const hasVerifiedMfa = Boolean(
+      Array.isArray(user.factors) && user.factors.some((f) => f.status === 'verified')
+    );
     if (hasVerifiedMfa) {
       const { data: aalData, error: aalError } =
         await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
@@ -339,6 +343,24 @@ export async function getAuthenticatedContext(
         .eq('id', profile.organization_id)
         .single();
       organization = (orgData as Organization | null) ?? null;
+    }
+
+    const orgRequiresMfa =
+      organization &&
+      !organization.is_demo &&
+      Boolean(
+        organization.require_mfa !== undefined
+          ? organization.require_mfa
+          : (organization.bank_info as any)?.__saas_config?.require_mfa
+      );
+
+    if (
+      orgRequiresMfa &&
+      profile?.status === 'active' &&
+      !hasVerifiedMfa &&
+      !req.nextUrl.pathname.startsWith('/api/onboarding/')
+    ) {
+      return null;
     }
 
     return {

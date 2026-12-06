@@ -498,11 +498,12 @@ function buildTransaction(params: {
  * Ensures the Demo Organization and Demo User exist, and seeds base data if empty or outdated.
  */
 export async function ensureDemoEnvironment(admin: AdminSupabase) {
-  let { data: demoOrg, error: orgError } = await admin
+  const { data: initialDemoOrg, error: orgError } = await admin
     .from('organizations')
     .select('*')
     .eq('slug', DEMO_ORG_SLUG)
     .single();
+  let demoOrg = initialDemoOrg;
 
   if (orgError && orgError.code === '42P01') {
     throw new Error(

@@ -256,35 +256,73 @@ export function EventItemsTable({
     }
   };
 
+  const handleOpenFactura = async (rawUrl: string) => {
+    const trimmed = rawUrl.trim();
+    if (trimmed.startsWith('storage://facturas/')) {
+      const objectPath = trimmed.slice('storage://facturas/'.length);
+      const { data, error } = await supabase.storage
+        .from('facturas')
+        .createSignedUrl(objectPath, 300);
+      if (error || !data?.signedUrl) {
+        alert('No se pudo generar el enlace temporal de la factura.');
+        return;
+      }
+      window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (/^https:\/\//i.test(trimmed)) {
+      window.open(trimmed, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   const handleFileUpload = async (id: string, file: File) => {
     if (isDemo) {
       alert('En la Sesión de Prueba no se almacenan archivos adjuntos en la nube para mantener liviano el entorno. Puedes probar el lector IA de PDF/Excel/Imágenes en el Borrador de Costos.');
       return;
     }
+    const maxBytes = 10 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      alert('El archivo excede el límite máximo de 10 MB.');
+      return;
+    }
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    const allowedExt = new Set(['pdf', 'png', 'jpg', 'jpeg', 'webp']);
+    const allowedMime = new Set([
+      'application/pdf',
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+    ]);
+    if (!allowedExt.has(ext) || (file.type && !allowedMime.has(file.type.toLowerCase()))) {
+      alert('Formato no permitido. Sube únicamente archivos PDF, PNG, JPG o WEBP.');
+      return;
+    }
+    const orgId = organization?.id;
+    if (!orgId) {
+      alert('No se pudo verificar la organización activa para almacenar el archivo.');
+      return;
+    }
     setUploadingId(id);
     try {
-      const fileExt = file.name.split('.').pop();
-      const fileName = `${id}-${Date.now()}.${fileExt}`;
-      const filePath = `${fileName}`;
+      const filePath = `${orgId}/${eventId}/${id}-${Date.now()}.${ext}`;
 
       const { error: uploadError } = await supabase.storage
         .from('facturas')
-        .upload(filePath, file);
+        .upload(filePath, file, { contentType: file.type || undefined, upsert: false });
 
       if (uploadError) throw uploadError;
 
-      const { data } = supabase.storage.from('facturas').getPublicUrl(filePath);
-      
       const { error: updateError } = await (supabase.from('event_items') as any)
-        .update({ factura_url: data.publicUrl })
-        .eq('id', id);
+        .update({ factura_url: `storage://facturas/${filePath}` })
+        .eq('id', id)
+        .eq('event_id', eventId);
 
       if (updateError) throw updateError;
       
       if (onItemDeleted) onItemDeleted(); 
     } catch (error) {
       console.error('Error uploading file:', error);
-      alert('Error al subir la factura. Asegúrate de haber ejecutado el script SQL.');
+      alert('No se pudo subir la factura al almacenamiento privado. Inténtalo nuevamente.');
     } finally {
       setUploadingId(null);
     }
@@ -731,7 +769,7 @@ export function EventItemsTable({
     } catch (e: any) {
       console.error("Error consolidating items", e);
       if (e?.message?.includes("parent_id") || e?.code === "PGRST204") {
-        alert("Error en la Base de Datos: La columna 'parent_id' no existe en Supabase. Debes ejecutar el script 'add_parent_id.sql' en el SQL Editor de Supabase.");
+        alert("La estructura de base de datos no está sincronizada para consolidación. Contacta al administrador del sistema.");
       } else {
         alert(`Hubo un error al consolidar los ítems: ${e?.message || "Error desconocido"}`);
       }
@@ -1046,16 +1084,17 @@ export function EventItemsTable({
         </TableCell>
         <TableCell className="p-2 text-center">
           {item.tipo_doc_costo === 'factura' && (
-            item.factura_url && /^https:\/\//i.test(item.factura_url.trim()) ? (
-              <a 
-                href={item.factura_url.trim()} 
-                target="_blank" 
-                rel="noopener noreferrer" 
+            item.factura_url &&
+            (/^https:\/\//i.test(item.factura_url.trim()) ||
+              item.factura_url.trim().startsWith('storage://facturas/')) ? (
+              <button
+                type="button"
+                onClick={() => handleOpenFactura(item.factura_url!)}
                 className="inline-flex items-center justify-center h-8 w-8 rounded-md hover:bg-muted text-blue-600 border border-blue-100 bg-blue-50"
                 title={isChild ? "Ver Factura de la compra vinculada" : "Ver Factura"}
               >
                 <ExternalLink className="h-4 w-4" />
-              </a>
+              </button>
             ) : !isChild ? (
               <div>
                 <input

@@ -3,6 +3,7 @@ import {
   CHILE_IVA_RATE,
   DEFAULT_UF_RATE_CLP,
   DEFAULT_USD_RATE_CLP,
+  getChileHonorariosRetentionRate,
 } from '@/lib/constants';
 import { parseCostMetadata } from '@/lib/cost-metadata';
 import { getSantiagoDateParts, getSantiagoYear } from '@/lib/santiago-date';
@@ -191,7 +192,7 @@ export function ivaCreditForItem(
  */
 export function honorariosGrossUp(
   liquido: number,
-  rate: number = CHILE_HONORARIOS_RETENTION_2026
+  rate: number = getChileHonorariosRetentionRate()
 ): { bruto: number; retencion: number; liquido: number } {
   const liq = Math.max(0, Math.round(Number(liquido) || 0));
   const r = rate > 0 && rate < 1 ? rate : CHILE_HONORARIOS_RETENTION_2026;
@@ -208,7 +209,7 @@ export function honorariosGrossUp(
  */
 export function retentionFromGross(
   bruto: number,
-  rate: number = CHILE_HONORARIOS_RETENTION_2026
+  rate: number = getChileHonorariosRetentionRate()
 ): { bruto: number; retencion: number; liquido: number } {
   const gross = Math.max(0, Math.round(Number(bruto) || 0));
   const r = rate > 0 && rate < 1 ? rate : CHILE_HONORARIOS_RETENTION_2026;
@@ -221,7 +222,7 @@ export function retentionFromGross(
 }
 
 /**
- * Distribuye la retención de honorarios (15,25% en 2026) según la política de la organización:
+ * Distribuye la retención de honorarios (15,25% en 2026, 16% en 2027, 17% desde 2028) según la política de la organización:
  * - 'contractor': el prestador asume la retención (empresa paga líquido, retiene y entera al SII).
  * - 'company': la empresa asume el gross-up completo (costo total = bruto aumentado).
  * - 'split_50_50': empresa y prestador comparten la retención en partes iguales.
@@ -229,7 +230,7 @@ export function retentionFromGross(
 export function applyRetentionPolicy(
   montoBase: number,
   policy: HonorariosRetentionPolicy = 'contractor',
-  rate: number = CHILE_HONORARIOS_RETENTION_2026
+  rate: number = getChileHonorariosRetentionRate()
 ): {
   bruto: number;
   retencionTotal: number;

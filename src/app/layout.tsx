@@ -18,6 +18,7 @@ const instrumentSerif = Instrument_Serif({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://figura-erp.cl'),
   title: 'FIGURA | Arquitectura Financiera & ERP Multi-Rubro con IA',
   description:
     'FIGURA — Plataforma SaaS Multi-Empresa de arquitectura financiera, cotizaciones inteligentes IA OCR y control tributario F29 con precisión ejecutiva.',

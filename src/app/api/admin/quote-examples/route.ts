@@ -1,12 +1,12 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import pdf from 'pdf-parse';
-import * as XLSX from 'xlsx';
+import { extractPdfTextSafe } from '@/lib/pdf-extract';
+import { parseSpreadsheetBufferToText } from '@/lib/spreadsheet-io';
 import { Type } from '@google/genai';
 import { createAdminClient, getAuthenticatedContext } from '@/lib/supabase/admin';
 import { validateSpreadsheetMagicBytes } from '@/lib/file-validation';
 import { SUPER_ADMIN_EMAIL } from '@/lib/constants';
-import { executeGeminiWithCascade, isGeminiUnavailableError } from '@/lib/ai-optimizer';
+import { executeGeminiWithCascade, extractClientIp, guardAiEndpoint, isGeminiUnavailableError } from '@/lib/ai-optimizer';
 import {
   extractQuoteStyleWithAiFallback,
   mergeQuoteStyleProfiles,
@@ -83,7 +83,8 @@ function classifyFileType(fileName: string, mimeType: string): QuoteExampleFileT
 }
 
 async function extractTextFromUploadedFile(
-  file: File
+  file: File,
+  orgId: string
 ): Promise<{ rawText: string; fileType: QuoteExampleFileType; fallbackMode: boolean }> {
   const fileName = file.name || 'ejemplo.txt';
   const mimeType = file.type || '';
@@ -108,6 +109,7 @@ async function extractTextFromUploadedFile(
       const { text } = await executeGeminiWithCascade({
         task: 'ocr',
         routeLabel: 'quote-examples-ocr',
+        organizationId: orgId,
         contents: [
           {
             role: 'user',
@@ -149,7 +151,7 @@ async function extractTextFromUploadedFile(
     }
     let pdfParseFailed = false;
     try {
-      const parsed = await pdf(new Uint8Array(buffer) as unknown as Buffer);
+      const parsed = await extractPdfTextSafe(buffer);
       rawText = parsed.text || '';
     } catch {
       pdfParseFailed = true;
@@ -186,23 +188,10 @@ async function extractTextFromUploadedFile(
       }
     }
     try {
-      const workbook = isCsv
-        ? XLSX.read(buffer.toString('utf8').replace(/^\uFEFF/, ''), { type: 'string' })
-        : XLSX.read(buffer, { type: 'buffer' });
-      if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+      rawText = await parseSpreadsheetBufferToText(buffer, { isCsv });
+      if (!rawText.trim()) {
         throw new Error('La planilla adjunta no contiene hojas válidas.');
       }
-      rawText = workbook.SheetNames.map((sheetName) => {
-        const sheet = workbook.Sheets[sheetName];
-        const csv = XLSX.utils
-          .sheet_to_csv(sheet, { blankrows: false })
-          .replace(/,{2,}/g, ',')
-          .replace(/,+$/gm, '')
-          .trim();
-        return csv ? `--- Hoja: ${sheetName} ---\n${csv}` : '';
-      })
-        .filter(Boolean)
-        .join('\n\n');
     } catch (err: any) {
       if (err instanceof Error && err.message.includes('planilla')) {
         throw err;
@@ -228,13 +217,14 @@ async function extractTextFromUploadedFile(
   };
 }
 
-async function buildGeminiStyleExtractor() {
+async function buildGeminiStyleExtractor(orgId: string) {
   if (!process.env.GEMINI_API_KEY?.trim()) return undefined;
   return async (prompt: string): Promise<Partial<QuoteStyleProfile> | null> => {
     try {
       const { text } = await executeGeminiWithCascade({
         task: 'draft_edit',
         routeLabel: 'quote-examples-style',
+        organizationId: orgId,
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -307,7 +297,7 @@ async function persistOrgExamples(
 export async function GET(req: NextRequest) {
   try {
     const ctx = await getAuthenticatedContext(req);
-    if (!ctx || !ctx.profile?.organization_id) {
+    if (!ctx || !ctx.profile?.organization_id || ctx.profile.status !== 'active') {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
 
@@ -345,8 +335,13 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const ctx = await getAuthenticatedContext(req);
-    if (!ctx || !ctx.profile?.organization_id) {
+    if (!ctx || !ctx.profile?.organization_id || ctx.profile.status !== 'active') {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+    }
+
+    const aiGuard = await guardAiEndpoint(ctx, extractClientIp(req.headers));
+    if (!aiGuard.allowed && aiGuard.response) {
+      return aiGuard.response;
     }
 
     const contentType = req.headers.get('content-type') || '';
@@ -392,7 +387,7 @@ export async function POST(req: NextRequest) {
         });
       } else {
         for (const file of files.slice(0, 6)) {
-          const extracted = await extractTextFromUploadedFile(file);
+          const extracted = await extractTextFromUploadedFile(file, targetOrgId);
           incomingItems.push({
             name: file.name || 'Cotización adjunta',
             fileType: extracted.fileType,
@@ -456,7 +451,7 @@ export async function POST(req: NextRequest) {
 
     const org = orgData as Organization;
     const existingExamples = getOrganizationQuoteExamples(org);
-    const aiExtractor = await buildGeminiStyleExtractor();
+    const aiExtractor = await buildGeminiStyleExtractor(targetOrgId);
     const nowIso = new Date().toISOString();
 
     const newRecords: QuoteExampleRecord[] = [];
@@ -482,6 +477,10 @@ export async function POST(req: NextRequest) {
       ...existingExamples,
       ...newRecords,
     ]);
+
+    if (process.env.GEMINI_API_KEY?.trim() && newRecords.some((r) => !r.fallbackMode)) {
+      await aiGuard.consumeCredit();
+    }
 
     return NextResponse.json({
       examples: saved,

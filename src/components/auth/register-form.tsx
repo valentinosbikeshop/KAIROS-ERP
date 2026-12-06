@@ -47,6 +47,10 @@ export function RegisterForm() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [inviteCode, setInviteCode] = useState((urlInvite || '').toUpperCase());
+  const [acceptLegalTerms, setAcceptLegalTerms] = useState(false);
+  const [pendingEmailVerification, setPendingEmailVerification] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [resendingOtp, setResendingOtp] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -93,6 +97,12 @@ export function RegisterForm() {
       return;
     }
 
+    if (!acceptLegalTerms) {
+      setError('Debes aceptar expresamente los Términos de Servicio y la Política de Privacidad para continuar.');
+      setLoading(false);
+      return;
+    }
+
     try {
       if (mode === 'owner') {
         if (companyName.trim().length < 2) {
@@ -109,12 +119,27 @@ export function RegisterForm() {
             fullName: fullName.trim() || undefined,
             email: email.trim(),
             password,
+            acceptLegalTerms: true,
+            termsVersion: '2026-12',
           }),
         });
 
         const data = await res.json();
         if (!res.ok) {
           throw new Error(data.error || 'No se pudo crear la empresa.');
+        }
+
+        if (data.requiresEmailVerification) {
+          await supabase.auth.resend({
+            type: 'signup',
+            email: email.trim().toLowerCase(),
+          }).catch(() => {});
+          setPendingEmailVerification(true);
+          setSuccessMessage(
+            `Enviamos un código de verificación a ${email.trim().toLowerCase()}. Ingrésalo abajo para activar tu empresa.`
+          );
+          setLoading(false);
+          return;
         }
 
         const { error: signInErr } = await supabase.auth.signInWithPassword({
@@ -157,6 +182,127 @@ export function RegisterForm() {
       setLoading(false);
     }
   };
+
+  const handleVerifySignupOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanOtp = otpCode.replace(/\D/g, '');
+    if (cleanOtp.length < 6) {
+      setError('Ingresa el código de 6 dígitos enviado a tu correo.');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const normalized = email.trim().toLowerCase();
+      let { error: verifyErr } = await supabase.auth.verifyOtp({
+        email: normalized,
+        token: cleanOtp,
+        type: 'signup',
+      });
+      if (verifyErr) {
+        const fallback = await supabase.auth.verifyOtp({
+          email: normalized,
+          token: cleanOtp,
+          type: 'email',
+        });
+        verifyErr = fallback.error;
+      }
+      if (verifyErr) {
+        throw new Error('Código de verificación incorrecto o expirado.');
+      }
+      const { error: signInErr } = await supabase.auth.signInWithPassword({
+        email: normalized,
+        password,
+      });
+      if (signInErr) throw signInErr;
+      window.location.assign('/onboarding');
+    } catch (err: any) {
+      setError(err.message || 'No se pudo verificar el correo.');
+      setLoading(false);
+    }
+  };
+
+  const handleResendSignupOtp = async () => {
+    setResendingOtp(true);
+    setError(null);
+    try {
+      const { error: resendErr } = await supabase.auth.resend({
+        type: 'signup',
+        email: email.trim().toLowerCase(),
+      });
+      if (resendErr) throw resendErr;
+      setSuccessMessage('Nuevo código de verificación enviado a tu correo.');
+    } catch (err: any) {
+      setError(err.message || 'No se pudo reenviar el código.');
+    } finally {
+      setResendingOtp(false);
+    }
+  };
+
+  if (pendingEmailVerification) {
+    return (
+      <Card className="w-full glass-card border-border/80 shadow-xl animate-reveal-up">
+        <CardHeader className="space-y-3 text-center pb-4">
+          <div className="flex justify-center">
+            <FiguraLogo size="lg" surface="light" />
+          </div>
+          <CardTitle className="text-lg font-bold">Verifica tu Correo Corporativo</CardTitle>
+          <CardDescription className="text-muted-foreground text-sm">
+            Ingresa el código de 6 dígitos enviado a <strong>{email}</strong>
+          </CardDescription>
+        </CardHeader>
+        <form onSubmit={handleVerifySignupOtp}>
+          <CardContent className="space-y-4">
+            {error && (
+              <div className="p-3 text-xs font-medium text-red-700 bg-red-50 rounded-lg border border-red-200">
+                {error}
+              </div>
+            )}
+            {successMessage && (
+              <div className="p-3 text-xs font-medium text-emerald-800 bg-emerald-50 rounded-lg border border-emerald-200">
+                {successMessage}
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <Label htmlFor="signup-otp">Código de Verificación</Label>
+              <Input
+                id="signup-otp"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={8}
+                placeholder="000000"
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                required
+                disabled={loading}
+                className="text-center font-mono text-xl tracking-[0.4em]"
+              />
+            </div>
+          </CardContent>
+          <CardFooter className="flex flex-col space-y-2.5">
+            <Button
+              type="submit"
+              className="w-full font-semibold bg-[#0F172A] text-[#EDE0C8] hover:bg-[#1E293B]"
+              disabled={loading}
+            >
+              {loading ? 'Verificando...' : 'Confirmar Correo y Continuar'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleResendSignupOtp}
+              disabled={loading || resendingOtp}
+              className="w-full text-xs"
+            >
+              {resendingOtp ? 'Reenviando...' : 'Reenviar código'}
+            </Button>
+          </CardFooter>
+        </form>
+      </Card>
+    );
+  }
 
   return (
     <Card className="w-full glass-card border-border/80 shadow-xl animate-reveal-up">
@@ -344,17 +490,27 @@ export function RegisterForm() {
               ? 'Crear Cuenta y Personalizar ERP'
               : 'Enviar Solicitud de Acceso'}
           </Button>
-          <p className="text-[11px] leading-relaxed text-center text-slate-500">
-            Al crear una cuenta o solicitar acceso, aceptas nuestros{' '}
-            <Link href="/terms" className="underline underline-offset-2 font-medium text-slate-700 hover:text-slate-950">
-              Términos de Servicio
-            </Link>{' '}
-            (precios en CLP fijos por 12 meses con renovación anual según UF observada) y la{' '}
-            <Link href="/privacy" className="underline underline-offset-2 font-medium text-slate-700 hover:text-slate-950">
-              Política de Privacidad
-            </Link>
-            .
-          </p>
+          <label className="flex items-start gap-2.5 text-[11px] leading-relaxed text-slate-600 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={acceptLegalTerms}
+              onChange={(e) => setAcceptLegalTerms(e.target.checked)}
+              required
+              disabled={loading}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0F172A] focus:ring-[#8C6F42]"
+            />
+            <span>
+              Acepto expresamente los{' '}
+              <Link href="/terms" className="underline underline-offset-2 font-medium text-slate-800 hover:text-slate-950">
+                Términos de Servicio
+              </Link>{' '}
+              (CLP fijo 12 meses, reajuste anual UF observada) y la{' '}
+              <Link href="/privacy" className="underline underline-offset-2 font-medium text-slate-800 hover:text-slate-950">
+                Política de Privacidad (Ley N° 21.719)
+              </Link>
+              .
+            </span>
+          </label>
           <div className="flex items-center justify-between w-full text-xs text-slate-500">
             <Link href="/" className="inline-flex items-center gap-1 hover:text-slate-900 transition-colors">
               <ArrowLeft className="h-3 w-3" />

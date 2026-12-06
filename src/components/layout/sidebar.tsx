@@ -5,9 +5,10 @@ import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { FiguraLogo, CompanyLogoMark } from '@/components/ui/figura-logo';
 import { Button } from '@/components/ui/button';
-import { Building2, CreditCard, Crown, Lock, LogOut, Shield } from 'lucide-react';
+import { Building2, CreditCard, Crown, LifeBuoy, Lock, LogOut, Shield } from 'lucide-react';
 import { navLinks, adminLinks } from './nav-links';
 import { canUseAnalytics, canUseTreasury } from '@/lib/plan-guards';
+import { resolveSupportAccess } from '@/lib/support-access';
 import { can } from '@/lib/rbac';
 import { getVerticalModuleIcon, getVerticalModuleMeta } from '@/lib/vertical-modules';
 import type { IndustryTerminology } from '@/lib/industries';
@@ -53,6 +54,12 @@ export function Sidebar({
   const activeIndustryType = isDuoExempt
     ? 'eventos_banqueteria'
     : entitlements?.industryType || 'eventos_banqueteria';
+  const supportAccess = resolveSupportAccess(
+    entitlements,
+    isDemo ? { id: '', is_demo: true } : null,
+    profile?.role,
+    isSuperAdmin
+  );
   const verticalMeta = getVerticalModuleMeta(activeIndustryType);
   const VerticalIcon = getVerticalModuleIcon(activeIndustryType);
 
@@ -220,6 +227,30 @@ export function Sidebar({
               />
               <span className="truncate">Mi Cuenta / Empresa</span>
             </Link>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('figura:support-open'));
+                }
+              }}
+              className="relative w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-muted-foreground hover:bg-white/60 hover:text-foreground transition-all duration-200 tactile-press text-left"
+            >
+              <span className="flex items-center gap-3 truncate">
+                <LifeBuoy className="h-4 w-4 shrink-0 text-[#4A607A]" />
+                <span className="truncate">Soporte y Ayuda</span>
+              </span>
+              <span
+                className={cn(
+                  'text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded-md shrink-0',
+                  supportAccess.mode === 'ai'
+                    ? 'bg-[#0B0E15] text-[#D8C39E]'
+                    : 'bg-slate-100 text-slate-600'
+                )}
+              >
+                {supportAccess.mode === 'ai' ? 'IA' : 'FAQ'}
+              </span>
+            </button>
           </nav>
         </div>
 

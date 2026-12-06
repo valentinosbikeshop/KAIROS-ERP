@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
     const parsed = SwitchCompanySchema.safeParse(rawBody);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || 'Solicitud inválida.' },
+        { error: parsed.error.issues[0]?.message || 'Solicitud inválida.' },
         { status: 400 }
       );
     }

@@ -51,7 +51,7 @@ const CreateCompanySchema = z.object({
   invite_code: z.string().trim().min(4).max(32).optional(),
   seedStarterCatalog: z.boolean().optional().default(true),
   adminEmail: z.string().trim().email('Email del administrador inválido').optional().or(z.literal('')),
-  adminPassword: z.string().min(6, 'La contraseña debe tener al menos 6 caracteres').optional().or(z.literal('')),
+  adminPassword: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres').optional().or(z.literal('')),
 });
 
 const SecondaryAccountSchema = z.object({
@@ -71,8 +71,8 @@ const UpdateCompanySchema = z.object({
   rut: z.string().trim().max(30).optional().nullable(),
   subtitle: z.string().trim().max(200).optional().nullable(),
   location: z.string().trim().max(120).optional().nullable(),
-  contact_email: z.string().trim().optional().nullable(),
-  contact_phone: z.string().trim().optional().nullable(),
+  contact_email: z.string().trim().email('Email de contacto inválido').max(150).optional().or(z.literal('')).nullable(),
+  contact_phone: z.string().trim().max(40).optional().nullable(),
   logo_url: SafeLogoUrlSchema,
   bank_info: BankInfoSchema.optional(),
   invite_code: z.string().trim().min(4).max(32).optional(),
@@ -216,7 +216,7 @@ export async function POST(req: NextRequest) {
     const parsed = CreateCompanySchema.safeParse(rawBody);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || 'Datos inválidos' },
+        { error: parsed.error.issues[0]?.message || 'Datos inválidos' },
         { status: 400 }
       );
     }
@@ -335,7 +335,7 @@ export async function PATCH(req: NextRequest) {
     const parsed = UpdateCompanySchema.safeParse(rawBody);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || 'Datos inválidos' },
+        { error: parsed.error.issues[0]?.message || 'Datos inválidos' },
         { status: 400 }
       );
     }
@@ -364,6 +364,13 @@ export async function PATCH(req: NextRequest) {
     if (!isSuper && !isOwnCompanyAdmin) {
       return NextResponse.json(
         { error: 'No tiene permisos para editar la configuración de esta empresa.' },
+        { status: 403 }
+      );
+    }
+
+    if (require_mfa === false && !isSuper && ctx?.profile?.role !== 'owner') {
+      return NextResponse.json(
+        { error: 'Solo el Propietario o Super Administrador puede desactivar el 2FA obligatorio.' },
         { status: 403 }
       );
     }

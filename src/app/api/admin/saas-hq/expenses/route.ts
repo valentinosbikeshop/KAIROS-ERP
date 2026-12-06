@@ -105,7 +105,7 @@ export async function POST(req: NextRequest) {
     const parsed = CreateExpenseSchema.safeParse(raw);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || 'Datos inválidos.' },
+        { error: parsed.error.issues[0]?.message || 'Datos inválidos.' },
         { status: 400 }
       );
     }
@@ -147,7 +147,7 @@ export async function PATCH(req: NextRequest) {
     const parsed = PatchActionSchema.safeParse(raw);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || 'Solicitud inválida.' },
+        { error: parsed.error.issues[0]?.message || 'Solicitud inválida.' },
         { status: 400 }
       );
     }

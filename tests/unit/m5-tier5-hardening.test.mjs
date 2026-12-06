@@ -266,6 +266,10 @@ registerHooks({
             return globalThis.__t5Db?.authContext ?? null;
           }
 
+          export async function ensureFiguraHqOrganization() {
+            return null;
+          }
+
           export function createAdminClient() {
             return {
               from(table) {
@@ -603,6 +607,7 @@ function makeScaleOrg(overrides = {}) {
     is_exempt: false,
     subscription_tier: 'scale',
     subscription_status: 'active',
+    current_period_end: new Date(Date.now() + 30 * 86_400_000).toISOString(),
     selected_modules: [],
     uf_rate_clp: 41426.11,
     usd_rate_clp: 1037.91,
@@ -1113,7 +1118,7 @@ test('T5 Gap 1: RBAC en /api/admin/users, /api/admin/switch-company, /api/onboar
       body: { action: 'export_csv', entity_type: 'audit_logs', entity_label: 'Descarga CSV' },
     })
   );
-  assert.equal(auditPostRes.status, 201);
+  assert.equal(auditPostRes.status, 403);
 });
 
 test('T5 Gap 2: verifyKhipuWebhookSignature + POST /api/webhooks/khipu idempotencia, anti-replay y validación de monto/moneda', async () => {
@@ -1691,6 +1696,7 @@ test('T5 G2: POST /api/auth/register-owner crea perfil con role owner y permite 
         email: 'fundador@chile.cl',
         password: 'PasswordSegura123!',
         fullName: 'Camila Fundadora',
+        acceptLegalTerms: true,
       },
     })
   );
@@ -1708,6 +1714,7 @@ test('T5 G2: POST /api/auth/register-owner crea perfil con role owner y permite 
   // Upgrade org to Scale and verify the registered founder can create another owner via POST /api/admin/users
   const org = globalThis.__t5Db.organizations[0];
   org.subscription_tier = 'scale';
+  org.current_period_end = new Date(Date.now() + 30 * 86_400_000).toISOString();
   if (org.bank_info?.__saas_config) {
     org.bank_info.__saas_config.subscription_tier = 'scale';
   }

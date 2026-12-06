@@ -42,6 +42,8 @@ function Sheet({ open, onOpenChange, children, side = 'left' }: SheetProps) {
         aria-hidden="true"
       />
       <div
+        role="dialog"
+        aria-modal="true"
         className={cn(
           'fixed inset-y-0 z-50 flex w-72 flex-col border bg-background p-6 shadow-2xl transition-transform custom-scrollbar overflow-y-auto',
           side === 'left' ? 'left-0' : 'right-0'

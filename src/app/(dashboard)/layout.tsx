@@ -14,6 +14,11 @@ const FiguraGuideBot = dynamic(
   () => import('@/components/guide/FiguraGuideBot').then((m) => m.FiguraGuideBot),
   { ssr: false }
 );
+
+const SupportWidget = dynamic(
+  () => import('@/components/support/SupportWidget').then((m) => m.SupportWidget),
+  { ssr: false }
+);
 import { Sheet, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -32,6 +37,8 @@ export default function DashboardLayout({
 }) {
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [supportMounted, setSupportMounted] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
   const [returningHome, setReturningHome] = useState(false);
   const [quotaCounts, setQuotaCounts] = useState<{ projectCount?: number; costCount?: number }>({});
   const { organization, profile, authUser, loading, isAdmin, isSuperAdmin, isDemo } = useUser();
@@ -44,10 +51,12 @@ export default function DashboardLayout({
       const [{ data: eventsRows }, { count: costsTotal }] = await Promise.all([
         supabase
           .from('events')
-          .select('id, status, deleted_at, created_at'),
+          .select('id, status, deleted_at, created_at')
+          .eq('organization_id', organization.id),
         supabase
           .from('master_costs')
-          .select('id', { count: 'exact', head: true }),
+          .select('id', { count: 'exact', head: true })
+          .eq('organization_id', organization.id),
       ]);
       const usage = countProjectsForQuota((eventsRows as any[]) || []);
       const projectGuard = canCreateProject(entitlements, usage);
@@ -63,6 +72,27 @@ export default function DashboardLayout({
   useEffect(() => {
     refreshQuotaCounts();
   }, [refreshQuotaCounts, pathname]);
+
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    const onOpenSupport = () => {
+      setSidebarOpen(false);
+      setSupportMounted(true);
+      setSupportOpen(true);
+    };
+    const onCloseSupport = () => {
+      setSupportOpen(false);
+    };
+    window.addEventListener('figura:support-open', onOpenSupport);
+    window.addEventListener('figura:support-close', onCloseSupport);
+    return () => {
+      window.removeEventListener('figura:support-open', onOpenSupport);
+      window.removeEventListener('figura:support-close', onCloseSupport);
+    };
+  }, []);
 
   useEffect(() => {
     const onRefresh = () => refreshQuotaCounts();
@@ -88,8 +118,16 @@ export default function DashboardLayout({
           body: JSON.stringify({ returnHome: true }),
         }).catch(() => {});
       }
+      await fetch('/api/auth/mfa-email/verify', { method: 'DELETE' }).catch(() => {});
       const supabase = createClient();
       await supabase.auth.signOut();
+      if (typeof window !== 'undefined') {
+        Object.keys(window.localStorage).forEach((k) => {
+          if (k.startsWith('figura_vertical_') || k.startsWith('figura_preselected_')) {
+            window.localStorage.removeItem(k);
+          }
+        });
+      }
     } finally {
       window.location.href = '/login';
     }
@@ -148,7 +186,7 @@ export default function DashboardLayout({
       </div>
 
       <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
-        <div className="p-0 w-64 h-full bg-background border-r sm:w-64 fixed inset-y-0 left-0 z-50 shadow-lg">
+        <div className="w-full h-full">
           <SheetHeader className="sr-only">
             <SheetTitle>Navegación del Dashboard</SheetTitle>
           </SheetHeader>
@@ -221,6 +259,9 @@ export default function DashboardLayout({
         </main>
       </div>
       <FiguraGuideBot />
+      {supportMounted && (
+        <SupportWidget open={supportOpen} onOpenChange={setSupportOpen} />
+      )}
     </div>
     </FiguraTourProvider>
   );

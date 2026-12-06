@@ -1,18 +1,23 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CreditCard,
+  Download,
+  FileText,
   Loader2,
+  Mail,
   Palette,
+  Receipt,
   RefreshCw,
   ShieldAlert,
   Sparkles,
-  Building2,
 } from 'lucide-react';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import { PlansMatrix } from '@/components/billing/plans-matrix';
@@ -24,20 +29,46 @@ import {
   getAnnualRenewalWindow,
 } from '@/lib/entitlements';
 import { hydrateOrganizationSaas } from '@/lib/saas-storage-client';
+import {
+  extractTaxFieldErrors,
+  normalizeTaxProfile,
+  TaxProfileSchema,
+} from '@/lib/tax-profile';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
-import { formatChileanNumber, formatCLP, formatDateCL, cn } from '@/lib/utils';
+import { formatChileanNumber, formatCLP, formatDateCL, formatRutCL, cn } from '@/lib/utils';
 import type {
   BillingPayment,
   IndustryType,
   ModuleKey,
   OperationMode,
   SubscriptionTier,
+  TaxProfileData,
   ThemePreset,
 } from '@/types/database';
+
+type BillingDocumentRow = {
+  id: string;
+  period_ym: string;
+  dte_type: 33 | 39;
+  billing_payment_id: string | null;
+  counterparty_rut: string;
+  counterparty_name: string;
+  counterparty_email: string | null;
+  description: string;
+  neto_clp: number;
+  iva_clp: number;
+  total_clp: number;
+  status: string;
+  sii_folio: string | null;
+  emitted_at: string | null;
+  hasPdf: boolean;
+  created_at: string;
+};
 
 function BillingPageContent() {
   const searchParams = useSearchParams();
@@ -56,7 +87,25 @@ function BillingPageContent() {
   const [checkoutLoading, setCheckoutLoading] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [payments, setPayments] = useState<BillingPayment[]>([]);
+  const [documents, setDocuments] = useState<BillingDocumentRow[]>([]);
+  const [docActionLoading, setDocActionLoading] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
+
+  // Estado del Perfil Tributario (Boleta 39 vs Factura 33)
+  const taxCardRef = useRef<HTMLDivElement | null>(null);
+  const [taxExpanded, setTaxExpanded] = useState(false);
+  const [siiEmissionReady, setSiiEmissionReady] = useState(false);
+  const [savingTaxProfile, setSavingTaxProfile] = useState(false);
+  const [taxFieldErrors, setTaxFieldErrors] = useState<Record<string, string>>({});
+  const [taxProfile, setTaxProfile] = useState<TaxProfileData>({
+    billing_doc_type: 'dte_39',
+    billing_rut: '',
+    billing_legal_name: '',
+    billing_giro: '',
+    billing_address: '',
+    billing_comuna: '',
+    billing_email: '',
+  });
 
   // Estado de re-personalización del ERP
   const [industryType, setIndustryType] = useState<IndustryType>(entitlements.industryType);
@@ -72,18 +121,50 @@ function BillingPageContent() {
 
   const loadPayments = async () => {
     try {
-      const res = await fetch('/api/billing/payments');
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.payments)) {
-        setPayments(data.payments);
+      const [payRes, docRes] = await Promise.all([
+        fetch('/api/billing/payments'),
+        fetch('/api/billing/documents'),
+      ]);
+      const payData = await payRes.json().catch(() => ({}));
+      if (payRes.ok && Array.isArray(payData.payments)) {
+        setPayments(payData.payments);
+      }
+      const docData = await docRes.json().catch(() => ({}));
+      if (docRes.ok && Array.isArray(docData.documents)) {
+        setDocuments(docData.documents);
       }
     } catch {
       // Ignorar
     }
   };
 
+  const loadTaxProfile = async () => {
+    try {
+      const res = await fetch('/api/billing/tax-profile');
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.taxProfile) {
+        setTaxProfile({
+          billing_doc_type: data.taxProfile.billing_doc_type === 'dte_33' ? 'dte_33' : 'dte_39',
+          billing_rut: data.taxProfile.billing_rut || '',
+          billing_legal_name: data.taxProfile.billing_legal_name || '',
+          billing_giro: data.taxProfile.billing_giro || '',
+          billing_address: data.taxProfile.billing_address || '',
+          billing_comuna: data.taxProfile.billing_comuna || '',
+          billing_email: data.taxProfile.billing_email || '',
+        });
+        setSiiEmissionReady(Boolean(data.siiEmissionReady));
+        if (data.taxProfile.billing_doc_type === 'dte_33') {
+          setTaxExpanded(true);
+        }
+      }
+    } catch {
+      // Fallback silencioso a datos de organización
+    }
+  };
+
   useEffect(() => {
     loadPayments();
+    loadTaxProfile();
   }, []);
 
   // Verificar retorno desde Khipu (?payment=success&tx=...)
@@ -154,6 +235,113 @@ function BillingPageContent() {
     }
   }, [searchParams]);
 
+  const updateTaxField = (field: keyof TaxProfileData, value: string) => {
+    setTaxProfile((prev) => ({ ...prev, [field]: value }));
+    setTaxFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const handleSaveTaxProfile = async () => {
+    if (isPreviewMode) {
+      setBanner({
+        type: 'info',
+        message: 'Modo Vista Previa SuperAdmin: no se modifican datos tributarios reales.',
+      });
+      return;
+    }
+
+    const parsed = TaxProfileSchema.safeParse(taxProfile);
+    if (!parsed.success) {
+      const errs = extractTaxFieldErrors(parsed.error.issues);
+      setTaxFieldErrors(errs);
+      setTaxExpanded(true);
+      setBanner({
+        type: 'error',
+        message: parsed.error.issues[0]?.message || 'Revisa los campos tributarios obligatorios.',
+      });
+      return;
+    }
+
+    setSavingTaxProfile(true);
+    setBanner(null);
+    setTaxFieldErrors({});
+    try {
+      const normalized = normalizeTaxProfile(parsed.data);
+      const res = await fetch('/api/billing/tax-profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(normalized),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data.fieldErrors) setTaxFieldErrors(data.fieldErrors);
+        throw new Error(data.error || 'No se pudo guardar el perfil tributario.');
+      }
+      setTaxProfile({
+        billing_doc_type: data.taxProfile.billing_doc_type,
+        billing_rut: data.taxProfile.billing_rut || '',
+        billing_legal_name: data.taxProfile.billing_legal_name || '',
+        billing_giro: data.taxProfile.billing_giro || '',
+        billing_address: data.taxProfile.billing_address || '',
+        billing_comuna: data.taxProfile.billing_comuna || '',
+        billing_email: data.taxProfile.billing_email || '',
+      });
+      setBanner({
+        type: 'success',
+        message:
+          data.taxProfile.billing_doc_type === 'dte_33'
+            ? 'Datos tributarios guardados para emisión de Factura (DTE 33).'
+            : 'Preferencia guardada: Boleta Electrónica (DTE 39) sin fricción.',
+      });
+    } catch (err: any) {
+      setBanner({ type: 'error', message: err.message || 'Error guardando perfil tributario.' });
+    } finally {
+      setSavingTaxProfile(false);
+    }
+  };
+
+  const handleDownloadDocument = async (dteId: string) => {
+    setDocActionLoading(`dl:${dteId}`);
+    try {
+      const res = await fetch(`/api/billing/documents/${encodeURIComponent(dteId)}`);
+      const data = await res.json();
+      if (!res.ok || !data.url) {
+        throw new Error(data.error || 'No se pudo obtener el PDF.');
+      }
+      window.open(data.url, '_blank', 'noopener,noreferrer');
+    } catch (err: any) {
+      setBanner({ type: 'error', message: err.message || 'Error descargando documento.' });
+    } finally {
+      setDocActionLoading(null);
+    }
+  };
+
+  const handleResendDocument = async (dteId: string) => {
+    setDocActionLoading(`mail:${dteId}`);
+    setBanner(null);
+    try {
+      const res = await fetch(`/api/billing/documents/${encodeURIComponent(dteId)}`, {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'No se pudo reenviar el comprobante.');
+      }
+      setBanner({
+        type: 'success',
+        message: data.message || 'Comprobante reenviado al correo de facturación.',
+      });
+    } catch (err: any) {
+      setBanner({ type: 'error', message: err.message || 'Error reenviando comprobante.' });
+    } finally {
+      setDocActionLoading(null);
+    }
+  };
+
   const handleCheckout = async (
     tier: SubscriptionTier,
     selectedModules: ModuleKey[],
@@ -168,16 +356,48 @@ function BillingPageContent() {
       });
       return;
     }
+
+    let validatedTaxProfile: TaxProfileData | undefined;
+    if (tier !== 'free') {
+      const parsedTax = TaxProfileSchema.safeParse(taxProfile);
+      if (!parsedTax.success) {
+        const errs = extractTaxFieldErrors(parsedTax.error.issues);
+        setTaxFieldErrors(errs);
+        setTaxExpanded(true);
+        setBanner({
+          type: 'error',
+          message:
+            parsedTax.error.issues[0]?.message ||
+            'Completa los datos tributarios requeridos antes de continuar con el pago.',
+        });
+        taxCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      validatedTaxProfile = normalizeTaxProfile(parsedTax.data);
+      setTaxFieldErrors({});
+    }
+
     setCheckoutLoading(tier);
     setBanner(null);
     try {
       const res = await fetch('/api/billing/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tier, selectedModules, simulateSuperAdminPayment, billingCycle }),
+        body: JSON.stringify({
+          tier,
+          selectedModules,
+          simulateSuperAdminPayment,
+          billingCycle,
+          ...(validatedTaxProfile ? { taxProfile: validatedTaxProfile } : {}),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data.fieldErrors) {
+          setTaxFieldErrors(data.fieldErrors);
+          setTaxExpanded(true);
+          taxCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
         throw new Error(data.error || 'No se pudo iniciar el pago con Khipu.');
       }
       if (data.paymentUrl) {
@@ -502,6 +722,290 @@ function BillingPageContent() {
         </CardContent>
       </Card>
 
+      {/* Documento Tributario (Boleta 39 vs Factura 33) */}
+      <Card ref={taxCardRef} className="glass-card">
+        <CardHeader className="pb-3 flex flex-row flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Receipt className="h-5 w-5 text-[#7A5F36]" />
+              <CardTitle className="text-base sm:text-lg">
+                Documento Tributario de Facturación
+              </CardTitle>
+              <Badge variant="outline" className="text-[11px] font-medium">
+                {taxProfile.billing_doc_type === 'dte_33'
+                  ? 'Factura Afecta (DTE 33)'
+                  : 'Boleta Electrónica (DTE 39)'}
+              </Badge>
+              <Badge
+                variant="outline"
+                className={cn(
+                  'text-[11px]',
+                  siiEmissionReady
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-slate-50 text-slate-700 border-slate-200'
+                )}
+              >
+                {siiEmissionReady
+                  ? 'Emisión SII automática activa'
+                  : 'Comprobante PDF · SII en trámite'}
+              </Badge>
+            </div>
+            <CardDescription className="text-xs">
+              Elige Boleta (DTE 39) sin fricción o ingresa los datos de tu empresa para Factura (DTE 33) con IVA crédito fiscal.
+            </CardDescription>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setTaxExpanded((v) => !v)}
+            aria-expanded={taxExpanded}
+            aria-controls="tax-profile-panel"
+            className="gap-1.5 text-xs"
+          >
+            {taxExpanded ? (
+              <>
+                <ChevronUp className="h-3.5 w-3.5" />
+                Ocultar
+              </>
+            ) : (
+              <>
+                <ChevronDown className="h-3.5 w-3.5" />
+                Configurar Factura / Boleta
+              </>
+            )}
+          </Button>
+        </CardHeader>
+
+        {taxExpanded && (
+          <CardContent id="tax-profile-panel" className="space-y-5 border-t pt-5">
+            <div
+              role="radiogroup"
+              aria-label="Tipo de documento tributario"
+              className="grid grid-cols-1 md:grid-cols-2 gap-3"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={taxProfile.billing_doc_type === 'dte_39'}
+                onClick={() => {
+                  updateTaxField('billing_doc_type', 'dte_39');
+                  setTaxFieldErrors({});
+                }}
+                className={cn(
+                  'text-left rounded-xl border p-4 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  taxProfile.billing_doc_type === 'dte_39'
+                    ? 'border-[#7A5F36] bg-amber-50/40 shadow-sm'
+                    : 'border-border bg-background/60 hover:bg-muted/30'
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-sm">Boleta Electrónica (DTE 39)</span>
+                  <Badge variant="outline" className="text-[10px]">
+                    Sin fricción · Default
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Contrata de inmediato sin ingresar Giro ni Comuna. El RUT es opcional.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                role="radio"
+                aria-checked={taxProfile.billing_doc_type === 'dte_33'}
+                onClick={() => updateTaxField('billing_doc_type', 'dte_33')}
+                className={cn(
+                  'text-left rounded-xl border p-4 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  taxProfile.billing_doc_type === 'dte_33'
+                    ? 'border-[#7A5F36] bg-amber-50/40 shadow-sm'
+                    : 'border-border bg-background/60 hover:bg-muted/30'
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-sm">Factura Electrónica (DTE 33)</span>
+                  <Badge variant="outline" className="text-[10px]">
+                    19% IVA Crédito Fiscal
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Requiere RUT empresa (Módulo 11), Razón Social, Giro, Dirección, Comuna y correo tributario.
+                </p>
+              </button>
+            </div>
+
+            {taxProfile.billing_doc_type === 'dte_39' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="tax-rut-39">RUT (opcional)</Label>
+                  <Input
+                    id="tax-rut-39"
+                    placeholder="76.123.456-7"
+                    value={taxProfile.billing_rut || ''}
+                    onChange={(e) => updateTaxField('billing_rut', e.target.value)}
+                    onBlur={() => {
+                      if (taxProfile.billing_rut?.trim()) {
+                        updateTaxField('billing_rut', formatRutCL(taxProfile.billing_rut));
+                      }
+                    }}
+                    aria-invalid={Boolean(taxFieldErrors.billing_rut)}
+                  />
+                  {taxFieldErrors.billing_rut && (
+                    <p role="alert" className="text-xs text-red-600">
+                      {taxFieldErrors.billing_rut}
+                    </p>
+                  )}
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="tax-email-39">Correo para comprobante (opcional)</Label>
+                  <Input
+                    id="tax-email-39"
+                    type="email"
+                    placeholder={organization?.contact_email || 'finanzas@tuempresa.cl'}
+                    value={taxProfile.billing_email || ''}
+                    onChange={(e) => updateTaxField('billing_email', e.target.value)}
+                    aria-invalid={Boolean(taxFieldErrors.billing_email)}
+                  />
+                  {taxFieldErrors.billing_email && (
+                    <p role="alert" className="text-xs text-red-600">
+                      {taxFieldErrors.billing_email}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="tax-rut-33">RUT Empresa *</Label>
+                  <Input
+                    id="tax-rut-33"
+                    placeholder="76.123.456-7"
+                    value={taxProfile.billing_rut || ''}
+                    onChange={(e) => updateTaxField('billing_rut', e.target.value)}
+                    onBlur={() => {
+                      if (taxProfile.billing_rut?.trim()) {
+                        updateTaxField('billing_rut', formatRutCL(taxProfile.billing_rut));
+                      }
+                    }}
+                    aria-invalid={Boolean(taxFieldErrors.billing_rut)}
+                  />
+                  {taxFieldErrors.billing_rut && (
+                    <p role="alert" className="text-xs text-red-600">
+                      {taxFieldErrors.billing_rut}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="tax-legal-name">Razón Social *</Label>
+                  <Input
+                    id="tax-legal-name"
+                    placeholder="Mi Empresa SpA"
+                    value={taxProfile.billing_legal_name || ''}
+                    onChange={(e) => updateTaxField('billing_legal_name', e.target.value)}
+                    aria-invalid={Boolean(taxFieldErrors.billing_legal_name)}
+                  />
+                  {taxFieldErrors.billing_legal_name && (
+                    <p role="alert" className="text-xs text-red-600">
+                      {taxFieldErrors.billing_legal_name}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="tax-giro">Giro Comercial *</Label>
+                  <Input
+                    id="tax-giro"
+                    placeholder="Producción de eventos y servicios"
+                    value={taxProfile.billing_giro || ''}
+                    onChange={(e) => updateTaxField('billing_giro', e.target.value)}
+                    aria-invalid={Boolean(taxFieldErrors.billing_giro)}
+                  />
+                  {taxFieldErrors.billing_giro && (
+                    <p role="alert" className="text-xs text-red-600">
+                      {taxFieldErrors.billing_giro}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="tax-address">Dirección Tributaria *</Label>
+                  <Input
+                    id="tax-address"
+                    placeholder="Av. Providencia 1234, Of. 502"
+                    value={taxProfile.billing_address || ''}
+                    onChange={(e) => updateTaxField('billing_address', e.target.value)}
+                    aria-invalid={Boolean(taxFieldErrors.billing_address)}
+                  />
+                  {taxFieldErrors.billing_address && (
+                    <p role="alert" className="text-xs text-red-600">
+                      {taxFieldErrors.billing_address}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="tax-comuna">Comuna *</Label>
+                  <Input
+                    id="tax-comuna"
+                    placeholder="Providencia"
+                    value={taxProfile.billing_comuna || ''}
+                    onChange={(e) => updateTaxField('billing_comuna', e.target.value)}
+                    aria-invalid={Boolean(taxFieldErrors.billing_comuna)}
+                  />
+                  {taxFieldErrors.billing_comuna && (
+                    <p role="alert" className="text-xs text-red-600">
+                      {taxFieldErrors.billing_comuna}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="tax-email-33">Correo de Facturación (DTE) *</Label>
+                  <Input
+                    id="tax-email-33"
+                    type="email"
+                    placeholder="facturacion@tuempresa.cl"
+                    value={taxProfile.billing_email || ''}
+                    onChange={(e) => updateTaxField('billing_email', e.target.value)}
+                    aria-invalid={Boolean(taxFieldErrors.billing_email)}
+                  />
+                  {taxFieldErrors.billing_email && (
+                    <p role="alert" className="text-xs text-red-600">
+                      {taxFieldErrors.billing_email}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {!siiEmissionReady && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs text-slate-700 leading-relaxed">
+                Mientras FIGURA finaliza su habilitación electrónica ante el SII, al pagar recibirás automáticamente un{' '}
+                <strong>Comprobante de Pago / Recibo Tributario PDF</strong>. Si seleccionas Factura (DTE 33), tus datos quedan respaldados para regularizar el DTE oficial al activar la emisión SII.
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleSaveTaxProfile}
+                disabled={savingTaxProfile}
+                className="gap-2"
+              >
+                {savingTaxProfile ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <FileText className="h-4 w-4" />
+                )}
+                Guardar Datos Tributarios
+              </Button>
+            </div>
+          </CardContent>
+        )}
+      </Card>
+
       {/* Matriz de Planes + Paga lo que usas */}
       <PlansMatrix
         plans={plans}
@@ -545,39 +1049,110 @@ function BillingPageContent() {
                     <th className="py-2 pr-4">Transacción</th>
                     <th className="py-2 pr-4">Plan / Modalidad</th>
                     <th className="py-2 pr-4">Monto CLP</th>
-                    <th className="py-2">Estado</th>
+                    <th className="py-2 pr-4">Estado</th>
+                    <th className="py-2">Comprobante / DTE</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {payments.map((p) => (
-                    <tr key={p.id} className="border-b last:border-0">
-                      <td className="py-2.5 pr-4">{formatDateCL(p.created_at)}</td>
-                      <td className="py-2.5 pr-4 font-mono">{p.transaction_id}</td>
-                      <td className="py-2.5 pr-4 capitalize font-medium">{p.tier}</td>
-                      <td className="py-2.5 pr-4 font-mono font-semibold tabular-nums">
-                        {formatCLP(p.amount_clp)}
-                      </td>
-                      <td className="py-2.5">
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            'text-[10px]',
-                            p.status === 'paid'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  {payments.map((p) => {
+                    const doc = documents.find((d) => d.billing_payment_id === p.id);
+                    return (
+                      <tr key={p.id} className="border-b last:border-0">
+                        <td className="py-2.5 pr-4">{formatDateCL(p.created_at)}</td>
+                        <td className="py-2.5 pr-4 font-mono">{p.transaction_id}</td>
+                        <td className="py-2.5 pr-4 capitalize font-medium">{p.tier}</td>
+                        <td className="py-2.5 pr-4 font-mono font-semibold tabular-nums">
+                          {formatCLP(p.amount_clp)}
+                        </td>
+                        <td className="py-2.5 pr-4">
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              'text-[10px]',
+                              p.status === 'paid'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : p.status === 'pending'
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : 'bg-red-50 text-red-700 border-red-200'
+                            )}
+                          >
+                            {p.status === 'paid'
+                              ? 'Pagado'
                               : p.status === 'pending'
-                              ? 'bg-amber-50 text-amber-700 border-amber-200'
-                              : 'bg-red-50 text-red-700 border-red-200'
+                              ? 'Pendiente'
+                              : p.status}
+                          </Badge>
+                        </td>
+                        <td className="py-2.5">
+                          {!doc ? (
+                            <span className="text-[11px] text-muted-foreground">
+                              {p.status === 'paid' ? 'En proceso' : '—'}
+                            </span>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge
+                                variant="outline"
+                                className={cn(
+                                  'text-[10px]',
+                                  doc.status === 'emitted'
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : doc.status === 'receipt_only'
+                                    ? 'bg-slate-50 text-slate-700 border-slate-200'
+                                    : doc.status === 'failed_permanent'
+                                    ? 'bg-red-50 text-red-700 border-red-200'
+                                    : 'bg-amber-50 text-amber-700 border-amber-200'
+                                )}
+                              >
+                                {doc.status === 'emitted'
+                                  ? `DTE ${doc.dte_type} · N° ${doc.sii_folio || 'OK'}`
+                                  : doc.status === 'receipt_only'
+                                  ? `Recibo PDF (DTE ${doc.dte_type})`
+                                  : doc.status === 'failed_permanent'
+                                  ? 'Error emisión'
+                                  : 'En cola SII'}
+                              </Badge>
+                              {doc.hasPdf && (
+                                <>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => handleDownloadDocument(doc.id)}
+                                    disabled={docActionLoading === `dl:${doc.id}`}
+                                    className="h-7 px-2 text-[11px] gap-1"
+                                    title="Descargar comprobante PDF"
+                                  >
+                                    {docActionLoading === `dl:${doc.id}` ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : (
+                                      <Download className="h-3 w-3" />
+                                    )}
+                                    PDF
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => handleResendDocument(doc.id)}
+                                    disabled={docActionLoading === `mail:${doc.id}`}
+                                    className="h-7 px-2 text-[11px] gap-1"
+                                    title="Reenviar por correo electrónico"
+                                  >
+                                    {docActionLoading === `mail:${doc.id}` ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : (
+                                      <Mail className="h-3 w-3" />
+                                    )}
+                                    Reenviar
+                                  </Button>
+                                </>
+                              )}
+                            </div>
                           )}
-                        >
-                          {p.status === 'paid'
-                            ? 'Pagado'
-                            : p.status === 'pending'
-                            ? 'Pendiente'
-                            : p.status}
-                        </Badge>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

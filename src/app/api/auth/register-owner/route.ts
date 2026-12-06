@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { DEMO_USER_EMAIL, SUPER_ADMIN_EMAIL } from '@/lib/constants';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkSlidingWindowLimit, extractClientIp } from '@/lib/ai-optimizer';
 import { getNextSantiagoMonthStartIso } from '@/lib/santiago-date';
@@ -14,6 +15,10 @@ const RegisterOwnerSchema = z.object({
   email: z.string().trim().email('Correo electrónico inválido'),
   password: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres').max(128),
   fullName: z.string().trim().max(100).optional(),
+  acceptLegalTerms: z.literal(true, {
+    error: 'Debes aceptar los Términos de Servicio y la Política de Privacidad.',
+  }),
+  termsVersion: z.string().trim().max(24).optional().default('2026-12'),
 });
 
 function slugify(input: string) {
@@ -55,25 +60,37 @@ export async function POST(req: NextRequest) {
     const parsed = RegisterOwnerSchema.safeParse(rawBody);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || 'Datos de registro inválidos' },
+        { error: parsed.error.issues[0]?.message || 'Datos de registro inválidos' },
         { status: 400 }
       );
     }
 
-    const { companyName, email, password, fullName } = parsed.data;
+    const { companyName, email, password, fullName, termsVersion } = parsed.data;
+    const normalizedEmail = email.toLowerCase();
+
+    if (
+      normalizedEmail === SUPER_ADMIN_EMAIL.toLowerCase() ||
+      normalizedEmail === DEMO_USER_EMAIL.toLowerCase()
+    ) {
+      return NextResponse.json(
+        { error: 'Si el correo es válido y no está registrado, recibirás instrucciones de verificación en tu bandeja.' },
+        { status: 400 }
+      );
+    }
+
     const admin = createAdminClient();
 
-    // 1. Verificar que no exista el usuario previamente
+    // 1. Verificar que no exista el usuario previamente (sin exponer oráculo explícito de enumeración)
     const { data: existingProfile } = await admin
       .from('profiles')
       .select('id')
-      .eq('email', email.toLowerCase())
+      .eq('email', normalizedEmail)
       .maybeSingle();
 
     if (existingProfile) {
       return NextResponse.json(
-        { error: 'Ya existe una cuenta registrada con este correo electrónico.' },
-        { status: 409 }
+        { error: 'No pudimos completar el registro con ese correo. Si ya tienes cuenta, inicia sesión o recupera tu contraseña.' },
+        { status: 400 }
       );
     }
 
@@ -100,7 +117,7 @@ export async function POST(req: NextRequest) {
       throw orgError || new Error('No se pudo crear la organización.');
     }
 
-    // Estampar configuración SaaS inicial (onboarding pendiente)
+    // Estampar configuración SaaS inicial (onboarding pendiente + evidencia legal Ley 21.719)
     await updateOrganizationSaasConfig(newOrg.id, {
       industry_type: 'eventos_banqueteria',
       theme_preset: 'obsidian_gold',
@@ -115,13 +132,19 @@ export async function POST(req: NextRequest) {
       ai_calls_used: 0,
       ai_calls_reset_at: getNextSantiagoMonthStartIso(),
       require_mfa: true,
-    });
+      terms_accepted_at: new Date().toISOString(),
+      terms_version: termsVersion,
+      terms_accepted_by: normalizedEmail,
+    } as any);
 
-    // 3. Crear usuario autenticado en Supabase Auth con email confirmado para onboarding fluido
+    const allowTestAutoConfirm =
+      process.env.ALLOW_TEST_AUTO_CONFIRM === '1' && process.env.NODE_ENV !== 'production';
+
+    // 3. Crear usuario en Supabase Auth exigiendo verificación de correo en producción
     const { data: authData, error: authError } = await admin.auth.admin.createUser({
-      email: email.toLowerCase(),
+      email: normalizedEmail,
       password,
-      email_confirm: true,
+      email_confirm: allowTestAutoConfirm,
       user_metadata: {
         full_name: fullName || companyName,
       },
@@ -135,13 +158,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 4. Vincular perfil como propietario activo de su nueva empresa
+    // 4. Vincular perfil como propietario activo de su nueva empresa (con rollback compensatorio si falla)
     const { error: profileError } = await admin
       .from('profiles')
       .upsert(
         {
           id: authData.user.id,
-          email: email.toLowerCase(),
+          email: normalizedEmail,
           full_name: fullName || null,
           role: 'owner',
           status: 'active',
@@ -152,6 +175,16 @@ export async function POST(req: NextRequest) {
       );
 
     if (profileError) {
+      try {
+        await admin.auth.admin.deleteUser(authData.user.id);
+      } catch {
+        // ignore rollback error
+      }
+      try {
+        await admin.from('organizations').delete().eq('id', newOrg.id);
+      } catch {
+        // ignore rollback error
+      }
       throw profileError;
     }
 
@@ -159,6 +192,7 @@ export async function POST(req: NextRequest) {
       success: true,
       organizationId: newOrg.id,
       inviteCode,
+      requiresEmailVerification: !allowTestAutoConfirm,
     });
   } catch (err: any) {
     console.error('Error POST /api/auth/register-owner:', err);

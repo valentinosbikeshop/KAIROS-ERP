@@ -1,6 +1,5 @@
 'use client';
 
-import { jsPDF } from 'jspdf';
 import { EventItem, Event, QuoteCurrency } from '@/types';
 import { useUser } from '@/hooks/use-user';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
@@ -45,6 +44,7 @@ export function PdfGenerator({ event, items }: { event: Event; items: EventItem[
   const generatePDF = async () => {
     setLoading(true);
     try {
+      const { jsPDF } = await import('jspdf');
       const doc = new jsPDF('p', 'mm', 'letter');
       const dateStr = formatSantiagoLocaleDate(new Date(), 'short');
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { checkSlidingWindowLimit, extractClientIp } from '@/lib/ai-optimizer';
+import { createAdminClient } from '@/lib/supabase/admin';
 import {
   EMAIL_MFA_COOKIE_NAME,
   EMAIL_MFA_TTL_SECONDS,
@@ -85,6 +86,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Sincronizar marca temporal en app_metadata del usuario para políticas RLS AAL2 en PostgreSQL
+    try {
+      const admin = createAdminClient();
+      const verifiedUntil = Math.floor(Date.now() / 1000) + EMAIL_MFA_TTL_SECONDS;
+      await admin.auth.admin.updateUserById(user.id, {
+        app_metadata: {
+          ...(user.app_metadata || {}),
+          email_mfa_verified_until: verifiedUntil,
+        },
+      });
+    } catch (metaErr) {
+      console.warn('No se pudo sincronizar email_mfa_verified_until en app_metadata:', metaErr);
+    }
+
     const res = NextResponse.json({ ok: true });
     cookiesToSet.forEach(({ name, value, options }) => res.cookies.set(name, value, options));
     res.cookies.set(EMAIL_MFA_COOKIE_NAME, signedToken, {
@@ -104,7 +119,35 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(req: NextRequest) {
+  try {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
+    if (supabaseUrl && anonKey) {
+      const supabase = createServerClient(supabaseUrl, anonKey, {
+        cookies: {
+          getAll() {
+            return req.cookies.getAll();
+          },
+          setAll() {},
+        },
+      });
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (user) {
+        const admin = createAdminClient();
+        await admin.auth.admin.updateUserById(user.id, {
+          app_metadata: {
+            ...(user.app_metadata || {}),
+            email_mfa_verified_until: 0,
+          },
+        });
+      }
+    }
+  } catch {
+    // Non-blocking cleanup
+  }
   const res = NextResponse.json({ ok: true });
   res.cookies.set(EMAIL_MFA_COOKIE_NAME, '', {
     httpOnly: true,

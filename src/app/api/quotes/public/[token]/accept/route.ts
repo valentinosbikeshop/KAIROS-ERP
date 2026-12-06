@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkSlidingWindowLimit, extractClientIp } from '@/lib/ai-optimizer';
+import { logAudit } from '@/lib/audit';
 import { formatRutCL, validateRutCL } from '@/lib/utils';
 import type { Event } from '@/types/database';
 
@@ -14,6 +15,7 @@ const AcceptQuoteSchema = z.object({
   rut: z.string().trim().min(7, 'Ingresa tu RUT chileno.').max(20),
   email: z.string().trim().email('Ingresa un correo electrónico válido.').max(150),
   notes: z.string().trim().max(1000).optional().nullable(),
+  acceptedTerms: z.boolean().optional(),
 });
 
 export async function POST(
@@ -38,12 +40,18 @@ export async function POST(
     const parsed = AcceptQuoteSchema.safeParse(rawBody);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || 'Datos incompletos para firmar.' },
+        { error: parsed.error.issues[0]?.message || 'Datos incompletos para firmar.' },
         { status: 400 }
       );
     }
 
-    const { decision, name, rut, email, notes } = parsed.data;
+    const { decision, name, rut, email, notes, acceptedTerms } = parsed.data;
+    if (acceptedTerms === false) {
+      return NextResponse.json(
+        { error: 'Debes confirmar los términos de privacidad para registrar tu firma.' },
+        { status: 400 }
+      );
+    }
 
     if (!validateRutCL(rut)) {
       return NextResponse.json(
@@ -57,7 +65,7 @@ export async function POST(
 
     const { data: eventData, error: findErr } = await admin
       .from('events')
-      .select('id, status, quote_status')
+      .select('id, organization_id, name, status, quote_status, quote_metadata')
       .eq('quote_token', token)
       .is('deleted_at', null)
       .maybeSingle();
@@ -67,7 +75,24 @@ export async function POST(
       return NextResponse.json({ error: 'Cotización no encontrada.' }, { status: 404 });
     }
 
-    const existing = eventData as Pick<Event, 'id' | 'status' | 'quote_status'>;
+    const existing = eventData as Pick<Event, 'id' | 'organization_id' | 'name' | 'status' | 'quote_status' | 'quote_metadata'>;
+
+    if (existing.quote_status === 'draft') {
+      return NextResponse.json({ error: 'Cotización no publicada.' }, { status: 404 });
+    }
+
+    const expiresAtRaw = (existing.quote_metadata as any)?.quote_expires_at;
+    if (
+      expiresAtRaw &&
+      existing.quote_status !== 'accepted' &&
+      !Number.isNaN(new Date(expiresAtRaw).getTime()) &&
+      new Date(expiresAtRaw).getTime() < Date.now()
+    ) {
+      return NextResponse.json(
+        { error: 'El plazo de vigencia de esta cotización ha expirado.' },
+        { status: 410 }
+      );
+    }
 
     if (existing.quote_status === 'accepted' && decision === 'accepted') {
       return NextResponse.json({
@@ -89,7 +114,7 @@ export async function POST(
     const nextEventStatus =
       decision === 'accepted' && existing.status === 'planning' ? 'approved' : existing.status;
 
-    const { error: updateErr } = await admin
+    const { data: updatedRow, error: updateErr } = await admin
       .from('events')
       .update({
         quote_status: decision,
@@ -100,9 +125,34 @@ export async function POST(
         quote_notes: notes || null,
         status: nextEventStatus,
       } as any)
-      .eq('id', existing.id);
+      .eq('id', existing.id)
+      .in('quote_status', ['sent', 'rejected'])
+      .select('id')
+      .maybeSingle();
 
     if (updateErr) throw updateErr;
+    if (!updatedRow) {
+      return NextResponse.json(
+        { error: 'Esta cotización ya fue procesada concurrentemente.' },
+        { status: 409 }
+      );
+    }
+
+    void logAudit({
+      action: decision === 'accepted' ? 'quote_accepted' : 'quote_rejected',
+      entityType: 'quote',
+      entityId: existing.id,
+      entityLabel: existing.name || existing.id,
+      after: {
+        decision,
+        accepted_by_name: name,
+        accepted_by_rut: formattedRut,
+        accepted_by_email: email,
+      },
+      organizationId: existing.organization_id,
+      actor: { email, role: 'client_portal' },
+      ipAddress: clientIp,
+    });
 
     return NextResponse.json({
       ok: true,

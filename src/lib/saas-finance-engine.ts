@@ -89,20 +89,39 @@ export interface SaasDteQueueItem {
   organization_id?: string | null;
   counterparty_rut: string;
   counterparty_name: string;
+  counterparty_giro?: string | null;
+  counterparty_address?: string | null;
+  counterparty_comuna?: string | null;
+  counterparty_email?: string | null;
   description: string;
   neto_clp: number;
   iva_clp: number;
   total_clp: number;
-  status: 'pending_sii' | 'emitted' | 'exempt';
+  status:
+    | 'pending_sii'
+    | 'processing'
+    | 'failed_retryable'
+    | 'failed_permanent'
+    | 'emitted'
+    | 'exempt'
+    | 'receipt_only';
   sii_folio?: string | null;
   emitted_at?: string | null;
+  retry_count?: number;
+  next_retry_at?: string | null;
+  last_error?: string | null;
+  provider?: string | null;
+  provider_ref?: string | null;
+  pdf_storage_path?: string | null;
+  alert_sent_at?: string | null;
+  updated_at?: string | null;
   created_at?: string;
 }
 
 export interface SaasAutomationLog {
   id: string;
   job_type: string;
-  status: 'sent' | 'simulated' | 'skipped' | 'error';
+  status: 'sent' | 'simulated' | 'skipped' | 'suppressed' | 'error';
   recipient?: string | null;
   subject?: string | null;
   summary: string;
@@ -217,7 +236,7 @@ export const DEFAULT_SAAS_VENDORS: SaasRecurringVendor[] = [
     default_amount: 0,
     billing_day: 1,
     tax_treatment: 'factura_afecta_cl',
-    vendor_rut: '76.197.434-7',
+    vendor_rut: '76.197.434-3',
     is_active: true,
     tax_guide:
       'Se calcula automáticamente por cada pago confirmado en webhook Khipu. Emite DTE 33 nacional con 19% IVA Crédito directo.',
@@ -547,27 +566,31 @@ export function buildF29IcsCalendar(summary: SaasF29PeriodSummary): string {
   ];
 
   const vevents = events
-    .map(
-      (ev, idx) => `BEGIN:VEVENT
-UID:figura-f29-${summary.periodYm}-d${ev.day}-${idx}@figura-hq
-DTSTAMP:${yyyy}${mm}01T120000Z
-DTSTART;VALUE=DATE:${formatDay(ev.day)}
-DTEND;VALUE=DATE:${formatDay(ev.day)}
-SUMMARY:${ev.title}
-DESCRIPTION:IVA Debito: $${summary.ivaDebitoClp.toLocaleString('es-CL')} | IVA Credito: $${summary.ivaCreditoTotalClp.toLocaleString('es-CL')} | Cod.39 DTE46: $${summary.ivaRetenidoCod39Clp.toLocaleString('es-CL')} | PPM: $${summary.ppmClp.toLocaleString('es-CL')} | Total a pagar SII: $${summary.totalF29ToPayClp.toLocaleString('es-CL')} CLP
-BEGIN:VALARM
-TRIGGER:-PT9H
-ACTION:DISPLAY
-DESCRIPTION:${ev.title}
-END:VALARM
-END:VEVENT`
+    .map((ev, idx) =>
+      [
+        'BEGIN:VEVENT',
+        `UID:figura-f29-${summary.periodYm}-d${ev.day}-${idx}@figura-hq`,
+        `DTSTAMP:${yyyy}${mm}01T120000Z`,
+        `DTSTART;VALUE=DATE:${formatDay(ev.day)}`,
+        `DTEND;VALUE=DATE:${formatDay(ev.day + 1)}`,
+        `SUMMARY:${ev.title}`,
+        `DESCRIPTION:IVA Debito: $${summary.ivaDebitoClp.toLocaleString('es-CL')} | IVA Credito: $${summary.ivaCreditoTotalClp.toLocaleString('es-CL')} | Cod.39 DTE46: $${summary.ivaRetenidoCod39Clp.toLocaleString('es-CL')} | PPM: $${summary.ppmClp.toLocaleString('es-CL')} | Total a pagar SII: $${summary.totalF29ToPayClp.toLocaleString('es-CL')} CLP`,
+        'BEGIN:VALARM',
+        'TRIGGER:-PT9H',
+        'ACTION:DISPLAY',
+        `DESCRIPTION:${ev.title}`,
+        'END:VALARM',
+        'END:VEVENT',
+      ].join('\r\n')
     )
-    .join('\n');
+    .join('\r\n');
 
-  return `BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:-//FIGURA SpA//SaaS Tax HQ//ES
-CALSCALE:GREGORIAN
-${vevents}
-END:VCALENDAR`;
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//FIGURA SpA//SaaS Tax HQ//ES',
+    'CALSCALE:GREGORIAN',
+    vevents,
+    'END:VCALENDAR',
+  ].join('\r\n');
 }

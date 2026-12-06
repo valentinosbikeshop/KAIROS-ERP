@@ -72,7 +72,6 @@
       radial-gradient(at 0% 0%, rgba(100, 122, 148, 0.11) 0px, transparent 52%),
       radial-gradient(at 100% 0%, rgba(92, 133, 122, 0.09) 0px, transparent 48%),
       radial-gradient(at 50% 100%, rgba(116, 138, 162, 0.08) 0px, transparent 58%);
-    background-attachment: fixed;
   }
   h1, h2, h3 {
     font-family: var(--font-sans), sans-serif;
@@ -155,7 +154,6 @@
     radial-gradient(ellipse 75% 50% at 12% -5%, rgba(181, 150, 102, 0.11) 0%, transparent 64%),
     radial-gradient(ellipse 65% 45% at 88% 12%, rgba(74, 96, 122, 0.09) 0%, transparent 62%),
     radial-gradient(ellipse 60% 45% at 50% 105%, rgba(70, 115, 102, 0.07) 0%, transparent 60%);
-  background-attachment: fixed;
 }
 
 .alabaster-grid {
@@ -172,7 +170,6 @@
     radial-gradient(ellipse 75% 50% at 15% -5%, rgba(216, 195, 158, 0.085) 0%, transparent 65%),
     radial-gradient(ellipse 65% 45% at 88% 12%, rgba(94, 137, 232, 0.075) 0%, transparent 62%),
     radial-gradient(ellipse 60% 45% at 50% 105%, rgba(79, 168, 139, 0.05) 0%, transparent 60%);
-  background-attachment: fixed;
 }
 
 .obsidian-grid {

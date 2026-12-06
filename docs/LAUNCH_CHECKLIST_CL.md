@@ -5,6 +5,18 @@
 
 ---
 
+## 0. RECORDATORIO PENDIENTE AL CONSTITUIR LA EMPRESA (SpA)
+
+> **Estado actual:** Constitución societaria **pendiente** por decisión del fundador. Cuando constituya la empresa y lo indique en el chat, ejecute estos 5 hitos para abrir operación comercial 100% pública:
+>
+> 1. **Constitución & SII:** Constituir SpA (*Tu Empresa en un Día* o notaría), obtener RUT empresarial, realizar Inicio de Actividades ante el SII (`620100` / `631100`), acreditar domicilio tributario y abrir cuenta corriente bancaria empresa.
+> 2. **Identidad Legal en Código (`src/lib/constants.ts`):** Actualizar `LEGAL_ENTITY_CONFIG` (`isConstituted: true`, `legalName`, `rut`, `address`, `privacyEmail`, `legalEmail`); `/terms` y `/privacy` consumirán esos datos automáticamente.
+> 3. **Khipu Productivo:** Habilitar cuenta comercio Khipu con la SpA, cargar `KHIPU_API_KEY` y `KHIPU_WEBHOOK_SECRET` en Vercel Production y ejecutar prueba real de \$1.000 CLP.
+> 4. **Dominio `.cl`, Correo Anti-Spam & Ley 21.719:** Registrar dominio en NIC Chile, apuntar DNS en Vercel (`NEXT_PUBLIC_SITE_URL`), configurar subdominio transaccional `notificaciones.<dominio>.cl` en Resend (`SPF` + `DKIM 2048-bit` + `DMARC p=quarantine`), cargar `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `SAAS_ALERT_FROM_EMAIL`, `SAAS_REPLY_TO_EMAIL`, `SUPPORT_ACTION_SECRET` y activar casilla oficial `privacidad@` para solicitudes ARCO+.
+> 5. **Facturación Electrónica SII (DTE 33 / 39 / 46):** Habilitar cuenta en **SimpleAPI** o **Haulmer / OpenFactura**, cargar folios CAF del SII (33 Factura, 39 Boleta, 46 Compra Extranjera) y configurar `DTE_PROVIDER` (`simpleapi` o `haulmer`) + su API key en Vercel. Los recibos previos (`receipt_only`) se promoverán automáticamente en la cola cloud.
+
+---
+
 ## 1. Constitución Empresarial y Tributaria (SII)
 
 - [ ] **Constituir sociedad comercial en Chile** (recomendado **SpA** — Sociedad por Acciones — vía *Tu Empresa en un Día* o escritura pública ante notario), definiendo objeto social orientado a desarrollo y licenciamiento de software SaaS, tecnología y asesoría empresarial.
@@ -32,7 +44,13 @@
 - [ ] **Asociar el dominio en Vercel** (*Project Settings → Domains*) y configurar los registros DNS (`A` / `CNAME`) indicados por Vercel en el panel de NIC Chile o su proveedor DNS.
 - [ ] **Verificar emisión automática de certificado SSL/TLS** (HTTPS forzado, HSTS activo desde `next.config.mjs`).
 - [ ] **Configurar `NEXT_PUBLIC_SITE_URL`** en Vercel con la URL pública exacta sin barra final (ejemplo: `https://app.tudominio.cl`). Esta variable construye las URLs de retorno y notificación (`return_url`, `cancel_url`, `notify_url`) en `/api/billing/checkout`.
-- [ ] **Configurar correo corporativo en el dominio** (Google Workspace o Zoho Mail) para soporte, notificaciones transaccionales y canal de privacidad oficial (por ejemplo, `privacidad@tudominio.cl` / `soporte@tudominio.cl`).
+- [ ] **Configurar subdominio transaccional Anti-Spam en Resend y DNS (`notificaciones.tudominio.cl`):**
+  - **SPF (`TXT` en `send.notificaciones.tudominio.cl` o `notificaciones`):** `v=spf1 include:amazonses.com ~all` (según registro entregado por Resend).
+  - **DKIM 2048-bit (`TXT` en `resend._domainkey.notificaciones.tudominio.cl`):** clave pública RSA 2048-bit provista por Resend.
+  - **DMARC (`TXT` en `_dmarc.tudominio.cl`):** `v=DMARC1; p=quarantine; adkim=r; aspf=r; rua=mailto:dmarc@tudominio.cl`.
+  - **Webhook de rebotes Resend:** apuntar `https://app.tudominio.cl/api/webhooks/resend` para eventos `email.bounced` y `email.complained` y guardar el signing secret en `RESEND_WEBHOOK_SECRET`.
+  - Validar en `/saas-hq` con el botón **"Verificar DNS en vivo"**.
+- [ ] **Configurar correo corporativo en el dominio** (Google Workspace o Zoho Mail) para soporte (`SAAS_REPLY_TO_EMAIL=soporte@tudominio.cl`) y canal de privacidad oficial (`privacidad@tudominio.cl`).
 
 ---
 
@@ -67,6 +85,8 @@
   - `KHIPU_API_KEY`
   - `KHIPU_WEBHOOK_SECRET`
   - `CRON_SECRET`
+  - `MFA_EMAIL_COOKIE_SECRET`
+  - `INBOUND_INVOICE_SECRET` (si usa conciliación por webhook de facturas)
 - [ ] **Configurar `CRON_SECRET`** (token aleatorio seguro, mínimo 32–64 caracteres hex). En producción (`NODE_ENV=production`), `src/app/api/cron/keep-alive/route.ts` exige `Authorization: Bearer <CRON_SECRET>` para ejecutar el mantenimiento diario.
 - [ ] **Verificar Cron Schedule en `vercel.json`**:
   - Confirmar que la tarea `0 10 * * *` apuntando a `/api/cron/keep-alive` aparece activa en *Vercel → Cron Jobs*, ejecutando limpieza de datos demo antiguos (`>24h`) y transición *Soft-Lock* (`past_due`, sin borrado de datos) para suscripciones vencidas.
@@ -85,6 +105,9 @@
   - `supabase/migrations/20261128_pricing_and_packaging_v3.sql`
   - `supabase/migrations/20261129_launch_readiness.sql` (columnas `subscription_annual_anchor_at`, `subscription_uf_baseline`, `subscription_locked_price_clp`, `include_company_bank_details`, `quote_metadata`, trigger `guard_organizations_update` y catálogo definitivo `v4` en CLP).
   - `supabase/migrations/20261130_rbac_rls_and_branding_hardening.sql` (alineación RLS multi-rol Scale en `master_costs`/`events`/`event_items`/`profiles`, eliminación de política legada `organizations_update` y plan-gating directo de `logo_url`/`bank_info`/Marca Blanca en `guard_organizations_update()`).
+  - `supabase/migrations/20261206_figura_hq_and_autonomous_saas_ops.sql` (tablas `saas_revenues`, `saas_expenses`, `saas_dte_queue`, `saas_f29_periods`, `saas_ai_usage_ledger`).
+  - `supabase/migrations/20261207_zero_trust_security_and_rls_aal2.sql` (rate limiting distribuido `security_rate_limits`, `vertical_workspaces` + RLS, políticas `AS RESTRICTIVE` para AAL2, `is_super_admin()` estricto, bucket privado `facturas` y triggers endurecidos).
+  - `supabase/migrations/20261208_autonomous_dte_antispam_and_support_ai.sql` (perfil tributario `billing_*`, cola DTE con backoff y `saas_dte_caf`, `saas_email_suppressions`, `saas_email_outbox`, cuota soporte `consume_support_quota`, `saas_support_events`, `saas_support_tickets` y bucket privado `billing_documents`).
 - [ ] **Configurar Authentication URLs en Supabase** (*Authentication → URL Configuration*):
   - **Site URL:** `https://app.tudominio.cl`
   - **Redirect URLs permitidas:**

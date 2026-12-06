@@ -266,6 +266,66 @@ export function hydrateOrganizationSaas(org: Organization | null): Organization 
       org.secondary_accounts !== undefined
         ? org.secondary_accounts
         : fallback?.secondary_accounts ?? org.bank_info?.secondary_accounts ?? [],
+    billing_doc_type:
+      org.billing_doc_type ||
+      fallback?.billing_doc_type ||
+      fallback?.tax_profile?.billing_doc_type ||
+      'dte_39',
+    billing_rut:
+      org.billing_rut !== undefined
+        ? org.billing_rut
+        : fallback?.billing_rut ?? fallback?.tax_profile?.billing_rut ?? null,
+    billing_legal_name:
+      org.billing_legal_name !== undefined
+        ? org.billing_legal_name
+        : fallback?.billing_legal_name ?? fallback?.tax_profile?.billing_legal_name ?? null,
+    billing_giro:
+      org.billing_giro !== undefined
+        ? org.billing_giro
+        : fallback?.billing_giro ?? fallback?.tax_profile?.billing_giro ?? null,
+    billing_address:
+      org.billing_address !== undefined
+        ? org.billing_address
+        : fallback?.billing_address ?? fallback?.tax_profile?.billing_address ?? null,
+    billing_comuna:
+      org.billing_comuna !== undefined
+        ? org.billing_comuna
+        : fallback?.billing_comuna ?? fallback?.tax_profile?.billing_comuna ?? null,
+    billing_email:
+      org.billing_email !== undefined
+        ? org.billing_email
+        : fallback?.billing_email ?? fallback?.tax_profile?.billing_email ?? null,
+    tax_profile: {
+      billing_doc_type:
+        org.billing_doc_type ||
+        fallback?.billing_doc_type ||
+        fallback?.tax_profile?.billing_doc_type ||
+        'dte_39',
+      billing_rut:
+        org.billing_rut !== undefined
+          ? org.billing_rut
+          : fallback?.billing_rut ?? fallback?.tax_profile?.billing_rut ?? null,
+      billing_legal_name:
+        org.billing_legal_name !== undefined
+          ? org.billing_legal_name
+          : fallback?.billing_legal_name ?? fallback?.tax_profile?.billing_legal_name ?? null,
+      billing_giro:
+        org.billing_giro !== undefined
+          ? org.billing_giro
+          : fallback?.billing_giro ?? fallback?.tax_profile?.billing_giro ?? null,
+      billing_address:
+        org.billing_address !== undefined
+          ? org.billing_address
+          : fallback?.billing_address ?? fallback?.tax_profile?.billing_address ?? null,
+      billing_comuna:
+        org.billing_comuna !== undefined
+          ? org.billing_comuna
+          : fallback?.billing_comuna ?? fallback?.tax_profile?.billing_comuna ?? null,
+      billing_email:
+        org.billing_email !== undefined
+          ? org.billing_email
+          : fallback?.billing_email ?? fallback?.tax_profile?.billing_email ?? null,
+    },
   };
 }
 
@@ -355,6 +415,90 @@ export async function updateOrganizationSaasConfig(
       patch.secondary_accounts !== undefined
         ? patch.secondary_accounts
         : currentOrg.secondary_accounts ?? [],
+    billing_doc_type:
+      patch.billing_doc_type ??
+      patch.tax_profile?.billing_doc_type ??
+      currentOrg.billing_doc_type ??
+      'dte_39',
+    billing_rut:
+      patch.billing_rut !== undefined
+        ? patch.billing_rut
+        : patch.tax_profile?.billing_rut !== undefined
+        ? patch.tax_profile.billing_rut
+        : currentOrg.billing_rut ?? null,
+    billing_legal_name:
+      patch.billing_legal_name !== undefined
+        ? patch.billing_legal_name
+        : patch.tax_profile?.billing_legal_name !== undefined
+        ? patch.tax_profile.billing_legal_name
+        : currentOrg.billing_legal_name ?? null,
+    billing_giro:
+      patch.billing_giro !== undefined
+        ? patch.billing_giro
+        : patch.tax_profile?.billing_giro !== undefined
+        ? patch.tax_profile.billing_giro
+        : currentOrg.billing_giro ?? null,
+    billing_address:
+      patch.billing_address !== undefined
+        ? patch.billing_address
+        : patch.tax_profile?.billing_address !== undefined
+        ? patch.tax_profile.billing_address
+        : currentOrg.billing_address ?? null,
+    billing_comuna:
+      patch.billing_comuna !== undefined
+        ? patch.billing_comuna
+        : patch.tax_profile?.billing_comuna !== undefined
+        ? patch.tax_profile.billing_comuna
+        : currentOrg.billing_comuna ?? null,
+    billing_email:
+      patch.billing_email !== undefined
+        ? patch.billing_email
+        : patch.tax_profile?.billing_email !== undefined
+        ? patch.tax_profile.billing_email
+        : currentOrg.billing_email ?? null,
+    tax_profile: {
+      billing_doc_type:
+        patch.billing_doc_type ??
+        patch.tax_profile?.billing_doc_type ??
+        currentOrg.billing_doc_type ??
+        'dte_39',
+      billing_rut:
+        patch.billing_rut !== undefined
+          ? patch.billing_rut
+          : patch.tax_profile?.billing_rut !== undefined
+          ? patch.tax_profile.billing_rut
+          : currentOrg.billing_rut ?? null,
+      billing_legal_name:
+        patch.billing_legal_name !== undefined
+          ? patch.billing_legal_name
+          : patch.tax_profile?.billing_legal_name !== undefined
+          ? patch.tax_profile.billing_legal_name
+          : currentOrg.billing_legal_name ?? null,
+      billing_giro:
+        patch.billing_giro !== undefined
+          ? patch.billing_giro
+          : patch.tax_profile?.billing_giro !== undefined
+          ? patch.tax_profile.billing_giro
+          : currentOrg.billing_giro ?? null,
+      billing_address:
+        patch.billing_address !== undefined
+          ? patch.billing_address
+          : patch.tax_profile?.billing_address !== undefined
+          ? patch.tax_profile.billing_address
+          : currentOrg.billing_address ?? null,
+      billing_comuna:
+        patch.billing_comuna !== undefined
+          ? patch.billing_comuna
+          : patch.tax_profile?.billing_comuna !== undefined
+          ? patch.tax_profile.billing_comuna
+          : currentOrg.billing_comuna ?? null,
+      billing_email:
+        patch.billing_email !== undefined
+          ? patch.billing_email
+          : patch.tax_profile?.billing_email !== undefined
+          ? patch.tax_profile.billing_email
+          : currentOrg.billing_email ?? null,
+    },
     pending_payments:
       patch.pending_payments !== undefined
         ? patch.pending_payments
@@ -367,7 +511,21 @@ export async function updateOrganizationSaasConfig(
   };
 
   // Intento 1: actualizar columnas nativas + espejo en bank_info
-  const { pending_payments: _pp, ...nativePatch } = patch;
+  const { pending_payments: _pp, tax_profile: taxProfilePatch, ...restPatch } = patch;
+  const nativePatch = {
+    ...restPatch,
+    ...(taxProfilePatch
+      ? {
+          billing_doc_type: taxProfilePatch.billing_doc_type,
+          billing_rut: taxProfilePatch.billing_rut ?? null,
+          billing_legal_name: taxProfilePatch.billing_legal_name ?? null,
+          billing_giro: taxProfilePatch.billing_giro ?? null,
+          billing_address: taxProfilePatch.billing_address ?? null,
+          billing_comuna: taxProfilePatch.billing_comuna ?? null,
+          billing_email: taxProfilePatch.billing_email ?? null,
+        }
+      : {}),
+  };
   const { data: updatedNative, error: nativeError } = await admin
     .from('organizations')
     .update({
@@ -407,14 +565,34 @@ export async function recordBillingPayment(
   input: Omit<BillingPayment, 'id' | 'created_at'>
 ): Promise<BillingPaymentRecord> {
   const admin = createAdminClient();
-  const { data, error } = await admin
+  let { data, error } = await admin
     .from('billing_payments')
     .insert(input as any)
     .select('*')
     .single();
 
+  if (
+    error &&
+    (error.code === '42703' ||
+      error.code === 'PGRST204' ||
+      error.message?.toLowerCase().includes('tax_profile'))
+  ) {
+    const { tax_profile: _ignored, ...withoutTaxProfile } = input;
+    const retry = await admin
+      .from('billing_payments')
+      .insert(withoutTaxProfile as any)
+      .select('*')
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
+
   if (!error && data) {
-    return { ...(data as BillingPayment), source: 'table' };
+    return {
+      ...(data as BillingPayment),
+      tax_profile: (data as BillingPayment).tax_profile ?? input.tax_profile ?? null,
+      source: 'table',
+    };
   }
 
   const isMissingTable =
@@ -464,7 +642,8 @@ export async function findBillingPayment(params: {
     }
     if (params.paymentId) {
       query = query.eq('khipu_payment_id', params.paymentId);
-    } else if (params.transactionId) {
+    }
+    if (params.transactionId) {
       query = query.eq('transaction_id', params.transactionId);
     }
 
@@ -510,7 +689,8 @@ function resolveAnnualAnchorPatch(
   org: Organization | null,
   paymentRow: Pick<BillingPayment, 'tier' | 'selected_modules' | 'amount_clp' | 'transaction_id'>,
   now: Date,
-  nowIso: string
+  nowIso: string,
+  officialUfClp?: number | null
 ): {
   subscription_annual_anchor_at: string | null;
   subscription_uf_baseline: number | null;
@@ -539,7 +719,7 @@ function resolveAnnualAnchorPatch(
       paymentRow.selected_modules
     );
   const currentUf =
-    org?.uf_rate_clp && org.uf_rate_clp > 1 ? org.uf_rate_clp : DEFAULT_UF_BASELINE_CLP;
+    officialUfClp && officialUfClp > 1 ? officialUfClp : DEFAULT_UF_BASELINE_CLP;
 
   if (
     isPlanOrModuleChange ||
@@ -592,7 +772,7 @@ export async function claimAndActivateBillingPayment(
       } as any)
       .eq('id', paymentRow.id)
       .eq('status', 'pending')
-      .select('id')
+      .select('id, tax_profile')
       .maybeSingle();
 
     if (error) {
@@ -608,14 +788,34 @@ export async function claimAndActivateBillingPayment(
       .eq('id', paymentRow.organization_id)
       .single();
     const org = hydrateOrganizationSaas((orgRaw as Organization) || null);
-    const annualPatch = resolveAnnualAnchorPatch(org, paymentRow, now, nowIso);
+
+    // Prevenir downgrade accidental por conciliación tardía de una orden antigua si ya existe una orden más reciente pagada
+    const sameSelection = Boolean(
+      org &&
+        isSameSubscriptionSelection(
+          org.subscription_tier,
+          org.selected_modules,
+          paymentRow.tier,
+          paymentRow.selected_modules
+        )
+    );
+    const existingEndMs = org?.current_period_end ? new Date(org.current_period_end).getTime() : 0;
+    const effectivePeriodStartMs =
+      sameSelection && existingEndMs > now.getTime() ? existingEndMs : now.getTime();
+    const computedPeriodEnd = new Date(
+      effectivePeriodStartMs + periodDays * 24 * 60 * 60 * 1000
+    ).toISOString();
+
+    const { getDailyFxRates } = await import('@/lib/fx-rates');
+    const fxRates = await getDailyFxRates().catch(() => null);
+    const annualPatch = resolveAnnualAnchorPatch(org, paymentRow, now, nowIso, fxRates?.ufClp);
 
     await updateOrganizationSaasConfig(paymentRow.organization_id, {
       subscription_tier: paymentRow.tier as SubscriptionTier,
       subscription_status: 'active',
       selected_modules: (paymentRow.selected_modules as ModuleKey[]) || [],
       current_period_start: nowIso,
-      current_period_end: periodEnd,
+      current_period_end: computedPeriodEnd,
       khipu_subscription_id: paymentRow.khipu_payment_id || null,
       ...annualPatch,
     });
@@ -623,13 +823,14 @@ export async function claimAndActivateBillingPayment(
     void recordKhipuBillingAccounting(
       {
         ...paymentRow,
+        tax_profile: (claimed as any)?.tax_profile ?? paymentRow.tax_profile ?? null,
         status: 'paid',
         paid_at: nowIso,
       } as BillingPayment,
       org
     );
 
-    return { alreadyProcessed: false, periodEnd };
+    return { alreadyProcessed: false, periodEnd: computedPeriodEnd };
   }
 
   // Fallback JSONB

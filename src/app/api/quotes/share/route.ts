@@ -14,6 +14,8 @@ export const dynamic = 'force-dynamic';
 
 const ShareQuoteSchema = z.object({
   eventId: z.string().min(4).max(100),
+  rotateToken: z.boolean().optional(),
+  validityDays: z.number().int().min(1).max(365).optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -32,7 +34,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Identificador de proyecto inválido.' }, { status: 400 });
     }
 
-    const { eventId } = parsed.data;
+    const { eventId, rotateToken, validityDays } = parsed.data;
 
     if (ctx.organization.is_demo) {
       const demoToken = `demo-${eventId}`;
@@ -125,9 +127,28 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const token = event.quote_token || crypto.randomBytes(18).toString('base64url');
+    const token =
+      rotateToken || !event.quote_token
+        ? crypto.randomBytes(18).toString('base64url')
+        : event.quote_token;
     const nextQuoteStatus = event.quote_status === 'accepted' ? 'accepted' : 'sent';
     const sentAt = new Date().toISOString();
+    const effectiveValidityDays =
+      typeof validityDays === 'number'
+        ? validityDays
+        : Number((event.quote_metadata as any)?.validity_days || 15);
+    const expiresAt = new Date(
+      Date.now() + Math.max(1, Math.min(365, effectiveValidityDays)) * 86_400_000
+    ).toISOString();
+    const nextMetadata = {
+      ...((event.quote_metadata && typeof event.quote_metadata === 'object'
+        ? event.quote_metadata
+        : {}) as Record<string, unknown>),
+      quote_expires_at: expiresAt,
+      snapshot_neto_clp: projectFin.facturacionNeta,
+      snapshot_total_clp: projectFin.facturacionBruta,
+      snapshot_margin_pct: projectMargin,
+    };
 
     const { error: updateErr } = await admin
       .from('events')
@@ -135,6 +156,7 @@ export async function POST(req: NextRequest) {
         quote_token: token,
         quote_status: nextQuoteStatus,
         quote_sent_at: sentAt,
+        quote_metadata: nextMetadata,
       } as any)
       .eq('id', event.id);
 
@@ -163,6 +185,7 @@ export async function POST(req: NextRequest) {
       url: `/q/${token}`,
       quote_status: nextQuoteStatus,
       quote_sent_at: sentAt,
+      quote_expires_at: expiresAt,
     });
   } catch (err: any) {
     console.error('Error POST /api/quotes/share:', err);
@@ -170,5 +193,35 @@ export async function POST(req: NextRequest) {
       { error: 'No se pudo generar el enlace de cotización.' },
       { status: 500 }
     );
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const ctx = await getAuthenticatedContext(req);
+    if (!ctx?.profile || ctx.profile.status !== 'active' || !ctx.organization) {
+      return NextResponse.json({ error: 'No autenticado o sin empresa activa.' }, { status: 401 });
+    }
+    const eventId = req.nextUrl.searchParams.get('eventId');
+    if (!eventId) {
+      return NextResponse.json({ error: 'Falta eventId.' }, { status: 400 });
+    }
+    const org = hydrateOrganizationSaas(ctx.organization as Organization)!;
+    const { plans, addons } = await fetchPlansAndAddonsServer();
+    const entitlements = resolveOrgEntitlements(org, plans, addons);
+    if (!ctx.profile.is_super_admin && !can(ctx.profile, 'send_quotes', entitlements)) {
+      return NextResponse.json({ error: 'Sin permisos para revocar enlaces.' }, { status: 403 });
+    }
+    const admin = createAdminClient();
+    const { error } = await admin
+      .from('events')
+      .update({ quote_token: null, quote_status: 'draft' } as any)
+      .eq('id', eventId)
+      .eq('organization_id', org.id);
+    if (error) throw error;
+    return NextResponse.json({ ok: true, revoked: true });
+  } catch (err: any) {
+    console.error('Error DELETE /api/quotes/share:', err);
+    return NextResponse.json({ error: 'No se pudo revocar el enlace.' }, { status: 500 });
   }
 }

@@ -20,30 +20,60 @@ import type { QuoteCurrency, SubscriptionAddon, SubscriptionPlan } from '@/types
 
 let cachedPlans: SubscriptionPlan[] | null = null;
 let cachedAddons: SubscriptionAddon[] | null = null;
+let cachedKhipuReady = false;
+let inFlightPlansPromise: Promise<{
+  plans: SubscriptionPlan[];
+  addons: SubscriptionAddon[];
+  khipuReady: boolean;
+} | null> | null = null;
+
+function loadPlansAndAddonsOnce() {
+  if (cachedPlans && cachedAddons) {
+    return Promise.resolve({
+      plans: cachedPlans,
+      addons: cachedAddons,
+      khipuReady: cachedKhipuReady,
+    });
+  }
+  if (!inFlightPlansPromise) {
+    inFlightPlansPromise = fetch('/api/plans')
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data?.plans) && data.plans.length > 0) {
+          cachedPlans = data.plans;
+        }
+        if (Array.isArray(data?.addons) && data.addons.length > 0) {
+          cachedAddons = data.addons;
+        }
+        cachedKhipuReady = Boolean(data?.khipuReady);
+        return {
+          plans: cachedPlans || DEFAULT_PLANS,
+          addons: cachedAddons || DEFAULT_ADDONS,
+          khipuReady: cachedKhipuReady,
+        };
+      })
+      .catch(() => null)
+      .finally(() => {
+        inFlightPlansPromise = null;
+      });
+  }
+  return inFlightPlansPromise;
+}
 
 export function useWorkspaceConfig() {
   const { profile, organization, role, isOwner, isAdmin, isSuperAdmin, isDemo, loading } = useUser();
   const [plans, setPlans] = useState<SubscriptionPlan[]>(cachedPlans || DEFAULT_PLANS);
   const [addons, setAddons] = useState<SubscriptionAddon[]>(cachedAddons || DEFAULT_ADDONS);
-  const [khipuReady, setKhipuReady] = useState(false);
+  const [khipuReady, setKhipuReady] = useState(cachedKhipuReady);
 
   useEffect(() => {
     let active = true;
-    fetch('/api/plans')
-      .then((r) => r.json())
-      .then((data) => {
-        if (!active) return;
-        if (Array.isArray(data?.plans) && data.plans.length > 0) {
-          cachedPlans = data.plans;
-          setPlans(data.plans);
-        }
-        if (Array.isArray(data?.addons) && data.addons.length > 0) {
-          cachedAddons = data.addons;
-          setAddons(data.addons);
-        }
-        setKhipuReady(Boolean(data?.khipuReady));
-      })
-      .catch(() => {});
+    loadPlansAndAddonsOnce().then((res) => {
+      if (!active || !res) return;
+      setPlans(res.plans);
+      setAddons(res.addons);
+      setKhipuReady(res.khipuReady);
+    });
     return () => {
       active = false;
     };

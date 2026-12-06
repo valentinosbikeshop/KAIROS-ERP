@@ -315,7 +315,8 @@ export function AiSuggestionsGrid({
       };
       const { error } = await (supabase.from('event_items') as any)
         .update(payload)
-        .eq('id', updatedItem.id);
+        .eq('id', updatedItem.id)
+        .eq('event_id', eventId);
       if (error && (error.code === 'PGRST204' || String(error.message || '').includes('column'))) {
         const {
           is_pass_through: _pt,
@@ -323,7 +324,10 @@ export function AiSuggestionsGrid({
           es_exento: _ee,
           ...basePayload
         } = payload;
-        await (supabase.from('event_items') as any).update(basePayload).eq('id', updatedItem.id);
+        await (supabase.from('event_items') as any)
+          .update(basePayload)
+          .eq('id', updatedItem.id)
+          .eq('event_id', eventId);
       }
     } catch (e) {
       console.error('Error updating item', e);
@@ -1918,7 +1922,10 @@ export function AiSuggestionsGrid({
             idsToRemove.push(...children);
           }
 
-          await (supabase.from('event_items') as any).delete().in('id', idsToRemove);
+          await (supabase.from('event_items') as any)
+            .delete()
+            .eq('event_id', eventId)
+            .in('id', idsToRemove);
           newSuggestions = newSuggestions.filter(s => !idsToRemove.includes(s.id!));
           setSelectedIds(prev => prev.filter(selId => !idsToRemove.includes(selId)));
         }

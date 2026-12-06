@@ -6,11 +6,30 @@ export const DUO_ORG_SLUG = 'duo-producciones';
 export const DEMO_ORG_SLUG = 'demo-sandbox';
 export const DEMO_USER_EMAIL = 'demo@duoproducciones-erp.cl';
 
-// Tasa legal vigente de retención Boleta de Honorarios en Chile (Ley N° 21.133 · año 2026)
+// Tasa legal vigente de retención Boleta de Honorarios en Chile (Ley N° 21.133)
+// 2026: 15,25% · 2027: 16,00% · 2028+: 17,00%
 export const CHILE_HONORARIOS_RETENTION_2026 = 0.1525;
+
+export function getChileHonorariosRetentionRate(year: number = new Date().getFullYear()): number {
+  if (year <= 2026) return 0.1525;
+  if (year === 2027) return 0.16;
+  return 0.17;
+}
+
 export const CHILE_IVA_RATE = 0.19;
 export const DEFAULT_UF_RATE_CLP = 41426.11;
 export const DEFAULT_USD_RATE_CLP = 1037.91;
+
+// Datos societarios pendientes de constitución oficial SpA ante SII / Registro de Empresas
+export const LEGAL_ENTITY_CONFIG = {
+  isConstituted: false,
+  brandName: 'FIGURA',
+  legalName: 'FIGURA Chile (Sociedad en Constitución)',
+  rut: 'En trámite SII',
+  address: 'Santiago, Región Metropolitana, Chile',
+  privacyEmail: 'privacidad@figura.cl',
+  legalEmail: 'legal@figura.cl',
+} as const;
 
 export const DEMO_MAX_EVENTS = 10;
 export const DEMO_MAX_COSTS = 25;

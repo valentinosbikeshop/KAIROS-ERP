@@ -327,20 +327,25 @@ export function FiguraTourProvider({
           message: 'Visualice meses de crecimiento y caídas estacionales para anticipar su caja y ajustar precios antes de perder margen.',
           placement: 'top',
         },
-        {
-          id: 'demo-scenarios',
-          targetSelector: '[data-tour-id="demo-scenarios"]',
-          title: `Casos Reales de ${indName}`,
-          message: `Explore un ${projSingular.toLowerCase()} cerrado con conciliación F29, uno con insumos prorrateados y un borrador listo para optimizar con IA.`,
-          placement: 'top',
-        },
-        {
-          id: 'demo-industry-switcher',
-          targetSelector: '[data-tour-id="demo-industry-switcher"]',
-          title: 'Adapte el ERP a su Rubro en Vivo',
-          message: 'Puede cambiar de rubro o plan en cualquier momento para ver cómo FIGURA transforma terminología, tarifas y permisos al instante.',
-          placement: 'bottom',
-        },
+        ...(isDemo
+          ? [
+              {
+                id: 'demo-scenarios',
+                targetSelector: '[data-tour-id="demo-scenarios"]',
+                title: `Casos Reales de ${indName}`,
+                message: `Explore un ${projSingular.toLowerCase()} cerrado con conciliación F29, uno con insumos prorrateados y un borrador listo para optimizar con IA.`,
+                placement: 'top' as const,
+              },
+              {
+                id: 'demo-industry-switcher',
+                targetSelector: '[data-tour-id="demo-industry-switcher"]',
+                title: 'Adapte el ERP a su Rubro en Vivo',
+                message:
+                  'Puede cambiar de rubro o plan en cualquier momento para ver cómo FIGURA transforma terminología, tarifas y permisos al instante.',
+                placement: 'bottom' as const,
+              },
+            ]
+          : []),
       ],
     };
   }, [pathname, industry, terms, entitlements, isDemo]);

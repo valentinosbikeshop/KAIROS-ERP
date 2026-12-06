@@ -175,6 +175,10 @@ registerHooks({
             };
           }
 
+          export async function ensureFiguraHqOrganization() {
+            return null;
+          }
+
           export async function getAuthenticatedContext() {
             const db = globalThis.__m2TestDb;
             const org = db.organizations[0] || null;
@@ -525,6 +529,24 @@ test('hydrateOrganizationSaas respeta SQL null explícito sin resucitar __saas_c
 });
 
 test('Ciclo Año 1 -> Mes 12 reajuste UF -> Mes 13 tarifa Año 2 fija -> Cambio de plan -> Baja a free', async () => {
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes('mindicador.cl')) {
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            fecha: '2026-12-06T00:00:00.000Z',
+            uf: { valor: 41426.11 },
+            dolar: { valor: 1037.91 },
+          };
+        },
+      };
+    }
+    return prevFetch(url, init);
+  };
+  try {
   globalThis.__m2TestDb = {
     khipuConfigured: true,
     organizations: [
@@ -609,6 +631,9 @@ test('Ciclo Año 1 -> Mes 12 reajuste UF -> Mes 13 tarifa Año 2 fija -> Cambio 
   assert.equal(orgAfterFree.subscription_annual_anchor_at, null);
   assert.equal(orgAfterFree.subscription_uf_baseline, null);
   assert.equal(orgAfterFree.subscription_locked_price_clp, null);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
 });
 
 test('Hardening: año bisiesto, now inválido, max_demo 0, current_period_end malformado, custom IA inactivo, addons renewal_rule y benchmark 41.426,11', async () => {

@@ -14,6 +14,8 @@ import {
   type SaasTaxPeriodMeta,
 } from '@/lib/saas-finance-engine';
 import { getSantiagoDateString } from '@/lib/santiago-date';
+import { isValidDte33Profile, resolveEffectiveTaxProfile } from '@/lib/tax-profile';
+import { formatRutCL, validateRutCL } from '@/lib/utils';
 import type { BillingPayment, Organization } from '@/types/database';
 
 interface HqFallbackLedger {
@@ -217,13 +219,16 @@ export async function upsertSaasExpense(
     ) {
       const { data: existingMatch } = await (admin as any)
         .from('saas_expenses')
-        .select('id')
+        .select('id, status, source')
         .eq('period_ym', row.period_ym)
         .eq('vendor_id', row.vendor_id)
         .limit(1)
         .maybeSingle();
 
       if (existingMatch?.id && !input.id) {
+        if (existingMatch.status === 'paid' || existingMatch.source === 'khipu_fee') {
+          return { ...row, id: existingMatch.id };
+        }
         row.id = existingMatch.id;
       }
     }
@@ -286,7 +291,7 @@ async function ensureForeignDte46InQueue(expense: SaasExpenseRecord): Promise<vo
     (d) =>
       d.direction === 'purchase_foreign' &&
       d.period_ym === expense.period_ym &&
-      (d.expense_id === expense.id || d.counterparty_name === expense.provider_name)
+      d.expense_id === expense.id
   );
 
   const item: SaasDteQueueItem = {
@@ -334,9 +339,13 @@ export async function recordAiUsageTelemetry(input: {
 }): Promise<void> {
   try {
     const admin = createAdminClient();
-    const state = await getSaasHqState();
     const usageDate = getSantiagoDateString(new Date());
     const periodYm = usageDate.slice(0, 7);
+    const [yearStr, monthStr] = periodYm.split('-');
+    const y = Number(yearStr);
+    const m = Number(monthStr);
+    const nextMonthYm =
+      m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
     const fx = input.usdClpRate || DEFAULT_USD_RATE_CLP;
     const costUsd = estimateGeminiCallCostUsd(input.model, input.promptTokens, input.outputTokens);
     const costClp = Math.round(costUsd * fx);
@@ -345,16 +354,16 @@ export async function recordAiUsageTelemetry(input: {
         ? input.organizationId
         : null;
 
-    if (state.usingDatabaseTables) {
-      const { data: existing } = await (admin as any)
-        .from('saas_ai_usage_ledger')
-        .select('*')
-        .eq('usage_date', usageDate)
-        .eq('task_key', input.taskKey)
-        .eq('model', input.model)
-        .is('organization_id', orgId)
-        .maybeSingle();
+    let query = (admin as any)
+      .from('saas_ai_usage_ledger')
+      .select('id, calls_count, prompt_tokens, output_tokens, estimated_cost_usd, estimated_cost_clp')
+      .eq('usage_date', usageDate)
+      .eq('task_key', input.taskKey)
+      .eq('model', input.model);
+    query = orgId ? query.eq('organization_id', orgId) : query.is('organization_id', null);
+    const { data: existing, error: tableErr } = await query.maybeSingle();
 
+    if (!tableErr) {
       if (existing) {
         await (admin as any)
           .from('saas_ai_usage_ledger')
@@ -385,14 +394,14 @@ export async function recordAiUsageTelemetry(input: {
         .from('saas_ai_usage_ledger')
         .select('estimated_cost_usd')
         .gte('usage_date', `${periodYm}-01`)
-        .lte('usage_date', `${periodYm}-31`);
+        .lt('usage_date', nextMonthYm);
 
       const monthUsd = (monthRows || []).reduce(
         (acc: number, r: any) => acc + Number(r.estimated_cost_usd || 0),
         0
       );
       if (monthUsd > 0) {
-        const geminiVendor = state.vendors.find((v) => v.id === 'gemini_api');
+        const geminiVendor = DEFAULT_SAAS_VENDORS.find((v) => v.id === 'gemini_api');
         await upsertSaasExpense({
           period_ym: periodYm,
           vendor_id: 'gemini_api',
@@ -464,11 +473,38 @@ export async function recordKhipuBillingAccounting(
 
     const netoClp = Math.round(totalClp / 1.19);
     const ivaClp = Math.max(0, totalClp - netoClp);
-    const hasRut = Boolean(org?.rut && org.rut.trim().length >= 7);
-    const dteType: 33 | 39 = hasRut ? 33 : 39;
+    const taxProfile = resolveEffectiveTaxProfile(org, paymentRow.tax_profile ?? null);
+    const dteType: 33 | 39 = isValidDte33Profile(taxProfile) ? 33 : 39;
 
-    const existingDte = state.dteQueue.find((d) => d.billing_payment_id === paymentRow.id);
+    let existingDte = state.dteQueue.find((d) => d.billing_payment_id === paymentRow.id);
+    if (!existingDte && state.usingDatabaseTables) {
+      const { data: dbExisting } = await (admin as any)
+        .from('saas_dte_queue')
+        .select('id')
+        .eq('billing_payment_id', paymentRow.id)
+        .limit(1)
+        .maybeSingle();
+      if (dbExisting?.id) {
+        existingDte = dbExisting as SaasDteQueueItem;
+      }
+    }
+
     if (!existingDte) {
+      const counterpartyRut =
+        taxProfile.billing_rut ||
+        (org?.rut && validateRutCL(org.rut) ? formatRutCL(org.rut) : null) ||
+        '66.666.666-6';
+      const counterpartyName =
+        taxProfile.billing_legal_name ||
+        org?.legal_name ||
+        org?.name ||
+        'Cliente Suscriptor FIGURA';
+      const counterpartyEmail =
+        taxProfile.billing_email ||
+        paymentRow.payer_email ||
+        org?.contact_email ||
+        null;
+
       const dteItem: SaasDteQueueItem = {
         id: crypto.randomUUID(),
         period_ym: periodYm,
@@ -476,48 +512,139 @@ export async function recordKhipuBillingAccounting(
         dte_type: dteType,
         billing_payment_id: paymentRow.id,
         organization_id: paymentRow.organization_id,
-        counterparty_rut: org?.rut || '66.666.666-6',
-        counterparty_name: org?.legal_name || org?.name || 'Cliente Suscriptor FIGURA',
+        counterparty_rut: counterpartyRut,
+        counterparty_name: counterpartyName,
+        counterparty_giro: taxProfile.billing_giro ?? null,
+        counterparty_address: taxProfile.billing_address ?? null,
+        counterparty_comuna: taxProfile.billing_comuna ?? null,
+        counterparty_email: counterpartyEmail,
         description: `Suscripción FIGURA ERP (${paymentRow.tier}) · Tx ${paymentRow.transaction_id}`,
         neto_clp: netoClp,
         iva_clp: ivaClp,
         total_clp: totalClp,
         status: 'pending_sii',
+        retry_count: 0,
         created_at: new Date().toISOString(),
       };
 
-      // Conector opcional API DTE automática (SimpleAPI / Haulmer)
-      const dteWebhookUrl = process.env.DTE_WEBHOOK_URL?.trim();
-      if (dteWebhookUrl) {
-        try {
-          const res = await fetch(dteWebhookUrl, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(process.env.DTE_API_KEY ? { Authorization: `Bearer ${process.env.DTE_API_KEY}` } : {}),
-            },
-            body: JSON.stringify(dteItem),
-          });
-          if (res.ok) {
-            const json = await res.json().catch(() => ({}));
-            if (json?.folio) {
-              dteItem.status = 'emitted';
-              dteItem.sii_folio = String(json.folio);
-              dteItem.emitted_at = new Date().toISOString();
-            }
-          }
-        } catch {
-          // Queda en pending_sii para emisión asistida sin perder trazabilidad
-        }
+      const [{ emitOrGenerateBillingDocument, BILLING_DOCUMENTS_BUCKET }, { computeDteBackoffNextRetryAt }, mailer] =
+        await Promise.all([
+          import('@/lib/sii-dte-provider'),
+          import('@/lib/dte-retry-queue'),
+          import('@/lib/autonomous-mailer'),
+        ]);
+
+      const docResult = await emitOrGenerateBillingDocument(dteItem, {
+        admin,
+        reference: paymentRow.transaction_id,
+      });
+
+      const nowIso = new Date().toISOString();
+      dteItem.status = docResult.status;
+      dteItem.provider = docResult.provider;
+      dteItem.provider_ref = docResult.providerRef ?? null;
+      dteItem.pdf_storage_path = docResult.pdfStoragePath ?? null;
+      dteItem.last_error = docResult.error ?? null;
+      dteItem.updated_at = nowIso;
+
+      if (docResult.status === 'emitted') {
+        dteItem.sii_folio = docResult.siiFolio ?? null;
+        dteItem.emitted_at = nowIso;
+      } else if (docResult.status === 'failed_retryable') {
+        dteItem.retry_count = 1;
+        dteItem.next_retry_at = computeDteBackoffNextRetryAt(1);
+      } else if (docResult.status === 'failed_permanent') {
+        dteItem.retry_count = 1;
+        dteItem.next_retry_at = null;
+        dteItem.alert_sent_at = nowIso;
       }
 
       if (state.usingDatabaseTables) {
-        await (admin as any).from('saas_dte_queue').insert(dteItem);
+        const { error: insertErr } = await (admin as any)
+          .from('saas_dte_queue')
+          .insert(dteItem);
+
+        if (
+          insertErr &&
+          insertErr.code !== '23505' &&
+          (insertErr.code === '42703' ||
+            insertErr.code === 'PGRST204' ||
+            String(insertErr.message || '').toLowerCase().includes('column'))
+        ) {
+          await (admin as any).from('saas_dte_queue').insert({
+            id: dteItem.id,
+            period_ym: dteItem.period_ym,
+            direction: dteItem.direction,
+            dte_type: dteItem.dte_type,
+            billing_payment_id: dteItem.billing_payment_id,
+            organization_id: dteItem.organization_id,
+            counterparty_rut: dteItem.counterparty_rut,
+            counterparty_name: dteItem.counterparty_name,
+            description: dteItem.description,
+            neto_clp: dteItem.neto_clp,
+            iva_clp: dteItem.iva_clp,
+            total_clp: dteItem.total_clp,
+            status: dteItem.status === 'emitted' ? 'emitted' : 'pending_sii',
+            sii_folio: dteItem.sii_folio ?? null,
+            emitted_at: dteItem.emitted_at ?? null,
+            created_at: dteItem.created_at,
+          });
+        }
       } else {
         const { hqOrg, ledger } = await readFallbackLedger(admin);
         if (hqOrg) {
           ledger.dteQueue.unshift(dteItem);
           await writeFallbackLedger(admin, hqOrg, ledger);
+        }
+      }
+
+      if (docResult.status === 'failed_permanent') {
+        try {
+          await mailer.sendFounderCriticalAlertEmail({
+            alertKey: `dte_failed_permanent_${dteItem.id}`,
+            title: `Fallo inmediato DTE ${dteType} (${counterpartyName})`,
+            summary: `El documento DTE ${dteType} asociado a Tx ${paymentRow.transaction_id} falló de forma no reintentable.`,
+            details: {
+              dteId: dteItem.id,
+              dteType,
+              transactionId: paymentRow.transaction_id,
+              provider: docResult.provider,
+              error: docResult.error || 'Error desconocido',
+            },
+          });
+        } catch {
+          // Non-blocking alert
+        }
+      } else if (
+        (docResult.status === 'emitted' || docResult.status === 'receipt_only') &&
+        counterpartyEmail &&
+        counterpartyEmail.includes('@')
+      ) {
+        try {
+          const docLabel =
+            docResult.status === 'emitted'
+              ? dteType === 33
+                ? 'Factura Electrónica (DTE 33)'
+                : 'Boleta Electrónica (DTE 39)'
+              : 'Comprobante de Pago';
+          const folioLabel = docResult.siiFolio || paymentRow.transaction_id;
+          await mailer.sendCustomerInvoiceEmail({
+            to: counterpartyEmail,
+            orgName: counterpartyName,
+            rut: counterpartyRut,
+            documentLabel: docLabel,
+            folio: folioLabel,
+            periodYm,
+            netoClp,
+            ivaClp,
+            totalClp,
+            pdfBase64: docResult.pdfBase64,
+            pdfBucket: BILLING_DOCUMENTS_BUCKET,
+            pdfStoragePath: docResult.pdfStoragePath,
+            dteId: dteItem.id,
+          });
+        } catch {
+          // Non-blocking customer email
         }
       }
     }
@@ -528,7 +655,7 @@ export async function recordKhipuBillingAccounting(
       period_ym: periodYm,
       vendor_id: 'khipu_gateway',
       provider_name: `Comisión Khipu (${org?.name || 'Cliente'})`,
-      provider_rut_or_tax_id: '76.197.434-7',
+      provider_rut_or_tax_id: '76.197.434-3',
       category: 'Recaudación CLP',
       tax_treatment: 'factura_afecta_cl',
       invoice_number: paymentRow.transaction_id,

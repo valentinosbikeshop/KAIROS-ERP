@@ -442,21 +442,11 @@ export function AccountAdminClient() {
         );
       }
       try {
-        const XLSX = await import('xlsx');
-        const wb = XLSX.read(ab, { type: 'array' });
-        if (!wb.SheetNames || wb.SheetNames.length === 0) {
-          throw new Error('La planilla adjunta no contiene hojas válidas.');
-        }
-        const text = wb.SheetNames.map((sn) => {
-          const sheet = wb.Sheets[sn];
-          const csv = XLSX.utils.sheet_to_csv(sheet, { blankrows: false }).trim();
-          return csv ? `--- Hoja: ${sn} ---\n${csv}` : '';
-        })
-          .filter(Boolean)
-          .join('\n\n');
+        const { parseSpreadsheetBufferToText } = await import('@/lib/spreadsheet-io');
+        const text = await parseSpreadsheetBufferToText(ab, { isCsv: false });
         return { rawText: text.slice(0, MAX_QUOTE_RAW_TEXT), fileType: 'excel', fallbackMode: false };
       } catch (err: any) {
-        if (err instanceof Error && err.message.includes('planilla')) {
+        if (err instanceof Error && (err.message.includes('planilla') || err.message.includes('Formato'))) {
           throw err;
         }
         throw new Error('La planilla adjunta está dañada o no tiene un formato válido.');

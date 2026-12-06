@@ -2,7 +2,7 @@
 
 **Fecha de corte:** Noviembre 2026  
 **Parámetro de normalización oficial:** `1 UF = $41.426,11 CLP` (neto) · `1 UF + IVA (19%) = $49.297,07 CLP`  
-**Modelo de precios:** Pesos Chilenos (CLP) con **IVA 19% incluido**, **costo de implementación $0**, tarifa **fija durante los 12 meses** de cada ciclo anual y **renovación anual ajustada por variación de la UF observada** publicada por el Banco Central de Chile.
+**Modelo de precios:** Pesos Chilenos (CLP) con **IVA 19% incluido**, **costo de implementación $0**, tarifa **fija durante los 12 meses** de cada ciclo anual, **15% de descuento en facturación anual prepago (`annual_15_pct`)** y **renovación anual ajustada por variación de la UF observada** publicada por el Banco Central de Chile.
 
 ---
 

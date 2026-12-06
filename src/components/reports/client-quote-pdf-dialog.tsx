@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { jsPDF } from 'jspdf';
 import { EventItem, Event, QuoteCurrency } from '@/types';
 import { useUser } from '@/hooks/use-user';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
@@ -885,6 +884,7 @@ export function ClientQuotePdfDialog({
     try {
       await persistQuoteConfigIfNeeded();
 
+      const { jsPDF } = await import('jspdf');
       const doc = new jsPDF('p', 'mm', 'letter');
       const pageWidth = 215.9;
       const marginX = 16;

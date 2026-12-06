@@ -63,6 +63,7 @@ export async function createKhipuPayment(
     },
     body: JSON.stringify(payload),
     cache: 'no-store',
+    signal: AbortSignal.timeout(8000),
   });
 
   if (!res.ok) {
@@ -95,6 +96,7 @@ export async function getKhipuPaymentStatus(paymentId: string): Promise<{
       'x-api-key': apiKey,
     },
     cache: 'no-store',
+    signal: AbortSignal.timeout(8000),
   });
 
   if (!res.ok) {
@@ -129,13 +131,14 @@ export function verifyKhipuWebhookSignature(
     const receivedSig = sPart.slice(2);
     if (!timestamp || !receivedSig) return false;
 
-    // Protección anti-replay estricta (t= debe ser numérico positivo dentro de 10 minutos)
+    // Protección anti-replay estricta: máximo 5 minutos en el pasado y 60s de deriva futura
     const numericTs = Number(timestamp);
     if (!Number.isFinite(numericTs) || numericTs <= 0) {
       return false;
     }
     const tsMs = numericTs > 1e12 ? numericTs : numericTs * 1000;
-    if (Math.abs(Date.now() - tsMs) > 10 * 60 * 1000) {
+    const ageMs = Date.now() - tsMs;
+    if (ageMs > 5 * 60 * 1000 || ageMs < -60 * 1000) {
       return false;
     }
 
@@ -151,13 +154,14 @@ export function verifyKhipuWebhookSignature(
       .digest('hex');
 
     const receivedBuf = Buffer.from(receivedSig);
+    const receivedLowerBuf = Buffer.from(receivedSig.toLowerCase());
     const b64Buf = Buffer.from(hmacBase64);
     const hexBuf = Buffer.from(hmacHex);
 
     if (receivedBuf.length === b64Buf.length && crypto.timingSafeEqual(receivedBuf, b64Buf)) {
       return true;
     }
-    if (receivedBuf.length === hexBuf.length && crypto.timingSafeEqual(receivedBuf, hexBuf)) {
+    if (receivedLowerBuf.length === hexBuf.length && crypto.timingSafeEqual(receivedLowerBuf, hexBuf)) {
       return true;
     }
 

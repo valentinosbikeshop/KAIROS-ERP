@@ -38,6 +38,13 @@ export async function resolve(specifier, context, nextResolve) {
     const target = tryResolveTs(SRC_ROOT + '/' + specifier.slice(2));
     return nextResolve(target, context);
   }
+  if (
+    (specifier.startsWith('./') || specifier.startsWith('../')) &&
+    context.parentURL?.startsWith('file://')
+  ) {
+    const target = tryResolveTs(new URL(specifier, context.parentURL).href);
+    return nextResolve(target, context);
+  }
   if (specifier === 'next/server') {
     try {
       return await nextResolve(specifier, context);

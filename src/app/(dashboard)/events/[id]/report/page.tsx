@@ -19,10 +19,12 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { formatCLP, formatPercentage } from '@/lib/utils';
 import Link from 'next/link';
 import { ArrowLeft, Loader2, Lock } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 
-export default function ReportPage({ params }: { params: { id: string } }) {
+export default function ReportPage() {
   const router = useRouter();
+  const routeParams = useParams<{ id: string }>();
+  const eventId = String(routeParams?.id || '');
   const { entitlements, isDuoExempt, organization, terms, plans } = useWorkspaceConfig();
   const { profile, isDemo } = useUser();
   const canExportPdf = isDuoExempt || canUseModule(entitlements, 'mod_pdf_quotes');
@@ -36,11 +38,12 @@ export default function ReportPage({ params }: { params: { id: string } }) {
   useEffect(() => {
     const fetchData = async () => {
       const supabase = createClient();
-      const { data: eventData, error: eventError } = await supabase
-        .from('events')
-        .select('*')
-        .eq('id', params.id)
-        .maybeSingle();
+      const [eventRes, itemsRes] = await Promise.all([
+        supabase.from('events').select('*').eq('id', eventId).maybeSingle(),
+        supabase.from('event_items').select('*').eq('event_id', eventId),
+      ]);
+
+      const { data: eventData, error: eventError } = eventRes;
 
       if (eventError || !eventData) {
         setLoading(false);
@@ -49,25 +52,20 @@ export default function ReportPage({ params }: { params: { id: string } }) {
 
       const loaded = eventData as Event;
       if (loaded.status !== 'completed') {
-        router.push(`/events/${params.id}`);
+        router.push(`/events/${eventId}`);
         return;
       }
 
       setEvent(loaded);
 
-      const { data: itemsData } = await supabase
-        .from('event_items')
-        .select('*')
-        .eq('event_id', params.id);
-
-      if (itemsData) {
-        setAllItems(itemsData as EventItem[]);
+      if (itemsRes.data) {
+        setAllItems(itemsRes.data as EventItem[]);
       }
       setLoading(false);
     };
 
-    fetchData();
-  }, [params.id, router]);
+    if (eventId) fetchData();
+  }, [eventId, router]);
 
   if (loading) {
     return (
@@ -133,7 +131,7 @@ export default function ReportPage({ params }: { params: { id: string } }) {
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-4">
-          <Link href={`/events/${params.id}`} className="text-muted-foreground hover:text-foreground">
+          <Link href={`/events/${eventId}`} className="text-muted-foreground hover:text-foreground">
             <ArrowLeft className="h-5 w-5" />
           </Link>
           <div>

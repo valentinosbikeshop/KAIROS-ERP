@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { honorariosGrossUp } from '@/lib/finance-core';
+import { DEFAULT_UF_RATE_CLP } from '@/lib/constants';
 import { formatCLP, cn } from '@/lib/utils';
 import type {
   CalculatedQuoteLineItem,
@@ -34,7 +35,7 @@ interface Props {
 }
 
 export function ConsultoriaHorasUfModule({ state, ufRateClp, onChange }: Props) {
-  const safeUf = ufRateClp > 1000 ? ufRateClp : 38500;
+  const safeUf = ufRateClp > 1000 ? ufRateClp : DEFAULT_UF_RATE_CLP;
 
   const calc = useMemo(() => {
     const bolsaHrs = Math.max(1, state.bolsaHorasMensual || 1);

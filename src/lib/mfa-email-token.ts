@@ -9,8 +9,7 @@ export const EMAIL_MFA_TTL_SECONDS = 12 * 60 * 60; // 12 hours
 function getSigningSecret(): string | null {
   const secret =
     process.env.MFA_EMAIL_COOKIE_SECRET ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!secret || secret.length < 16) return null;
   return `figura-mfa-email-v1:${secret}`;
 }

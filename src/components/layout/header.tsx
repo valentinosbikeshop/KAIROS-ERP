@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase/client';
 import { disableLocalDemoMode } from '@/lib/supabase/local-demo-client';
 import { FIGURA_HQ_ORG_SLUG } from '@/lib/constants';
 import Link from 'next/link';
-import { Menu, LogOut, User, ShieldCheck, Loader2, HelpCircle } from 'lucide-react';
+import { Menu, LogOut, User, ShieldCheck, Loader2, HelpCircle, LifeBuoy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useFiguraTour } from '@/components/guide/FiguraTourProvider';
 import {
@@ -70,6 +70,21 @@ export function Header({ onToggleSidebar, onSignOut }: HeaderProps) {
       <div className="hidden lg:block"></div>
 
       <div className="flex items-center gap-2 sm:gap-3">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('figura:support-open'));
+            }
+          }}
+          className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+          title="Abrir Centro de Ayuda y Soporte"
+        >
+          <LifeBuoy className="h-3.5 w-3.5 text-[#4A607A]" />
+          <span className="hidden sm:inline">Ayuda</span>
+        </Button>
         {!isDemo && (
           <Button
             type="button"

@@ -69,7 +69,11 @@ export default function MfaChallengePage() {
         if (!res.ok) {
           throw new Error(data.error || 'Código de correo incorrecto o expirado.');
         }
-        window.location.href = '/';
+        const { data: userData } = await supabase.auth.getUser();
+        const isSuper =
+          (userData?.user?.email || '').toLowerCase() ===
+          (process.env.NEXT_PUBLIC_SUPER_ADMIN_EMAIL || 'valentinosbikeshop@gmail.com').toLowerCase();
+        window.location.href = isSuper ? '/saas-hq' : '/dashboard';
         return;
       }
 
@@ -78,7 +82,7 @@ export default function MfaChallengePage() {
 
       const totpFactor = factorsData?.totp?.find((f) => f.status === 'verified');
       if (!totpFactor) {
-        window.location.href = '/';
+        window.location.href = '/dashboard';
         return;
       }
 
@@ -91,7 +95,11 @@ export default function MfaChallengePage() {
         throw new Error('Código incorrecto o expirado. Intenta nuevamente.');
       }
 
-      window.location.href = '/';
+      const { data: userData } = await supabase.auth.getUser();
+      const isSuper =
+        (userData?.user?.email || '').toLowerCase() ===
+        (process.env.NEXT_PUBLIC_SUPER_ADMIN_EMAIL || 'valentinosbikeshop@gmail.com').toLowerCase();
+      window.location.href = isSuper ? '/saas-hq' : '/dashboard';
     } catch (err: any) {
       setError(err.message || 'No se pudo validar el código 2FA.');
       setLoading(false);
@@ -171,6 +179,49 @@ export default function MfaChallengePage() {
             {loading && <Loader2 className="h-4 w-4 animate-spin" />}
             Verificar y Acceder
           </Button>
+
+          {method === 'totp' ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleSendEmailOtp}
+              disabled={busy}
+              className="w-full text-xs gap-1.5"
+            >
+              <Mail className="h-3.5 w-3.5" />
+              {sendingEmail ? 'Enviando código...' : '¿Sin app? Enviar código a mi correo'}
+            </Button>
+          ) : (
+            <div className="flex w-full gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleSendEmailOtp}
+                disabled={busy}
+                className="flex-1 text-xs"
+              >
+                {sendingEmail ? 'Reenviando...' : emailSent ? 'Reenviar código' : 'Enviar código'}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setMethod('totp');
+                  setCode('');
+                  setError(null);
+                  setInfoMessage(null);
+                }}
+                disabled={busy}
+                className="flex-1 text-xs gap-1"
+              >
+                <Smartphone className="h-3.5 w-3.5" />
+                App Autenticadora
+              </Button>
+            </div>
+          )}
 
           <Button
             type="button"

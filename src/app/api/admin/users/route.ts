@@ -163,7 +163,7 @@ export async function POST(req: NextRequest) {
     const parsed = CreateUserSchema.safeParse(rawBody);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || 'Datos inválidos.' },
+        { error: parsed.error.issues[0]?.message || 'Datos inválidos.' },
         { status: 400 }
       );
     }
@@ -311,7 +311,7 @@ export async function PATCH(req: NextRequest) {
     const parsed = UpdateUserSchema.safeParse(rawBody);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || 'Datos inválidos' },
+        { error: parsed.error.issues[0]?.message || 'Datos inválidos' },
         { status: 400 }
       );
     }
@@ -495,8 +495,8 @@ export async function DELETE(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const userId = searchParams.get('userId');
-    if (!userId) {
-      return NextResponse.json({ error: 'Falta userId.' }, { status: 400 });
+    if (!userId || !z.string().uuid().safeParse(userId).success) {
+      return NextResponse.json({ error: 'userId inválido o faltante.' }, { status: 400 });
     }
 
     if (userId === ctx.userId) {
@@ -540,6 +540,14 @@ export async function DELETE(req: NextRequest) {
 
     const { error: delAuthErr } = await admin.auth.admin.deleteUser(userId);
     if (delAuthErr) {
+      const msg = String(delAuthErr.message || '').toLowerCase();
+      const status = (delAuthErr as { status?: number }).status;
+      if (status !== 404 && !msg.includes('not found')) {
+        return NextResponse.json(
+          { error: `No se pudo eliminar el usuario en Auth: ${delAuthErr.message}` },
+          { status: 500 }
+        );
+      }
       await admin.from('profiles').delete().eq('id', userId);
     }
 
