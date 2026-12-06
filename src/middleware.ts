@@ -1,6 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { updateSession } from '@/lib/supabase/middleware';
-import { DUO_ORG_SLUG } from '@/lib/constants';
+import {
+  DEMO_USER_EMAIL,
+  DUO_ORG_SLUG,
+  FIGURA_HQ_ORG_SLUG,
+  SUPER_ADMIN_EMAIL,
+} from '@/lib/constants';
+import { createAdminClient, ensureFiguraHqOrganization } from '@/lib/supabase/admin';
 import { EMAIL_MFA_COOKIE_NAME, verifyEmailMfaCookie } from '@/lib/mfa-email-token';
 
 function isPublicPagePath(pathname: string): boolean {
@@ -85,6 +91,7 @@ export async function middleware(request: NextRequest) {
     if (isLocalDemoCookie && !user && !isApiRoute) {
       if (
         pathname.startsWith('/governance') ||
+        pathname.startsWith('/saas-hq') ||
         pathname.startsWith('/billing') ||
         pathname.startsWith('/security')
       ) {
@@ -123,6 +130,20 @@ export async function middleware(request: NextRequest) {
           { status: 401 }
         );
       }
+      if (pathname.startsWith('/api/admin/saas-hq')) {
+        const isEmailSuper =
+          (user.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+        if (!isEmailSuper && supabase) {
+          const { data: p } = await supabase
+            .from('profiles')
+            .select('is_super_admin')
+            .eq('id', user.id)
+            .maybeSingle();
+          if (!p?.is_super_admin) {
+            return NextResponse.json({ error: 'Acceso exclusivo de Super Admin.' }, { status: 403 });
+          }
+        }
+      }
       return supabaseResponse;
     }
 
@@ -144,12 +165,21 @@ export async function middleware(request: NextRequest) {
       return supabaseResponse;
     }
 
+    const isEmailSuperAdmin =
+      (user.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+
     if (isMfaRoute) {
-      return redirectWithCookies(new URL('/dashboard', request.url), supabaseResponse);
+      return redirectWithCookies(
+        new URL(isEmailSuperAdmin ? '/saas-hq' : '/dashboard', request.url),
+        supabaseResponse
+      );
     }
 
     if (pathname === '/login' || pathname === '/register') {
-      return redirectWithCookies(new URL('/dashboard', request.url), supabaseResponse);
+      return redirectWithCookies(
+        new URL(isEmailSuperAdmin ? '/saas-hq' : '/dashboard', request.url),
+        supabaseResponse
+      );
     }
 
     if (supabase) {
@@ -162,7 +192,42 @@ export async function middleware(request: NextRequest) {
 
       if (!error && profile) {
         const org = (profile as any).organizations as any;
-        const isSuperAdmin = Boolean((profile as any).is_super_admin);
+        const isSuperAdmin = Boolean((profile as any).is_super_admin) || isEmailSuperAdmin;
+        const isOfficialAccount =
+          (user.email || '').toLowerCase() !== DEMO_USER_EMAIL.toLowerCase();
+
+        // Auto-curación (Self-Healing): ninguna cuenta oficial ni Super Admin puede quedar en tenant Demo
+        if (isOfficialAccount && org?.is_demo === true) {
+          try {
+            const admin = createAdminClient();
+            if (isSuperAdmin) {
+              const hqOrg = await ensureFiguraHqOrganization(admin);
+              if (hqOrg) {
+                await admin
+                  .from('profiles')
+                  .update({
+                    organization_id: hqOrg.id,
+                    is_super_admin: true,
+                    status: 'active',
+                  })
+                  .eq('id', user.id);
+                return redirectWithCookies(new URL('/saas-hq', request.url), supabaseResponse);
+              }
+            } else {
+              await admin
+                .from('profiles')
+                .update({ organization_id: null, status: 'pending' })
+                .eq('id', user.id);
+              return redirectWithCookies(new URL('/pending', request.url), supabaseResponse);
+            }
+          } catch (healErr) {
+            console.error('Self-healing demo isolation error:', healErr);
+          }
+        }
+
+        if (pathname.startsWith('/saas-hq') && !isSuperAdmin) {
+          return redirectWithCookies(new URL('/dashboard', request.url), supabaseResponse);
+        }
 
         const isPendingOrUnassigned =
           profile.status === 'pending' ||
@@ -174,11 +239,28 @@ export async function middleware(request: NextRequest) {
         }
 
         if (!isPendingOrUnassigned && isPendingRoute) {
-          return redirectWithCookies(new URL('/dashboard', request.url), supabaseResponse);
+          return redirectWithCookies(
+            new URL(isSuperAdmin ? '/saas-hq' : '/dashboard', request.url),
+            supabaseResponse
+          );
         }
 
-        // Onboarding check (EXEMPT: DUO Producciones, Demo Sandbox, and SuperAdmin)
-        const isDuo = org?.slug === DUO_ORG_SLUG || Boolean(org?.is_exempt) || Boolean(org?.bank_info?.__saas_config?.is_exempt);
+        // Si el Super Admin está en su hogar FIGURA HQ y entra a /dashboard sin ?workspace=1, llevarlo a /saas-hq
+        if (
+          isSuperAdmin &&
+          org?.slug === FIGURA_HQ_ORG_SLUG &&
+          pathname === '/dashboard' &&
+          request.nextUrl.searchParams.get('workspace') !== '1'
+        ) {
+          return redirectWithCookies(new URL('/saas-hq', request.url), supabaseResponse);
+        }
+
+        // Onboarding check (EXEMPT: FIGURA HQ, DUO Producciones, Demo Sandbox, and SuperAdmin)
+        const isDuo =
+          org?.slug === FIGURA_HQ_ORG_SLUG ||
+          org?.slug === DUO_ORG_SLUG ||
+          Boolean(org?.is_exempt) ||
+          Boolean(org?.bank_info?.__saas_config?.is_exempt);
         const isDemo = Boolean(org?.is_demo);
         const onboardingCompleted =
           org?.onboarding_completed !== undefined

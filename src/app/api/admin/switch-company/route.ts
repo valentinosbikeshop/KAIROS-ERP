@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { createAdminClient, getAuthenticatedContext } from '@/lib/supabase/admin';
-import { DUO_ORG_SLUG, SUPER_ADMIN_EMAIL } from '@/lib/constants';
-import { ensureDemoEnvironment } from '@/lib/demo-seed';
+import {
+  createAdminClient,
+  ensureFiguraHqOrganization,
+  getAuthenticatedContext,
+} from '@/lib/supabase/admin';
+import { SUPER_ADMIN_EMAIL } from '@/lib/constants';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -48,13 +51,17 @@ export async function POST(req: NextRequest) {
     }
 
     const admin = createAdminClient();
-    const targetQuery = returnHome
-      ? admin.from('organizations').select('*').eq('slug', DUO_ORG_SLUG).single()
-      : admin.from('organizations').select('*').eq('id', organizationId!).single();
+    const targetOrg = returnHome
+      ? await ensureFiguraHqOrganization(admin)
+      : (
+          await admin
+            .from('organizations')
+            .select('*')
+            .eq('id', organizationId!)
+            .single()
+        ).data;
 
-    const { data: targetOrg, error: orgErr } = await targetQuery;
-
-    if (orgErr || !targetOrg) {
+    if (!targetOrg) {
       return NextResponse.json(
         { error: 'La empresa seleccionada no existe.' },
         { status: 404 }
@@ -62,14 +69,19 @@ export async function POST(req: NextRequest) {
     }
 
     if (targetOrg.is_demo) {
-      await ensureDemoEnvironment(admin);
+      return NextResponse.json(
+        {
+          error:
+            'Por seguridad, ninguna cuenta oficial puede vincularse al tenant Demo. Use "Abrir Sandbox Demo" en una pestaña aislada.',
+        },
+        { status: 400 }
+      );
     }
 
     const { error: updateErr } = await admin
       .from('profiles')
       .update({
         organization_id: targetOrg.id,
-        role: 'admin',
         status: 'active',
         is_super_admin: true,
       })

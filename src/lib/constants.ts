@@ -1,6 +1,7 @@
 export const PLATFORM_NAME = 'FIGURA';
 export const PLATFORM_FULL_NAME = 'FIGURA · Arquitectura Financiera';
 export const SUPER_ADMIN_EMAIL = 'valentinosbikeshop@gmail.com';
+export const FIGURA_HQ_ORG_SLUG = 'figura-hq';
 export const DUO_ORG_SLUG = 'duo-producciones';
 export const DEMO_ORG_SLUG = 'demo-sandbox';
 export const DEMO_USER_EMAIL = 'demo@duoproducciones-erp.cl';

@@ -17,24 +17,16 @@ import {
   Crosshair,
   Lock,
   ArrowUpRight,
-  Check,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { isEventDetailRoute } from '@/components/layout/demo-banner';
 import { useFiguraTour, TourPlacement } from './FiguraTourProvider';
 import { SpotlightOverlay, SpotlightRect, getRootZoom } from './SpotlightOverlay';
 import { getSectionPlanGapSummary } from './demo-plan-upsell';
 import { useUser } from '@/hooks/use-user';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
-import { INDUSTRY_LIST } from '@/lib/industries';
 import { DEFAULT_PLANS } from '@/lib/entitlements';
 import { formatCLP } from '@/lib/utils';
-import {
-  switchLocalDemoIndustry,
-  switchLocalDemoPlan,
-  type DemoPlanTier,
-} from '@/lib/supabase/local-demo-client';
-import type { IndustryType } from '@/types/database';
+import { switchLocalDemoPlan } from '@/lib/supabase/local-demo-client';
 
 type MascotMood = 'greeting' | 'explaining' | 'celebrating';
 
@@ -181,9 +173,8 @@ function computePopoverPosition(
 
 export function FiguraGuideBot() {
   const { isDemo } = useUser();
-  const { industry, entitlements, plans } = useWorkspaceConfig();
+  const { entitlements, plans } = useWorkspaceConfig();
   const pathname = usePathname();
-  const router = useRouter();
   const hasFloatingAiBot = pathname.startsWith('/events/');
   const {
     isActive,
@@ -276,10 +267,17 @@ export function FiguraGuideBot() {
       currentStep?.placement ?? 'bottom',
       cardHeight
     );
-    // Paso 1 (Plan y Rubro): la tarjeta vive SIEMPRE debajo del DemoBanner, nunca lo cubre.
+    // Paso 1 (Plan y Rubro): la tarjeta vive debajo del DemoBanner y desplazada a la derecha
+    // en desktop para no cubrir las listas desplegadas de la barra superior.
     if (isDemoSetupStep && spotlightRect?.isInViewport) {
       const minTop = spotlightRect.top + spotlightRect.height + GAP;
-      return { ...base, top: Math.max(base.top, minTop) };
+      const vw = spotlightRect.vw;
+      const cardWidth = Math.min(POPOVER_WIDTH, vw - VIEWPORT_MARGIN * 2);
+      const nextLeft =
+        vw >= 900
+          ? Math.min(Math.max(base.left, 560), vw - cardWidth - VIEWPORT_MARGIN)
+          : base.left;
+      return { ...base, top: Math.max(base.top, minTop), left: nextLeft };
     }
     return base;
   }, [isCelebrating, spotlightRect, currentStep?.placement, cardHeight, isDemoSetupStep]);
@@ -290,27 +288,6 @@ export function FiguraGuideBot() {
   }, [isCelebrating, currentStepIndex, steps.length]);
 
   const planCatalog = plans.length > 0 ? plans : DEFAULT_PLANS;
-  const activeDemoTier: DemoPlanTier =
-    entitlements.effectiveTier === 'free' ||
-    entitlements.effectiveTier === 'essential' ||
-    entitlements.effectiveTier === 'growth' ||
-    entitlements.effectiveTier === 'scale'
-      ? entitlements.effectiveTier
-      : 'growth';
-  const activePlanDef =
-    planCatalog.find((p) => p.id === activeDemoTier) || DEFAULT_PLANS[2];
-
-  const handleIndustryPick = useCallback(
-    (nextIndustry: IndustryType) => {
-      if (nextIndustry === industry.id) return;
-      switchLocalDemoIndustry(nextIndustry);
-      // Un detalle /events/[id] pertenece al rubro anterior: volver al listado limpio.
-      if (isEventDetailRoute(pathname)) {
-        router.replace('/events');
-      }
-    },
-    [industry.id, pathname, router]
-  );
   const upsellSummary = useMemo(() => {
     if (!isDemo) return null;
     return getSectionPlanGapSummary(pathname, entitlements.effectiveTier, planCatalog);
@@ -597,94 +574,6 @@ export function FiguraGuideBot() {
                     </p>
                   </div>
                 </div>
-
-                {currentStep.isDemoSetupStep && isDemo && (
-                  <div
-                    data-testid="guide-step1-selectors"
-                    className="rounded-xl border border-slate-200/90 bg-slate-50/90 p-2.5 space-y-2"
-                  >
-                    <div className="space-y-1.5">
-                      <span
-                        id="guide-demo-plan-label"
-                        className="text-[10px] font-semibold uppercase tracking-wider text-slate-600 block"
-                      >
-                        Plan a probar
-                      </span>
-                      <div
-                        role="radiogroup"
-                        aria-labelledby="guide-demo-plan-label"
-                        className="grid grid-cols-2 gap-1.5"
-                      >
-                        {planCatalog
-                          .filter((p) => (p.id as string) !== 'custom')
-                          .map((p) => {
-                            const selected = p.id === activeDemoTier;
-                            return (
-                              <button
-                                key={p.id}
-                                type="button"
-                                role="radio"
-                                aria-checked={selected}
-                                data-testid={`guide-plan-pill-${p.id}`}
-                                onClick={() => switchLocalDemoPlan(p.id as DemoPlanTier)}
-                                className={`tactile-press flex min-h-[40px] flex-col items-start justify-center rounded-lg border px-2.5 py-1.5 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4A607A] ${
-                                  selected
-                                    ? 'border-[#D8C39E] bg-[#0B0E15] text-[#EDE0C8] shadow-sm'
-                                    : 'border-slate-200 bg-white text-slate-800 hover:border-[#D8C39E]/70 hover:bg-slate-50'
-                                }`}
-                              >
-                                <span className="flex items-center gap-1 text-[11px] font-semibold leading-tight">
-                                  {selected && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
-                                  {p.name}
-                                </span>
-                                <span className={`text-[10px] tabular-nums ${selected ? 'text-[#D8C39E]' : 'text-slate-500'}`}>
-                                  {p.price_clp === 0 ? '$0' : formatCLP(p.price_clp)}
-                                </span>
-                              </button>
-                            );
-                          })}
-                      </div>
-                    </div>
-                    <div className="space-y-1.5">
-                      <span
-                        id="guide-demo-industry-label"
-                        className="text-[10px] font-semibold uppercase tracking-wider text-slate-600 block"
-                      >
-                        Rubro en Chile
-                      </span>
-                      <div
-                        role="radiogroup"
-                        aria-labelledby="guide-demo-industry-label"
-                        className="flex flex-wrap gap-1.5"
-                      >
-                        {INDUSTRY_LIST.map((ind) => {
-                          const selected = ind.id === industry.id;
-                          return (
-                            <button
-                              key={ind.id}
-                              type="button"
-                              role="radio"
-                              aria-checked={selected}
-                              data-testid={`guide-industry-pill-${ind.id}`}
-                              onClick={() => handleIndustryPick(ind.id as IndustryType)}
-                              className={`tactile-press inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4A607A] ${
-                                selected
-                                  ? 'border-[#D8C39E] bg-[#0B0E15] text-[#EDE0C8] shadow-sm'
-                                  : 'border-slate-200 bg-white text-slate-700 hover:border-[#D8C39E]/70 hover:bg-slate-50'
-                              }`}
-                            >
-                              {selected && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
-                              {ind.shortName}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    <p className="text-[11px] text-slate-600 leading-snug">
-                      <strong>{activePlanDef.name}:</strong> {activePlanDef.tagline}
-                    </p>
-                  </div>
-                )}
 
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
                   <Button

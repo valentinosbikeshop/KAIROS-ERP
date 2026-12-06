@@ -1,11 +1,10 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Select } from '@/components/ui/select';
 import {
   Dialog,
   DialogBody,
@@ -24,12 +23,15 @@ import {
   HardDrive,
   Database,
   ArrowRight,
+  ChevronDown,
+  Check,
 } from 'lucide-react';
 import { INDUSTRY_LIST } from '@/lib/industries';
 import { DEFAULT_PLANS } from '@/lib/entitlements';
 import { canCreateProject, countProjectsForQuota } from '@/lib/plan-guards';
 import { createClient } from '@/lib/supabase/client';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
+import { formatCLP } from '@/lib/utils';
 import {
   LOCAL_DEMO_CONSENT_KEY,
   disableLocalDemoMode,
@@ -65,6 +67,9 @@ export function DemoBanner({
   const [stats, setStats] = useState(() => getLocalDemoStats());
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [resetMessage, setResetMessage] = useState<string | null>(null);
+  const [openMenu, setOpenMenu] = useState<'plan' | 'industry' | null>(null);
+  const [tourStep1Active, setTourStep1Active] = useState(false);
+  const bannerRef = useRef<HTMLDivElement>(null);
 
   const planCatalog = plans.length > 0 ? plans : DEFAULT_PLANS;
   const activeTier: DemoPlanTier =
@@ -133,6 +138,26 @@ export function DemoBanner({
     };
   }, [refreshStats]);
 
+  // Escucha Paso 1 de Guía Demo para desplegar automáticamente la lista superior de Planes
+  useEffect(() => {
+    const onStep1 = (e: Event) => {
+      const active = Boolean((e as CustomEvent<{ active?: boolean }>).detail?.active);
+      setTourStep1Active(active);
+      setOpenMenu(active ? 'plan' : null);
+    };
+    const onOutsideClick = (e: MouseEvent) => {
+      if (bannerRef.current && !bannerRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    window.addEventListener('figura:demo-step1-active', onStep1);
+    document.addEventListener('mousedown', onOutsideClick);
+    return () => {
+      window.removeEventListener('figura:demo-step1-active', onStep1);
+      document.removeEventListener('mousedown', onOutsideClick);
+    };
+  }, []);
+
   const handleAcceptCache = () => {
     try {
       localStorage.setItem(LOCAL_DEMO_CONSENT_KEY, 'accepted');
@@ -171,13 +196,22 @@ export function DemoBanner({
     window.location.href = '/';
   };
 
+  const demoPlans = planCatalog.filter((p) => (p.id as string) !== 'custom');
+  const activePlanObj = demoPlans.find((p) => p.id === activeTier) || demoPlans[0];
+  const activeIndustryKey = (entitlements.industryType || stats.industryType) as IndustryType;
+  const activeIndustryObj =
+    INDUSTRY_LIST.find((ind) => ind.id === activeIndustryKey) || INDUSTRY_LIST[0];
+
   return (
     <>
       <div
+        ref={bannerRef}
         role="region"
         data-tour-id="demo-banner"
         aria-label="Barra de sesión de prueba en caché local"
-        className="bg-white/80 backdrop-blur-2xl text-foreground border-b border-slate-200/80 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-2xs"
+        className={`relative bg-white/90 backdrop-blur-2xl text-foreground border-b border-slate-200/80 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-2xs ${
+          tourStep1Active || openMenu ? 'z-[102]' : 'z-30'
+        }`}
       >
         <div className="flex flex-wrap items-center gap-2.5 text-xs">
           <Badge className="bg-[#467366]/15 text-[#2E5248] border border-[#467366]/30 font-semibold tracking-wide uppercase px-2.5 py-0.5 flex items-center gap-1.5">
@@ -185,32 +219,133 @@ export function DemoBanner({
             Modo Demo
           </Badge>
 
-          <div className="w-44 sm:w-52" data-tour-id="demo-plan-switcher">
-            <Select
+          {/* Selector desplegable de Plan en barra superior */}
+          <div className="relative w-44 sm:w-52" data-tour-id="demo-plan-switcher">
+            <select
               aria-label="Cambiar plan en modo demo"
+              tabIndex={-1}
               value={activeTier}
               onChange={(e) => handlePlanChange(e.target.value as DemoPlanTier)}
-              options={planCatalog
-                .filter((p) => (p.id as string) !== 'custom')
-                .map((p) => ({
-                  value: p.id,
-                  label: `Plan: ${p.name}`,
-                }))}
-              className="h-8 text-xs font-medium bg-white/90"
-            />
+              className="sr-only"
+            >
+              {demoPlans.map((p) => (
+                <option key={p.id} value={p.id}>
+                  Plan: {p.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              aria-expanded={openMenu === 'plan'}
+              onClick={() => setOpenMenu((prev) => (prev === 'plan' ? null : 'plan'))}
+              className={`flex h-8 w-full items-center justify-between rounded-md border px-3 text-xs font-medium transition-colors ${
+                openMenu === 'plan'
+                  ? 'border-[#0B0E15] bg-[#0B0E15] text-[#EDE0C8] shadow-sm'
+                  : 'border-input bg-white/95 text-foreground hover:bg-slate-50'
+              }`}
+            >
+              <span className="truncate">Plan: {activePlanObj?.name}</span>
+              <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${openMenu === 'plan' ? 'rotate-180' : ''}`} />
+            </button>
+            {openMenu === 'plan' && (
+              <div
+                data-testid="demo-plan-dropdown"
+                className="absolute left-0 top-full mt-1.5 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl z-[105] space-y-1"
+              >
+                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Elija Plan a Evaluar
+                </div>
+                {demoPlans.map((p) => {
+                  const selected = p.id === activeTier;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        handlePlanChange(p.id as DemoPlanTier);
+                        setOpenMenu(tourStep1Active ? 'industry' : null);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
+                        selected
+                          ? 'bg-[#0B0E15] text-[#EDE0C8] font-semibold'
+                          : 'text-slate-800 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 truncate">
+                        {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[#D8C39E]" />}
+                        <span className="truncate">{p.name}</span>
+                      </span>
+                      <span className={`tabular-nums text-[11px] ${selected ? 'text-[#D8C39E]' : 'text-slate-500'}`}>
+                        {p.price_clp === 0 ? '$0' : formatCLP(p.price_clp)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          <div className="w-48 sm:w-56" data-tour-id="demo-industry-switcher">
-            <Select
+          {/* Selector desplegable de Rubro en barra superior */}
+          <div className="relative w-48 sm:w-56" data-tour-id="demo-industry-switcher">
+            <select
               aria-label="Cambiar rubro en modo demo"
-              value={entitlements.industryType || stats.industryType}
+              tabIndex={-1}
+              value={activeIndustryKey}
               onChange={(e) => handleIndustryChange(e.target.value as IndustryType)}
-              options={INDUSTRY_LIST.map((ind) => ({
-                value: ind.id,
-                label: `Rubro: ${ind.shortName}`,
-              }))}
-              className="h-8 text-xs font-medium bg-white/90"
-            />
+              className="sr-only"
+            >
+              {INDUSTRY_LIST.map((ind) => (
+                <option key={ind.id} value={ind.id}>
+                  Rubro: {ind.shortName}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              aria-expanded={openMenu === 'industry'}
+              onClick={() => setOpenMenu((prev) => (prev === 'industry' ? null : 'industry'))}
+              className={`flex h-8 w-full items-center justify-between rounded-md border px-3 text-xs font-medium transition-colors ${
+                openMenu === 'industry'
+                  ? 'border-[#0B0E15] bg-[#0B0E15] text-[#EDE0C8] shadow-sm'
+                  : 'border-input bg-white/95 text-foreground hover:bg-slate-50'
+              }`}
+            >
+              <span className="truncate">Rubro: {activeIndustryObj?.shortName}</span>
+              <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${openMenu === 'industry' ? 'rotate-180' : ''}`} />
+            </button>
+            {openMenu === 'industry' && (
+              <div
+                data-testid="demo-industry-dropdown"
+                className="absolute left-0 top-full mt-1.5 w-72 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl z-[105] space-y-0.5"
+              >
+                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Elija Rubro en Chile
+                </div>
+                {INDUSTRY_LIST.map((ind) => {
+                  const selected = ind.id === activeIndustryKey;
+                  return (
+                    <button
+                      key={ind.id}
+                      type="button"
+                      onClick={() => {
+                        handleIndustryChange(ind.id as IndustryType);
+                        setOpenMenu(null);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
+                        selected
+                          ? 'bg-[#0B0E15] text-[#EDE0C8] font-semibold'
+                          : 'text-slate-800 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 truncate">
+                        {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[#D8C39E]" />}
+                        <span className="truncate">{ind.shortName}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <span className="hidden xl:inline-flex items-center gap-2 rounded-lg bg-slate-100/80 border border-slate-200/80 px-2.5 py-1 text-[11px] font-medium text-muted-foreground tabular-nums">

@@ -1,4 +1,4 @@
-import { DEFAULT_UF_RATE_CLP, DUO_ORG_SLUG } from './constants';
+import { DEFAULT_UF_RATE_CLP, DUO_ORG_SLUG, FIGURA_HQ_ORG_SLUG } from './constants';
 import type {
   ModuleKey,
   Organization,
@@ -430,7 +430,12 @@ export function isFounderOrg(org?: Pick<Organization, 'slug'> | Partial<Organiza
 
 export function isDuoProducciones(org?: Partial<Organization> | null): boolean {
   if (!org) return false;
-  return org.slug === DUO_ORG_SLUG || Boolean(org.is_exempt) || Boolean(org.bank_info?.__saas_config?.is_exempt);
+  return (
+    org.slug === FIGURA_HQ_ORG_SLUG ||
+    org.slug === DUO_ORG_SLUG ||
+    Boolean(org.is_exempt) ||
+    Boolean(org.bank_info?.__saas_config?.is_exempt)
+  );
 }
 
 /**

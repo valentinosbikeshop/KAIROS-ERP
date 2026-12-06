@@ -17,6 +17,7 @@ import {
 } from '@/lib/saas-storage';
 import { getIndustryBlueprint } from '@/lib/industries';
 import { getNextSantiagoMonthStartIso } from '@/lib/santiago-date';
+import { recordAiUsageTelemetry } from '@/lib/saas-hq-storage';
 import type { MasterCost, Organization } from '@/types/database';
 
 /**
@@ -253,6 +254,7 @@ export async function executeGeminiWithCascade(params: {
   responseSchema?: unknown;
   thinkingLevelOverride?: ThinkingLevel;
   routeLabel: string;
+  organizationId?: string | null;
   validateResponse?: (text: string) => void;
 }): Promise<{ text: string; modelUsed: string }> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -322,6 +324,13 @@ export async function executeGeminiWithCascade(params: {
           console.info(
             `[AI_USAGE] route=${params.routeLabel} task=${params.task} model=${model} in=${usage.promptTokenCount ?? 0} out=${usage.candidatesTokenCount ?? 0} think=${usage.thoughtsTokenCount ?? 0} cached=${usage.cachedContentTokenCount ?? 0}`
           );
+          void recordAiUsageTelemetry({
+            organizationId: params.organizationId ?? null,
+            taskKey: params.task,
+            model,
+            promptTokens: usage.promptTokenCount ?? 0,
+            outputTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
+          });
         }
 
         return { text, modelUsed: model };

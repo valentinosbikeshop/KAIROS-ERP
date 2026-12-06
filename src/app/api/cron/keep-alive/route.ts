@@ -3,6 +3,22 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { cleanupStaleDemoData } from '@/lib/demo-seed';
+import { getDailyFxRates } from '@/lib/fx-rates';
+import { diffSantiagoDays, getSantiagoDateParts, getSantiagoDateString } from '@/lib/santiago-date';
+import {
+  computeChronologicalF29Ledger,
+  getPreviousPeriodYm,
+  getSantiagoPeriodYm,
+} from '@/lib/saas-finance-engine';
+import {
+  accrueDueRecurringVendorsForMonth,
+  appendAutomationLog,
+  getSaasHqState,
+  upsertTaxPeriodMeta,
+} from '@/lib/saas-hq-storage';
+import { sendF29ReminderEmail, sendTenantRenewalReminderEmail } from '@/lib/autonomous-mailer';
+import { hydrateOrganizationSaas } from '@/lib/saas-storage';
+import { DEFAULT_PLANS } from '@/lib/entitlements';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -46,9 +62,12 @@ export async function GET(req: Request) {
       return NextResponse.json({ status: 'error', message: 'Error de conexión con base de datos.' }, { status: 500 });
     }
 
-    // Limpieza automática de datos de prueba antiguos (>24h) si service role está disponible
+    // Limpieza automática de datos de prueba antiguos (>24h) + Orquestación Autónoma FIGURA HQ
     let demoCleaned = false;
     let expiredSubscriptionsMarked = 0;
+    let accruedVendorsCount = 0;
+    let f29ReminderSent = false;
+    let renewalRemindersSent = 0;
     if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
       try {
         const admin = createAdminClient();
@@ -73,6 +92,90 @@ export async function GET(req: Request) {
             .in('id', ids);
           expiredSubscriptionsMarked = ids.length;
         }
+
+        // Orquestación Autónoma FIGURA HQ: devengo OPEX, alertas F29 (12/18/20) y cobranza D-5/D-1
+        const now = new Date();
+        const santiagoParts = getSantiagoDateParts(now);
+        const santiagoToday = getSantiagoDateString(now);
+        const currentPeriodYm = getSantiagoPeriodYm(now);
+        const prevPeriodYm = getPreviousPeriodYm(currentPeriodYm);
+        const fx = await getDailyFxRates();
+
+        accruedVendorsCount = await accrueDueRecurringVendorsForMonth(
+          currentPeriodYm,
+          santiagoParts.day,
+          fx.usdClp
+        );
+
+        if ([12, 18, 20].includes(santiagoParts.day)) {
+          const [hqState, paymentsRes] = await Promise.all([
+            getSaasHqState(),
+            admin.from('billing_payments').select('id, organization_id, amount_clp, paid_at, created_at, status'),
+          ]);
+          const prevMeta = hqState.taxPeriods.find((t) => t.period_ym === prevPeriodYm);
+          const alreadySentToday =
+            prevMeta?.last_reminder_sent_at &&
+            getSantiagoDateString(prevMeta.last_reminder_sent_at) === santiagoToday;
+
+          if (prevMeta?.status !== 'paid' && !alreadySentToday) {
+            const periods = Array.from(
+              new Set([
+                prevPeriodYm,
+                currentPeriodYm,
+                ...hqState.expenses.map((e) => e.period_ym),
+              ])
+            ).sort();
+            const f29Ledger = computeChronologicalF29Ledger({
+              periodYms: periods,
+              revenues: (paymentsRes.data || []) as any[],
+              expenses: hqState.expenses,
+              taxPeriodsMeta: hqState.taxPeriods,
+              dteQueue: hqState.dteQueue,
+            });
+            const prevSummary = f29Ledger.find((p) => p.periodYm === prevPeriodYm);
+            if (prevSummary) {
+              await sendF29ReminderEmail(prevSummary, santiagoParts.day);
+              await upsertTaxPeriodMeta(prevPeriodYm, {
+                last_reminder_sent_at: now.toISOString(),
+              });
+              f29ReminderSent = true;
+            }
+          }
+        }
+
+        // Recordatorios de renovación D-5 y D-1 para clientes pagados activos
+        const { data: activePaidOrgs } = await admin
+          .from('organizations')
+          .select('*')
+          .eq('is_exempt', false)
+          .eq('is_demo', false);
+
+        const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://app.figura.cl';
+        for (const rawOrg of activePaidOrgs || []) {
+          const org = hydrateOrganizationSaas(rawOrg as any);
+          if (!org || org.subscription_status !== 'active' || org.subscription_tier === 'free') continue;
+          if (!org.current_period_end || !org.contact_email) continue;
+          const daysLeft = diffSantiagoDays(org.current_period_end, now);
+          if (daysLeft === 5 || daysLeft === 1) {
+            const tierName =
+              DEFAULT_PLANS.find((p) => p.id === org.subscription_tier)?.name ||
+              String(org.subscription_tier);
+            await sendTenantRenewalReminderEmail({
+              to: org.contact_email,
+              orgName: org.name,
+              tierName,
+              daysRemaining: daysLeft,
+              siteUrl,
+            });
+            renewalRemindersSent += 1;
+          }
+        }
+
+        await appendAutomationLog({
+          job_type: 'daily_cron_heartbeat',
+          status: 'sent',
+          summary: `Cron diario OK: devengos=${accruedVendorsCount}, softLocks=${expiredSubscriptionsMarked}, f29Alert=${f29ReminderSent}, cobranza=${renewalRemindersSent}`,
+        });
       } catch (cleanupErr) {
         console.warn('Advertencia en mantenimiento automático cron:', cleanupErr);
       }
@@ -84,7 +187,10 @@ export async function GET(req: Request) {
       recordFound: !!data && data.length > 0,
       demoCleaned,
       expiredSubscriptionsMarked,
-      message: 'Supabase mantenido activo exitosamente.',
+      accruedVendorsCount,
+      f29ReminderSent,
+      renewalRemindersSent,
+      message: 'Supabase mantenido activo y automatización FIGURA HQ ejecutada.',
     });
   } catch (err: any) {
     console.error('Excepción en keep-alive:', err);

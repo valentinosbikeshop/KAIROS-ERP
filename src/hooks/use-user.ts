@@ -3,9 +3,12 @@
 import { useSyncExternalStore } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import {
+  LOCAL_DEMO_EMAIL,
+  disableLocalDemoMode,
   getLocalDemoSessionSnapshot,
   isLocalDemoModeClient,
 } from '@/lib/supabase/local-demo-client';
+import { DEMO_USER_EMAIL, SUPER_ADMIN_EMAIL } from '@/lib/constants';
 import type { Organization, Profile, ProfileRole } from '@/types';
 import { hydrateOrganizationSaas } from '@/lib/saas-storage-client';
 
@@ -47,6 +50,7 @@ const AUTH_ISOLATED_PREFIXES = [
   '/mfa-challenge',
   '/onboarding',
   '/governance',
+  '/saas-hq',
   '/billing',
   '/security',
 ];
@@ -101,6 +105,10 @@ async function refreshUser() {
     let nextOrg: Organization | null = null;
 
     if (user) {
+      const userEmailLower = (user.email || '').toLowerCase();
+      if (userEmailLower && userEmailLower !== DEMO_USER_EMAIL.toLowerCase()) {
+        disableLocalDemoMode();
+      }
       const { data: profileData } = await supabase
         .from('profiles')
         .select('*')
@@ -256,8 +264,15 @@ export function useUser() {
     getServerSnapshot
   );
 
-  const isSuperAdmin = Boolean(profile?.is_super_admin);
-  const isDemo = Boolean(organization?.is_demo);
+  const authEmailLower = (authUser?.email || profile?.email || '').toLowerCase();
+  const isSuperAdmin =
+    Boolean(profile?.is_super_admin) ||
+    authEmailLower === SUPER_ADMIN_EMAIL.toLowerCase();
+  const isOfficialAccount =
+    Boolean(authEmailLower) &&
+    authEmailLower !== LOCAL_DEMO_EMAIL.toLowerCase() &&
+    authEmailLower !== DEMO_USER_EMAIL.toLowerCase();
+  const isDemo = !isSuperAdmin && !isOfficialAccount && Boolean(organization?.is_demo);
   const role: ProfileRole = profile?.role || 'member';
   const isOwner = role === 'owner' || isSuperAdmin;
   const isAdmin = role === 'owner' || role === 'admin' || isSuperAdmin;

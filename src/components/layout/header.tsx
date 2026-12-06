@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useUser } from '@/hooks/use-user';
 import { createClient } from '@/lib/supabase/client';
 import { disableLocalDemoMode } from '@/lib/supabase/local-demo-client';
-import { DUO_ORG_SLUG } from '@/lib/constants';
+import { FIGURA_HQ_ORG_SLUG } from '@/lib/constants';
 import Link from 'next/link';
 import { Menu, LogOut, User, ShieldCheck, Loader2, HelpCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -33,7 +33,7 @@ export function Header({ onToggleSidebar, onSignOut }: HeaderProps) {
     if (signingOut) return;
     setSigningOut(true);
     try {
-      if (isDemo) {
+      if (isDemo && !isSuperAdmin) {
         disableLocalDemoMode();
         window.location.href = '/';
         return;
@@ -42,7 +42,7 @@ export function Header({ onToggleSidebar, onSignOut }: HeaderProps) {
         await onSignOut();
         return;
       }
-      if (isSuperAdmin && organization && organization.slug !== DUO_ORG_SLUG) {
+      if (isSuperAdmin && organization && organization.slug !== FIGURA_HQ_ORG_SLUG) {
         await fetch('/api/admin/switch-company', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -90,7 +90,7 @@ export function Header({ onToggleSidebar, onSignOut }: HeaderProps) {
               <span className="hidden sm:inline-block text-sm max-w-[200px] truncate">
                 {loading
                   ? 'Cargando...'
-                  : isDemo
+                  : isDemo && !isSuperAdmin
                   ? 'visitante@figura-sandbox.cl'
                   : (profile?.email || authUser?.email || 'Usuario')}
               </span>
@@ -103,7 +103,7 @@ export function Header({ onToggleSidebar, onSignOut }: HeaderProps) {
                 <p className="text-xs leading-none text-muted-foreground truncate">
                   {loading
                     ? 'Cargando...'
-                    : isDemo
+                    : isDemo && !isSuperAdmin
                     ? 'visitante@figura-sandbox.cl'
                     : (profile?.email || authUser?.email || 'Usuario')}
                 </p>

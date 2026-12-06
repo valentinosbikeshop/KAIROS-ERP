@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { SUPER_ADMIN_EMAIL } from '@/lib/constants';
 import { createRealClient, isSupabaseBrowserConfigured } from '@/lib/supabase/client';
 import { disableLocalDemoMode } from '@/lib/supabase/local-demo-client';
 import {
@@ -77,7 +78,11 @@ export function LoginForm() {
         }
       }
 
-      window.location.assign('/dashboard');
+      const destination =
+        email.trim().toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()
+          ? '/saas-hq'
+          : '/dashboard';
+      window.location.assign(destination);
       return;
     } catch (err: any) {
       setError(err.message || 'Error al iniciar sesión');
@@ -145,7 +150,11 @@ export function LoginForm() {
         }
       }
 
-      window.location.assign('/dashboard');
+      const destination =
+        email.trim().toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()
+          ? '/saas-hq'
+          : '/dashboard';
+      window.location.assign(destination);
       return;
     } catch (err: any) {
       setError(err.message || 'Error al validar código 2FA');

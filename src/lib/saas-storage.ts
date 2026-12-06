@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { DEFAULT_UF_RATE_CLP, DEFAULT_USD_RATE_CLP } from './constants';
 import { getNextSantiagoMonthStartIso } from './santiago-date';
+import { recordKhipuBillingAccounting } from './saas-hq-storage';
 import {
   DEFAULT_ADDONS,
   DEFAULT_PLANS,
@@ -618,6 +619,15 @@ export async function claimAndActivateBillingPayment(
       khipu_subscription_id: paymentRow.khipu_payment_id || null,
       ...annualPatch,
     });
+
+    void recordKhipuBillingAccounting(
+      {
+        ...paymentRow,
+        status: 'paid',
+        paid_at: nowIso,
+      } as BillingPayment,
+      org
+    );
 
     return { alreadyProcessed: false, periodEnd };
   }

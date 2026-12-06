@@ -71,7 +71,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { DUO_ORG_SLUG } from '@/lib/constants';
+import { DUO_ORG_SLUG, FIGURA_HQ_ORG_SLUG } from '@/lib/constants';
 
 interface CompanyRow extends Organization {
   users_count: number;
@@ -548,7 +548,7 @@ export default function GovernancePage() {
         setActionLoadingId(null);
         return;
       }
-      window.location.href = '/';
+      window.location.href = '/dashboard?workspace=1';
     } catch {
       setFeedback({ type: 'error', message: 'Error de conexión al cambiar de entorno.' });
       setActionLoadingId(null);
@@ -832,12 +832,15 @@ export default function GovernancePage() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {companies.map((company) => {
                 const isDuo = company.slug === DUO_ORG_SLUG;
+                const isHq = company.slug === FIGURA_HQ_ORG_SLUG;
                 return (
                   <Card
                     key={company.id}
                     className={`flex flex-col justify-between transition-all ${
                       company.is_demo
                         ? 'border-amber-500/40 bg-amber-500/[0.03]'
+                        : isHq
+                        ? 'border-[#D8C39E]/60 bg-[#D8C39E]/[0.05]'
                         : isDuo
                         ? 'border-primary/40 bg-primary/[0.02]'
                         : ''
@@ -868,12 +871,17 @@ export default function GovernancePage() {
                               Demo Pública
                             </Badge>
                           )}
-                          {isDuo && (
-                            <Badge className="bg-primary/15 text-primary border-primary/30">
-                              Casa Matriz
+                          {isHq && (
+                            <Badge className="bg-[#0B0E15] text-[#EDE0C8] border-[#D8C39E]/40">
+                              Hogar Super Admin
                             </Badge>
                           )}
-                          {!company.is_demo && !isDuo && (
+                          {isDuo && (
+                            <Badge className="bg-primary/15 text-primary border-primary/30">
+                              Partner Exento (Asesoría)
+                            </Badge>
+                          )}
+                          {!company.is_demo && !isDuo && !isHq && (
                             <Badge variant={company.is_active ? 'outline' : 'destructive'}>
                               {company.is_active ? 'Activa' : 'Suspendida'}
                             </Badge>
@@ -921,7 +929,17 @@ export default function GovernancePage() {
                       )}
 
                       <div className="pt-2 border-t space-y-2">
-                        {organization?.id === company.id ? (
+                        {company.is_demo ? (
+                          <a
+                            href="/demo"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center justify-center w-full gap-2 h-9 px-3 rounded-md text-xs bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold transition-colors"
+                          >
+                            <LogIn className="h-3.5 w-3.5" />
+                            Abrir Sandbox Demo (Aislado)
+                          </a>
+                        ) : organization?.id === company.id ? (
                           <div className="text-center py-1 text-xs font-semibold text-emerald-600 bg-emerald-500/10 border border-emerald-500/20 rounded-md">
                             Entorno Visualizado Actualmente
                           </div>
@@ -930,18 +948,14 @@ export default function GovernancePage() {
                             size="sm"
                             onClick={() => handleSwitchCompany(company.id)}
                             disabled={actionLoadingId === `switch-${company.id}`}
-                            className={`w-full gap-2 ${
-                              company.is_demo
-                                ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold'
-                                : ''
-                            }`}
+                            className="w-full gap-2"
                           >
                             {actionLoadingId === `switch-${company.id}` ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             ) : (
                               <LogIn className="h-3.5 w-3.5" />
                             )}
-                            {company.is_demo ? 'Entrar a Cuenta Demo' : 'Entrar / Inspeccionar'}
+                            Observar / Asesorar Entorno
                           </Button>
                         )}
 
@@ -972,7 +986,7 @@ export default function GovernancePage() {
                                 <Paintbrush className="h-3.5 w-3.5" />
                                 Marca / Políticas
                               </Button>
-                              {!isDuo && (
+                              {!isDuo && !isHq && (
                                 <Button
                                   variant={company.is_active ? 'outline' : 'default'}
                                   size="sm"

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { FiguraLogo, CompanyLogoMark } from '@/components/ui/figura-logo';
 import { Button } from '@/components/ui/button';
-import { Building2, CreditCard, Lock, LogOut } from 'lucide-react';
+import { Building2, CreditCard, Crown, Lock, LogOut, Shield } from 'lucide-react';
 import { navLinks, adminLinks } from './nav-links';
 import { canUseAnalytics, canUseTreasury } from '@/lib/plan-guards';
 import { can } from '@/lib/rbac';
@@ -92,6 +92,44 @@ export function Sidebar({
       </div>
 
       <div className="flex-1 overflow-y-auto py-4 custom-scrollbar">
+        {!isDemo && isSuperAdmin && (
+          <div className="mb-5 px-3.5">
+            <h4 className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#8C6F42]">
+              Centro de Comando SaaS
+            </h4>
+            <nav className="space-y-1">
+              <Link
+                href="/saas-hq"
+                className={cn(
+                  'relative flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 tactile-press',
+                  pathname.startsWith('/saas-hq')
+                    ? 'bg-[#0B0E15] text-[#EDE0C8] font-semibold shadow-sm border border-[#D8C39E]/40'
+                    : 'text-foreground/90 bg-[#D8C39E]/12 border border-[#D8C39E]/30 hover:bg-[#D8C39E]/20'
+                )}
+              >
+                <span className="flex items-center gap-2.5 truncate">
+                  <Crown className={cn('h-4 w-4 shrink-0', pathname.startsWith('/saas-hq') ? 'text-[#D8C39E]' : 'text-[#8C6F42]')} />
+                  <span className="truncate">FIGURA HQ · Finanzas</span>
+                </span>
+                <span className="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-[#D8C39E]/20 text-[#8C6F42] shrink-0">
+                  SpA
+                </span>
+              </Link>
+              <Link
+                href="/governance"
+                className={cn(
+                  'relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all duration-200 tactile-press',
+                  pathname.startsWith('/governance')
+                    ? 'bg-white/90 text-foreground font-semibold shadow-2xs border border-slate-200/80'
+                    : 'text-muted-foreground hover:bg-white/60 hover:text-foreground'
+                )}
+              >
+                <Shield className={cn('h-4 w-4 shrink-0', pathname.startsWith('/governance') && 'text-[#4A607A]')} />
+                <span className="truncate">Gobernanza &amp; Clientes</span>
+              </Link>
+            </nav>
+          </div>
+        )}
         <nav className="px-3.5 space-y-1" data-tour-id="sidebar-nav">
           {navLinks.map((link) => {
             const isSpecialty = link.href === '/especialidad';

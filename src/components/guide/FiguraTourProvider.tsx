@@ -307,9 +307,9 @@ export function FiguraTourProvider({
           ? {
               id: 'welcome-ebitda',
               targetSelector: '[data-tour-id="demo-banner"]',
-              title: `Paso 1 · Elija Plan y Rubro (${indName})`,
+              title: `Paso 1 · Elija Plan y Rubro arriba (${indName})`,
               message:
-                'Seleccione el plan que desea evaluar (Semilla, Esencial, Crecimiento IA o Escala) y su rubro en Chile para probar límites y módulos reales en vivo.',
+                'Seleccione directamente desde las listas desplegadas en la barra superior el Plan y Rubro que desea evaluar en vivo.',
               placement: 'bottom',
               isDemoSetupStep: true,
             }
@@ -459,6 +459,19 @@ export function FiguraTourProvider({
   }, [centerCurrentTarget]);
 
   const currentStepId = currentStep?.id ?? null;
+  const isDemoSetupActive = Boolean(
+    isDemo && isActive && !isCelebrating && currentStep?.isDemoSetupStep
+  );
+
+  // Notifica a DemoBanner para desplegar automáticamente las listas de la barra superior en Paso 1
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(
+      new CustomEvent('figura:demo-step1-active', {
+        detail: { active: isDemoSetupActive },
+      })
+    );
+  }, [isDemoSetupActive]);
 
   // Centrar SOLO cuando cambia: tour activo, ruta o paso actual.
   useEffect(() => {

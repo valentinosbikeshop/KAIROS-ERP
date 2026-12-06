@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@supabase/ssr';
 import type { NextRequest } from 'next/server';
+import { DEMO_USER_EMAIL, FIGURA_HQ_ORG_SLUG, SUPER_ADMIN_EMAIL } from '@/lib/constants';
 import { EMAIL_MFA_COOKIE_NAME, verifyEmailMfaCookie } from '@/lib/mfa-email-token';
 import { DEFAULT_PLANS } from '@/lib/entitlements';
 import { getNextSantiagoMonthStartIso } from '@/lib/santiago-date';
@@ -183,6 +184,79 @@ export function createAdminClient() {
     },
   });
 }
+
+/**
+ * Garantiza que exista la organización hogar del Super Admin ("FIGURA SpA", slug: figura-hq)
+ * y la retorna. 100% idempotente.
+ */
+export async function ensureFiguraHqOrganization(
+  adminClient?: ReturnType<typeof createAdminClient>
+): Promise<Organization | null> {
+  const admin = adminClient || createAdminClient();
+  const { data: existing } = await admin
+    .from('organizations')
+    .select('*')
+    .eq('slug', FIGURA_HQ_ORG_SLUG)
+    .maybeSingle();
+
+  if (existing) {
+    return existing as Organization;
+  }
+
+  const { data: created, error } = await admin
+    .from('organizations')
+    .insert({
+      name: 'FIGURA SpA',
+      slug: FIGURA_HQ_ORG_SLUG,
+      invite_code: 'FIGURA-HQ-2026',
+      legal_name: 'FIGURA SpA',
+      subtitle: 'ARQUITECTURA FINANCIERA SAAS · CENTRO DE COMANDO',
+      location: 'Santiago, Chile',
+      contact_email: SUPER_ADMIN_EMAIL,
+      is_demo: false,
+      is_active: true,
+      is_exempt: true,
+      industry_type: 'consultoria_juridico',
+      theme_preset: 'obsidian_gold',
+      operation_mode: 'project',
+      onboarding_completed: true,
+      subscription_tier: 'scale',
+      subscription_status: 'active',
+      tax_regime: 'afecto_iva',
+      bank_info: {
+        __saas_config: {
+          industry_type: 'consultoria_juridico',
+          theme_preset: 'obsidian_gold',
+          operation_mode: 'project',
+          onboarding_completed: true,
+          is_exempt: true,
+          subscription_tier: 'scale',
+          subscription_status: 'active',
+          selected_modules: [
+            'mod_unlimited_projects',
+            'mod_pdf_quotes',
+            'mod_transactions_sii',
+            'mod_consolidation_retail',
+            'mod_ai_suite',
+            'mod_analytics_excel',
+            'mod_team_branding',
+          ],
+          tax_regime: 'afecto_iva',
+          min_margin_pct: 20,
+        },
+      },
+    } as any)
+    .select('*')
+    .single();
+
+  if (error) {
+    console.error('Error creating FIGURA HQ organization:', error);
+    return null;
+  }
+  return created as Organization;
+}
+
+export { DEMO_USER_EMAIL };
 
 export interface AuthenticatedContext {
   userId: string;

@@ -126,6 +126,7 @@ const AUTH_ISOLATED_PATH_PREFIXES = [
   '/mfa-challenge',
   '/onboarding',
   '/governance',
+  '/saas-hq',
   '/billing',
   '/security',
 ];

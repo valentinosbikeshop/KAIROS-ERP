@@ -22,8 +22,8 @@ import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import { createClient } from '@/lib/supabase/client';
 import { disableLocalDemoMode } from '@/lib/supabase/local-demo-client';
 import { canCreateProject, countProjectsForQuota } from '@/lib/plan-guards';
-import { DUO_ORG_SLUG } from '@/lib/constants';
-import { Loader2, Eye, ArrowLeft, Shield } from 'lucide-react';
+import { FIGURA_HQ_ORG_SLUG } from '@/lib/constants';
+import { Loader2, Eye, ArrowLeft, Shield, Crown } from 'lucide-react';
 
 export default function DashboardLayout({
   children,
@@ -81,7 +81,7 @@ export default function DashboardLayout({
       return;
     }
     try {
-      if (isSuperAdmin && organization && organization.slug !== DUO_ORG_SLUG) {
+      if (isSuperAdmin && organization && organization.slug !== FIGURA_HQ_ORG_SLUG) {
         await fetch('/api/admin/switch-company', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -104,7 +104,7 @@ export default function DashboardLayout({
         body: JSON.stringify({ returnHome: true }),
       });
       if (res.ok) {
-        window.location.href = '/governance';
+        window.location.href = '/saas-hq';
       } else {
         setReturningHome(false);
       }
@@ -178,18 +178,24 @@ export default function DashboardLayout({
             costCount={quotaCounts.costCount}
           />
         )}
-        {isSuperAdmin && organization && !isDemo && organization.slug !== DUO_ORG_SLUG && (
+        {isSuperAdmin && organization && organization.slug !== FIGURA_HQ_ORG_SLUG && (
           <div className="bg-slate-900 text-slate-100 border-b border-indigo-500/30 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2">
               <Badge className="bg-indigo-500 text-white border-0 gap-1">
                 <Eye className="h-3 w-3" />
-                Modo Supervisión Super Admin
+                Modo Observación / Asesoría Super Admin
               </Badge>
               <span className="text-slate-300">
-                Visualizando el entorno privado de <strong className="text-white">{organization.name}</strong>
+                Visualizando el entorno externo de <strong className="text-white">{organization.name}</strong>
               </span>
             </div>
             <div className="flex items-center gap-2">
+              <Link href="/saas-hq">
+                <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs text-slate-300 hover:text-white hover:bg-slate-800">
+                  <Crown className="h-3.5 w-3.5 text-amber-400" />
+                  FIGURA HQ
+                </Button>
+              </Link>
               <Link href="/governance">
                 <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs text-slate-300 hover:text-white hover:bg-slate-800">
                   <Shield className="h-3.5 w-3.5" />
@@ -204,7 +210,7 @@ export default function DashboardLayout({
                 className="h-7 gap-1.5 text-xs bg-amber-400 text-slate-950 hover:bg-amber-300 font-semibold"
               >
                 {returningHome ? <Loader2 className="h-3 w-3 animate-spin" /> : <ArrowLeft className="h-3 w-3" />}
-                Volver a DUO Producciones
+                Volver a FIGURA HQ
               </Button>
             </div>
           </div>
