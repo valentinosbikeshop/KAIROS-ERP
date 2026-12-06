@@ -97,8 +97,8 @@ function RubrosContent({ initialIndustry }: { initialIndustry: IndustryType }) {
       num: '03',
       route: '/events',
       name: blueprint.terminology.projectPlural,
-      context: `Cotizador PDF & Portal /q`,
-      description: `Presupuestos comerciales con plantillas Express del rubro, PDF ejecutivo con datos bancarios y enlace web /q para aceptación formal de ${blueprint.terminology.clientLabel.toLowerCase()}.`,
+      context: `PDF con Logo, Radar /q & Orden Terreno`,
+      description: `Propuestas PDF con su logo desde Esencial, memoria comercial de ${blueprint.terminology.clientLabel.toLowerCase()}, envío WhatsApp B2B, radar de apertura en /q y Orden Operativa en PDF sin precios para terreno.`,
       icon: FolderKanban,
     },
     {
@@ -241,6 +241,14 @@ function RubrosContent({ initialIndustry }: { initialIndustry: IndustryType }) {
                 </h2>
                 <p className={cn('text-sm leading-relaxed', isDark ? 'text-[#A3AFC2]' : 'text-slate-600')}>
                   {blueprint.tagline} {blueprint.ownerPainPoint}
+                </p>
+                <p
+                  className={cn(
+                    'text-xs font-semibold pt-1',
+                    isDark ? 'text-[#7FD3B6]' : 'text-[#245A4C]'
+                  )}
+                >
+                  ✓ Incluye conexión 1-clic desde su 6° módulo especialista hacia Presupuesto Oficial + Orden de Terreno sin precios.
                 </p>
               </div>
 

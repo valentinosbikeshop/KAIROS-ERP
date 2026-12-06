@@ -36,7 +36,9 @@ function clearDemoCookies(response: NextResponse) {
 
 function redirectWithCookies(url: URL, source: NextResponse): NextResponse {
   const redirect = NextResponse.redirect(url);
-  source.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+  if (typeof source?.cookies?.getAll === 'function') {
+    source.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+  }
   return redirect;
 }
 

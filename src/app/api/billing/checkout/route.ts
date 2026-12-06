@@ -179,7 +179,7 @@ export async function POST(req: NextRequest) {
     const nextUfBaseline = shouldResetAnnualCycle
       ? currentUfRate
       : (hydratedOrg.subscription_uf_baseline as number);
-    const nextLockedPriceClp = amountClp;
+    const nextLockedPriceClp = isAnnualCycle ? null : amountClp;
 
     const planName =
       tier === 'custom'

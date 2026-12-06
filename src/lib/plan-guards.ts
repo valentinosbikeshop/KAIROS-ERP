@@ -97,6 +97,19 @@ export function canUseAnalytics(entitlements: ResolvedEntitlements): boolean {
 }
 
 /**
+ * Conciliador de Cartola Bancaria y RCV SII es diferencial de `growth`+ (`mod_analytics_excel`).
+ */
+export function canUseBankRcvReconciler(entitlements: ResolvedEntitlements): boolean {
+  if (entitlements.isExempt) return true;
+  if (entitlements.isExpiredLock) return false;
+  return (
+    canUseModule(entitlements, 'mod_analytics_excel') ||
+    entitlements.effectiveTier === 'growth' ||
+    entitlements.effectiveTier === 'scale'
+  );
+}
+
+/**
  * Exportación de libro Excel contable y F29 depende de `mod_analytics_excel` (Growth+).
  */
 export function canExportExcelF29(entitlements: ResolvedEntitlements): boolean {

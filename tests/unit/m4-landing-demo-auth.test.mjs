@@ -315,7 +315,8 @@ test('plan-guards brandingCapabilities y canCreateProject respetan los 4 planes 
   });
   const essentialCaps = brandingCapabilities(demoEssential);
   assert.equal(essentialCaps.bankInfo, true);
-  assert.equal(essentialCaps.logo, false);
+  assert.equal(essentialCaps.logo, true);
+  assert.equal(essentialCaps.portalLogo, false);
   assert.equal(essentialCaps.whiteLabel, false);
 
   const demoGrowth = resolveOrgEntitlements({
@@ -327,6 +328,7 @@ test('plan-guards brandingCapabilities y canCreateProject respetan los 4 planes 
   const growthCaps = brandingCapabilities(demoGrowth);
   assert.equal(growthCaps.bankInfo, true);
   assert.equal(growthCaps.logo, true);
+  assert.equal(growthCaps.portalLogo, true);
   assert.equal(growthCaps.whiteLabel, false);
   assert.equal(growthCaps.customLegalFooter, false);
 

@@ -78,9 +78,9 @@ const INDUSTRY_ROI_BENCHMARKS: Record<string, string> = {
   marketing_audiovisual:
     'ROI inmediato: cobrando 1 sola ronda extra de edición (scope-creep) o separando pauta pass-through paga el plan.',
   construccion_arquitectura:
-    'ROI inmediato: evitando 1 error de IVA Crédito (/ 1,19) en $450.000 de materiales recupera la mensualidad completa.',
+    'ROI inmediato: evitando 1 error de IVA Crédito (/ 1,19) en $600.000 de materiales recupera $95.798, superando la mensualidad completa.',
   catering_foodservice:
-    'ROI inmediato: controlando 2,5% de merma bruto-a-cocido en un contrato de 400 raciones financia toda la suscripción.',
+    'ROI inmediato: controlando 2,5% de merma bruto-a-cocido en un contrato de 800 raciones recupera ~$84.000 y financia toda la suscripción.',
   ferias_stands_b2b:
     'ROI inmediato: detectando a tiempo 1 recargo eléctrico o cuadrilla nocturna en montaje protege más de $180.000.',
   maestranza_muebles:
@@ -88,7 +88,7 @@ const INDUSTRY_ROI_BENCHMARKS: Record<string, string> = {
   ingenieria_hvac:
     'ROI inmediato: 1 contrato preventivo SLA trimestral bien costeado con protocolo vacío/N2 cubre todo el año.',
   consultoria_juridico:
-    'ROI inmediato: facturando 1,2 UF de horas fuera de bolsa mensual (burn-rate) financia el 100% del plan.',
+    'ROI inmediato: facturando 2,2 UF de horas fuera de bolsa mensual (burn-rate) recupera ~$91.000 y financia el 100% del plan.',
   turismo_mice:
     'ROI inmediato: prorrateando 1 Tour Leader liberado y liquidando exención USD sin errores recupera el plan en 1 grupo.',
 };
@@ -123,6 +123,7 @@ interface PlansMatrixProps {
   addons: SubscriptionAddon[];
   currentTier?: SubscriptionTier;
   preselectedTier?: SubscriptionTier;
+  initialBillingCycle?: BillingCycle;
   currentModules?: ModuleKey[];
   industry?: IndustryBlueprint;
   industryName?: string;
@@ -144,6 +145,7 @@ export function PlansMatrix({
   addons,
   currentTier,
   preselectedTier,
+  initialBillingCycle = 'monthly',
   currentModules = [],
   industry,
   industryName,
@@ -155,13 +157,17 @@ export function PlansMatrix({
   loadingTier = null,
 }: PlansMatrixProps) {
   const [selectedModules, setSelectedModules] = useState<ModuleKey[]>(currentModules);
-  const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>(initialBillingCycle);
   const [detailPlan, setDetailPlan] = useState<SubscriptionPlan | null>(null);
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [visibleCount, setVisibleCount] = useState(3);
   const isObsidian = surface === 'obsidian';
   const isAnnual = billingCycle === 'annual';
   const touchStartX = useRef<number | null>(null);
+
+  useEffect(() => {
+    setBillingCycle(initialBillingCycle);
+  }, [initialBillingCycle]);
 
   useEffect(() => {
     const updateVisible = () => {
@@ -223,28 +229,154 @@ export function PlansMatrix({
     [plans]
   );
 
-  const customExceedsScale =
-    Boolean(scalePlan && scalePlan.price_clp > 0 && customTotalClp > scalePlan.price_clp);
-  const customExceedsRecommended =
-    Boolean(
-      !customExceedsScale &&
-        recommendedPlan &&
-        recommendedPlan.price_clp > 0 &&
-        customTotalClp >= recommendedPlan.price_clp
-    );
   const essentialModulesSet = useMemo(
     () => new Set(essentialPlan?.included_modules || []),
     [essentialPlan]
   );
-  const customSuggestsEssential = Boolean(
-    !customExceedsScale &&
-      !customExceedsRecommended &&
+  const recommendedModulesSet = useMemo(
+    () => new Set(recommendedPlan?.included_modules || []),
+    [recommendedPlan]
+  );
+
+  const smartBundleNudge = useMemo(() => {
+    if (selectedModules.length === 0) return null;
+
+    const effectiveCustomMonthly = calculateEffectiveMonthlyPriceClp(customTotalClp, billingCycle);
+    const customAnnualTotal = calculateAnnualTotalClp(customTotalClp);
+    const coversAllInEssential = selectedModules.every((m) => essentialModulesSet.has(m));
+    const coversAllInRecommended = selectedModules.every((m) => recommendedModulesSet.has(m));
+    const hasTeamBranding = selectedModules.includes('mod_team_branding');
+
+    const formatCycleSuffix = (baseMonthlyDiff: number, targetMonthlyPrice: number) => {
+      if (!isAnnual) return '';
+      const annualDiff = Math.abs(
+        customAnnualTotal - calculateAnnualTotalClp(targetMonthlyPrice)
+      );
+      return annualDiff > 0 ? ` (${formatCLP(annualDiff)}/año)` : '';
+    };
+
+    // 1. Supera Corporativo & Escala ($139.990/mes)
+    if (scalePlan && scalePlan.price_clp > 0 && customTotalClp > scalePlan.price_clp) {
+      const targetMonthly = calculateEffectiveMonthlyPriceClp(scalePlan.price_clp, billingCycle);
+      const savingsMonthly = Math.max(0, effectiveCustomMonthly - targetMonthly);
+      return {
+        tone: 'emerald' as const,
+        targetPlan: scalePlan,
+        ctaLabel: `Cambiar a ${scalePlan.name} en 1 clic`,
+        headline: '¡Le conviene Corporativo & Escala!',
+        message: `Por ${formatCLP(targetMonthly)}/mes${isAnnual ? ' (facturado anual)' : ''} obtiene TODOS los módulos, usuarios ilimitados, RBAC, Marca Blanca 100% y ${scalePlan.ai_calls_limit} IA/mes. Ahorra ${formatCLP(savingsMonthly)}/mes${formatCycleSuffix(savingsMonthly, scalePlan.price_clp)}.`,
+      };
+    }
+
+    // 2. Iguala o supera Crecimiento Inteligente IA ($79.990/mes)
+    if (
+      recommendedPlan &&
+      recommendedPlan.price_clp > 0 &&
+      customTotalClp >= recommendedPlan.price_clp
+    ) {
+      if (hasTeamBranding && scalePlan && scalePlan.price_clp > 0) {
+        const targetMonthly = calculateEffectiveMonthlyPriceClp(scalePlan.price_clp, billingCycle);
+        const diffMonthly = Math.max(0, targetMonthly - effectiveCustomMonthly);
+        return {
+          tone: 'emerald' as const,
+          targetPlan: scalePlan,
+          ctaLabel: `Subir a ${scalePlan.name} en 1 clic`,
+          headline: 'Cobertura total con RBAC y Marca Blanca 100%',
+          message:
+            diffMonthly === 0
+              ? `Por el mismo valor (${formatCLP(targetMonthly)}/mes), ${scalePlan.name} le entrega TODOS los módulos, usuarios ilimitados y ${scalePlan.ai_calls_limit} IA/mes.`
+              : `Por +${formatCLP(diffMonthly)}/mes (${formatCLP(targetMonthly)}/mes en total) sube a ${scalePlan.name} con TODOS los módulos, usuarios ilimitados y ${scalePlan.ai_calls_limit} IA/mes.`,
+        };
+      }
+
+      const targetMonthly = calculateEffectiveMonthlyPriceClp(recommendedPlan.price_clp, billingCycle);
+      const savingsMonthly = Math.max(0, effectiveCustomMonthly - targetMonthly);
+      return {
+        tone: 'gold' as const,
+        targetPlan: recommendedPlan,
+        ctaLabel: `Cambiar a ${recommendedPlan.name} en 1 clic`,
+        headline:
+          savingsMonthly > 0
+            ? `¡Ahorre ${formatCLP(savingsMonthly)}/mes con ${recommendedPlan.name}!`
+            : `Mismo precio, mucho más poder con ${recommendedPlan.name}`,
+        message:
+          savingsMonthly > 0
+            ? `Por ${formatCLP(targetMonthly)}/mes obtiene ${recommendedPlan.name} con proyectos y tarifas ilimitadas, Logo en Portal /q, RCV + P&L/F29, ${recommendedPlan.ai_calls_limit} IA/mes y ahorra ${formatCLP(savingsMonthly)}/mes${formatCycleSuffix(savingsMonthly, recommendedPlan.price_clp)}.`
+            : `Por exactamente ${formatCLP(targetMonthly)}/mes, ${recommendedPlan.name} desbloquea proyectos ilimitados, Logo en Portal /q, RCV + P&L/F29 y ${recommendedPlan.ai_calls_limit} créditos IA/mes.`,
+      };
+    }
+
+    // 3. Supera Operación Esencial ($39.990/mes) y es < Crecimiento IA ($79.990/mes)
+    if (
       essentialPlan &&
       essentialPlan.price_clp > 0 &&
-      selectedModules.length > 0 &&
-      selectedModules.every((m) => essentialModulesSet.has(m)) &&
+      customTotalClp > essentialPlan.price_clp
+    ) {
+      if (coversAllInEssential) {
+        const targetMonthly = calculateEffectiveMonthlyPriceClp(essentialPlan.price_clp, billingCycle);
+        const savingsMonthly = Math.max(0, effectiveCustomMonthly - targetMonthly);
+        return {
+          tone: 'blue' as const,
+          targetPlan: essentialPlan,
+          ctaLabel: `Cambiar a ${essentialPlan.name} en 1 clic`,
+          headline: `¡Ahorra ${formatCLP(savingsMonthly)}/mes con ${essentialPlan.name}!`,
+          message: `Sus módulos seleccionados ya están incluidos por ${formatCLP(targetMonthly)}/mes (ahorra ${formatCLP(savingsMonthly)}/mes${formatCycleSuffix(savingsMonthly, essentialPlan.price_clp)}), sumando hasta ${essentialPlan.max_projects} proyectos/mes, ${essentialPlan.max_users} usuarios, Logo en PDF y ${essentialPlan.ai_calls_limit} IA/mes.`,
+        };
+      }
+
+      if (coversAllInRecommended && recommendedPlan && recommendedPlan.price_clp > 0) {
+        const targetMonthly = calculateEffectiveMonthlyPriceClp(recommendedPlan.price_clp, billingCycle);
+        const diffMonthly = Math.max(0, targetMonthly - effectiveCustomMonthly);
+        return {
+          tone: 'gold' as const,
+          targetPlan: recommendedPlan,
+          ctaLabel: `Subir a ${recommendedPlan.name} en 1 clic`,
+          headline: `Ya superó Esencial: dé el salto a ${recommendedPlan.name}`,
+          message: `Por +${formatCLP(diffMonthly)}/mes (${formatCLP(targetMonthly)}/mes en total) desbloquea todos sus módulos más proyectos ilimitados, Logo en Portal /q, RCV + P&L/F29 y ${recommendedPlan.ai_calls_limit} IA/mes.`,
+        };
+      }
+
+      if (hasTeamBranding && scalePlan && scalePlan.price_clp > 0) {
+        const targetMonthly = calculateEffectiveMonthlyPriceClp(scalePlan.price_clp, billingCycle);
+        return {
+          tone: 'emerald' as const,
+          targetPlan: scalePlan,
+          ctaLabel: `Explorar ${scalePlan.name} en 1 clic`,
+          headline: `Marca Blanca 100% + Suite completa`,
+          message: `Si necesita operación completa junto a RBAC y Marca Blanca 100%, ${scalePlan.name} (${formatCLP(targetMonthly)}/mes) incluye los 7 módulos, usuarios ilimitados y ${scalePlan.ai_calls_limit} IA/mes.`,
+        };
+      }
+    }
+
+    // 4. Cercano al valor de Operación Esencial con módulos cubiertos
+    if (
+      essentialPlan &&
+      essentialPlan.price_clp > 0 &&
+      coversAllInEssential &&
       customTotalClp >= essentialPlan.price_clp - 500
-  );
+    ) {
+      const targetMonthly = calculateEffectiveMonthlyPriceClp(essentialPlan.price_clp, billingCycle);
+      return {
+        tone: 'blue' as const,
+        targetPlan: essentialPlan,
+        ctaLabel: `Cambiar a ${essentialPlan.name} en 1 clic`,
+        headline: `Mejor relación precio-valor en ${essentialPlan.name}`,
+        message: `Por ${formatCLP(targetMonthly)}/mes, ${essentialPlan.name} incluye sus módulos + Consolidación, ${essentialPlan.ai_calls_limit} IA/mes, Logo en PDF y ${essentialPlan.max_users} usuarios.`,
+      };
+    }
+
+    return null;
+  }, [
+    selectedModules,
+    customTotalClp,
+    billingCycle,
+    isAnnual,
+    essentialModulesSet,
+    recommendedModulesSet,
+    scalePlan,
+    recommendedPlan,
+    essentialPlan,
+  ]);
 
   const goPrev = () => setCarouselIndex((prev) => Math.max(0, Math.min(prev, maxCarouselIndex) - 1));
   const goNext = () => setCarouselIndex((prev) => Math.min(maxCarouselIndex, prev + 1));
@@ -864,77 +996,58 @@ export function PlansMatrix({
               </p>
             )}
 
-            {customExceedsScale && scalePlan && (
+            {smartBundleNudge && (
               <div
+                data-testid="smart-bundle-nudge"
                 className={cn(
-                  'p-3 rounded-xl border text-[11px] leading-snug space-y-1',
-                  isObsidian
-                    ? 'bg-[#4FA88B]/12 border-[#4FA88B]/30 text-[#A9E0CD]'
-                    : 'bg-[#467366]/12 border-[#467366]/30 text-[#2E5248]'
+                  'p-3.5 rounded-xl border text-[11px] leading-snug space-y-2',
+                  smartBundleNudge.tone === 'emerald'
+                    ? isObsidian
+                      ? 'bg-[#4FA88B]/14 border-[#4FA88B]/35 text-[#A9E0CD]'
+                      : 'bg-[#467366]/12 border-[#467366]/35 text-[#1F4238]'
+                    : smartBundleNudge.tone === 'gold'
+                    ? isObsidian
+                      ? 'bg-[#D8C39E]/14 border-[#D8C39E]/35 text-[#EDE0C8]'
+                      : 'bg-amber-50/90 border-amber-300/80 text-slate-900'
+                    : isObsidian
+                    ? 'bg-[#5E89E8]/14 border-[#5E89E8]/35 text-[#D4E2FC]'
+                    : 'bg-blue-50/90 border-blue-200 text-blue-950'
                 )}
               >
-                <div>
-                  <Zap className="h-3.5 w-3.5 inline mr-1 text-[#4FA88B]" />
-                  <strong>¡Te conviene Enterprise!</strong> Por{' '}
-                  <strong>{formatCLP(scalePlan.price_clp)}/mes</strong> tienes TODO incluido, usuarios ilimitados y {scalePlan.ai_calls_limit} IA/mes. Ahorras{' '}
-                  <strong>{formatCLP(customTotalClp - scalePlan.price_clp)}/mes</strong>.
+                <div className="space-y-1">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <Zap className="h-3.5 w-3.5 shrink-0" />
+                    <span>{smartBundleNudge.headline}</span>
+                  </div>
+                  <p>{smartBundleNudge.message}</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setDetailPlan(scalePlan)}
-                  className="underline font-semibold"
-                >
-                  Comparar con {scalePlan.name} →
-                </button>
-              </div>
-            )}
-
-            {customExceedsRecommended && recommendedPlan && (
-              <div
-                className={cn(
-                  'p-3 rounded-xl border text-[11px] leading-snug space-y-1',
-                  isObsidian
-                    ? 'bg-[#D8C39E]/12 border-[#D8C39E]/30 text-[#EDE0C8]'
-                    : 'bg-[#4A607A]/12 border-[#4A607A]/25 text-[#3B4F66]'
-                )}
-              >
-                <div>
-                  <Zap className="h-3.5 w-3.5 inline mr-1" />
-                  Por <strong>{formatCLP(recommendedPlan.price_clp)}/mes</strong> obtiene{' '}
-                  <strong>{recommendedPlan.name}</strong> con casi todo incluido y ahorra{' '}
-                  <strong>{formatCLP(Math.max(0, customTotalClp - recommendedPlan.price_clp))}/mes</strong>.
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-testid="smart-bundle-nudge-btn"
+                    disabled={Boolean(loadingTier)}
+                    onClick={() =>
+                      onSelectCheckout(smartBundleNudge.targetPlan.id, [], false, billingCycle)
+                    }
+                    className={cn(
+                      'h-7 px-3 text-[11px] font-semibold gap-1.5 tactile-press',
+                      isObsidian
+                        ? 'bg-[#D8C39E] text-[#06070A] hover:bg-[#EDE0C8]'
+                        : 'bg-[#0F172A] text-[#EDE0C8] hover:bg-[#1E293B]'
+                    )}
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    {smartBundleNudge.ctaLabel}
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => setDetailPlan(smartBundleNudge.targetPlan)}
+                    className="underline font-semibold text-[11px] cursor-pointer"
+                  >
+                    Ver detalle
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setDetailPlan(recommendedPlan)}
-                  className="underline font-semibold"
-                >
-                  Ver qué incluye {recommendedPlan.name} →
-                </button>
-              </div>
-            )}
-
-            {customSuggestsEssential && essentialPlan && (
-              <div
-                className={cn(
-                  'p-3 rounded-xl border text-[11px] leading-snug space-y-1',
-                  isObsidian
-                    ? 'bg-[#5E89E8]/12 border-[#5E89E8]/30 text-[#D4E2FC]'
-                    : 'bg-blue-50 border-blue-200 text-blue-950'
-                )}
-              >
-                <div>
-                  <Zap className="h-3.5 w-3.5 inline mr-1 text-blue-600" />
-                  Por <strong>{formatCLP(essentialPlan.price_clp)}/mes</strong>,{' '}
-                  <strong>{essentialPlan.name}</strong> incluye sus módulos + Consolidación, {essentialPlan.ai_calls_limit} IA/mes y {essentialPlan.max_users} usuarios.
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setDetailPlan(essentialPlan)}
-                  className="underline font-semibold"
-                >
-                  Comparar con {essentialPlan.name} →
-                </button>
               </div>
             )}
 
@@ -1104,6 +1217,7 @@ export function PlansMatrix({
         plan={detailPlan}
         plans={plans}
         addons={addons}
+        billingCycle={billingCycle}
         industry={industry}
         industryName={industryName}
         isCurrent={Boolean(detailPlan && currentTier === detailPlan.id && !isOnboarding)}

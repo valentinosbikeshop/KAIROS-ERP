@@ -37,33 +37,33 @@ interface PlatformCapabilityTab {
 const PLATFORM_TABS: PlatformCapabilityTab[] = [
   {
     id: 'cotizador-portal',
-    shortLabel: 'Cotizador PDF & Portal /q',
-    eyebrow: '01 · Cierre Comercial B2B',
-    title: 'Cotizador Ejecutivo PDF & Portal de Aprobación /q',
-    availability: 'Incluido desde Operación Esencial ($39.990/mes) · Logo propio desde Crecimiento IA ($79.990/mes)',
+    shortLabel: 'Cotizador PDF, Radar /q & Terreno',
+    eyebrow: '01 · Cierre Comercial B2B & Ejecución',
+    title: 'Cotizador PDF con Logo, Radar en Portal /q, WhatsApp B2B y Orden de Terreno',
+    availability: 'Logo en PDF + Orden Terreno + Radar /q desde Operación Esencial ($39.990/mes) · Logo en Portal /q desde Crecimiento IA ($79.990/mes)',
     summary:
-      'Transforma presupuestos técnicos en documentos comerciales sobrios en PDF y enlaces públicos /q/[token] con vigencia, condiciones de pago, datos bancarios y aceptación formal por RUT.',
+      'Transforma presupuestos técnicos en propuestas PDF con su propio logo, enlaces interactivos /q/[token] con radar de apertura en vivo, envío ejecutivo por WhatsApp B2B y hojas operativas sin precios para su equipo de terreno.',
     bullets: [
-      'Generación instantánea de propuesta PDF con desglose comercial limpio, notas contractuales y cuenta bancaria de transferencia.',
-      'Portal web público /q/[token] sin fricción de contraseñas para que el cliente revise, descargue y apruebe registrando nombre y RUT.',
-      'Escalamiento de identidad visual: datos bancarios en Operación Esencial, logo corporativo propio en Crecimiento IA y Marca Blanca 100% en Corporativo & Escala.',
+      'Propuesta PDF A4 con su Logo corporativo y datos bancarios desde Operación Esencial, más Orden Operativa en PDF ocultando precios y márgenes para obra, cocina o montaje.',
+      'Portal /q/[token] con Radar Comercial en tiempo real («Visto por cliente»), despacho en 1 clic por WhatsApp B2B y aceptación formal con RUT.',
+      'Memoria Comercial automática por cliente (historial de cierre y margen neto promedio) y Marca Blanca 100% en Corporativo & Escala.',
     ],
-    schematicTitle: 'Flujo de Emisión y Aceptación Comercial',
+    schematicTitle: 'Ciclo de Emisión, Radar, Cierre y Terreno',
     schematicRows: [
       {
-        label: '1. Estructuración Interna',
-        spec: 'Costos netos + margen objetivo',
-        detail: 'Cálculo de precio sobre venta neta ex-IVA protegiendo la estructura interna.',
+        label: '1. PDF con Logo + WhatsApp B2B',
+        spec: 'Logo desde Esencial · 1-clic WA',
+        detail: 'Despacho formal con montos CLP/UF/USD e instrucciones bancarias de abono.',
       },
       {
-        label: '2. Despacho Ejecutivo',
-        spec: 'PDF A4 + Enlace /q/[token]',
-        detail: 'Documento listo para directorio con vigencia, condiciones e instrucciones de abono.',
+        label: '2. Radar /q & Firma con RUT',
+        spec: 'Contador de aperturas + Fecha/RUT',
+        detail: 'Notifica lecturas del cliente en vivo y registra su aceptación trazable.',
       },
       {
-        label: '3. Registro de Aceptación',
-        spec: 'Trazabilidad por RUT y fecha',
-        detail: 'Confirmación digital vinculada al proyecto para activar hitos de tesorería.',
+        label: '3. Orden Operativa de Terreno',
+        spec: 'PDF interno · $0 precios visibles',
+        detail: 'Entrega cantidades, partidas e hitos al equipo técnico sin filtrar su margen.',
       },
     ],
     icon: FileText,
@@ -560,6 +560,81 @@ function PlataformaContent() {
           </div>
         </section>
 
+        {/* 5-Step End-to-End Value Chain Strip */}
+        <section
+          className={cn(
+            'rounded-3xl border p-6 sm:p-8 space-y-5',
+            isDark ? 'obsidian-glass border-white/10' : 'bg-white/90 border-slate-200/85 shadow-2xs'
+          )}
+        >
+          <div className="space-y-1 max-w-2xl">
+            <span
+              className={cn(
+                'text-[11px] uppercase tracking-[0.15em] font-semibold block',
+                isDark ? 'text-[#D8C39E]' : 'text-[#7A5F36]'
+              )}
+            >
+              Trazabilidad Continua de Punta a Punta
+            </span>
+            <h2 className={cn('text-xl sm:text-2xl font-semibold tracking-tight', isDark ? 'text-[#EEF1F6]' : 'text-slate-950')}>
+              Del cálculo técnico especialista al Formulario 29 sin salir de la plataforma
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {[
+              {
+                step: '01',
+                title: 'Especialidad 1-Clic',
+                desc: 'Calcule PAX, EDP, escandallo, m² u horas UF e inyecte las partidas al proyecto.',
+              },
+              {
+                step: '02',
+                title: 'Borrador IA + Memoria',
+                desc: 'Autocomplete clientes con margen histórico, lea PDF/Excel con OCR y agrupe ítems.',
+              },
+              {
+                step: '03',
+                title: 'CFO IA + PDF con Logo',
+                desc: 'Audite margen ex-IVA con el Asesor CFO y emita propuesta PDF con su logo.',
+              },
+              {
+                step: '04',
+                title: 'Radar /q & Orden Terreno',
+                desc: 'Envíe por WhatsApp B2B, monitoree aperturas, firme con RUT e imprima hoja sin precios.',
+              },
+              {
+                step: '05',
+                title: 'Tesorería, RCV & F29',
+                desc: 'Concilie abonos y facturas (/ 1,19 + 15,25%) y descargue su cierre contable en Excel.',
+              },
+            ].map((item) => (
+              <div
+                key={item.step}
+                className={cn(
+                  'rounded-2xl border p-4 space-y-1.5',
+                  isDark ? 'border-white/[0.08] bg-white/[0.02]' : 'border-slate-200/80 bg-slate-50/70'
+                )}
+              >
+                <span
+                  className={cn(
+                    'font-mono text-[11px] font-bold',
+                    isDark ? 'text-[#D8C39E]' : 'text-[#7A5F36]'
+                  )}
+                >
+                  PASO {item.step}
+                </span>
+                <h3 className={cn('text-sm font-semibold', isDark ? 'text-[#EEF1F6]' : 'text-slate-950')}>
+                  {item.title}
+                </h3>
+                <p className={cn('text-xs leading-relaxed', isDark ? 'text-[#A3AFC2]' : 'text-slate-600')}>
+                  {item.desc}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+
         {/* Bottom Navigation Bridge */}
         <section
           className={cn(
@@ -608,8 +683,8 @@ function PlataformaContent() {
                 className={cn(
                   'gap-1.5 font-medium tactile-press',
                   isDark
-                    ? 'border-white/12 text-[#D8C39E] hover:bg-white/[0.05]'
-                    : 'border-slate-200 text-[#7A5F36] hover:bg-white'
+                    ? 'border-white/15 bg-white/[0.04] text-[#D8C39E] hover:bg-white/[0.09]'
+                    : 'border-slate-200 bg-white text-[#7A5F36] hover:bg-slate-50'
                 )}
               >
                 <FlaskConical className="h-3.5 w-3.5" />

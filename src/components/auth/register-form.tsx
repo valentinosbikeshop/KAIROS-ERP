@@ -37,6 +37,7 @@ export function RegisterForm() {
   const urlPlan = searchParams.get('plan');
   const urlIndustry = searchParams.get('industry');
   const urlModules = searchParams.get('modules');
+  const urlCycle = searchParams.get('cycle') === 'annual' ? 'annual' : 'monthly';
   const urlInvite = searchParams.get('invite');
 
   const [mode, setMode] = useState<RegisterMode>(urlInvite ? 'invite' : 'owner');
@@ -56,7 +57,7 @@ export function RegisterForm() {
   }, []);
 
   useEffect(() => {
-    if (urlPlan || urlIndustry || urlModules) {
+    if (urlPlan || urlIndustry || urlModules || searchParams.get('cycle')) {
       try {
         sessionStorage.setItem(
           'figura_preselected_onboarding',
@@ -64,13 +65,14 @@ export function RegisterForm() {
             plan: urlPlan || 'free',
             industry: urlIndustry || 'eventos_banqueteria',
             modules: urlModules ? urlModules.split(',').filter(Boolean) : [],
+            cycle: urlCycle,
           })
         );
       } catch {
         // Ignorar
       }
     }
-  }, [urlPlan, urlIndustry, urlModules]);
+  }, [urlPlan, urlIndustry, urlModules, urlCycle, searchParams]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -213,6 +215,7 @@ export function RegisterForm() {
                 </span>
                 <span className="font-semibold">
                   {urlPlan ? PLAN_LABELS[urlPlan] || urlPlan : 'Elige un plan antes o durante el onboarding'}
+                  {urlPlan && urlPlan !== 'free' && urlCycle === 'annual' ? ' · Modalidad Anual (-15%)' : ''}
                 </span>
               </div>
               <Link href="/planes">

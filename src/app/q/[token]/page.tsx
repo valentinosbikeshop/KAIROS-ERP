@@ -165,7 +165,7 @@ export default function PublicQuotePortalPage() {
           const org = parsed.organization || null;
           const entitlements = resolveOrgEntitlements(org, DEFAULT_PLANS);
           const caps = brandingCapabilities(entitlements);
-          const allowLogo = canRenderOrgLogo(entitlements);
+          const allowLogo = canRenderOrgLogo(entitlements, 'portal');
           const includeBankAndBilling = Boolean(ev.include_company_bank_details);
           const eventTaxRegime: TaxRegime = ev.tax_regime || org?.tax_regime || 'afecto_iva';
 
@@ -205,6 +205,52 @@ export default function PublicQuotePortalPage() {
           const parsedTerms = parsePaymentTerms(ev.payment_terms);
 
           if (!active) return;
+
+          // Radar Comercial en Demo: incrementar contador solo si el efecto sigue activo y 1 vez por pestaña
+          const isOwnerPreview =
+            typeof window !== 'undefined' &&
+            new URLSearchParams(window.location?.search || '').get('preview') === '1';
+          if (!isOwnerPreview) {
+            const radarKey = `figura_radar_${token}`;
+            let alreadyCounted = false;
+            try {
+              alreadyCounted = window.sessionStorage?.getItem(radarKey) === '1';
+              if (!alreadyCounted) {
+                window.sessionStorage?.setItem(radarKey, '1');
+              }
+            } catch {
+              alreadyCounted = false;
+            }
+            if (!alreadyCounted) {
+              const prevMeta =
+                ev.quote_metadata && typeof ev.quote_metadata === 'object'
+                  ? (ev.quote_metadata as Record<string, unknown>)
+                  : {};
+              const nextViews = Math.min(999, (Number(prevMeta.views_count) || 0) + 1);
+              ev.quote_metadata = {
+                ...prevMeta,
+                views_count: nextViews,
+                last_viewed_at: new Date().toISOString(),
+              };
+              try {
+                localStorage.setItem(LOCAL_DEMO_STORAGE_KEY, JSON.stringify(parsed));
+                window.dispatchEvent?.(new CustomEvent('figura:local-db-changed'));
+              } catch {
+                // ignore quota errors
+              }
+            }
+          }
+
+          const rawQuoteMeta =
+            ev.quote_metadata && typeof ev.quote_metadata === 'object'
+              ? (ev.quote_metadata as Record<string, unknown>)
+              : {};
+          const {
+            views_count: _vc,
+            last_viewed_at: _lva,
+            ...sanitizedQuoteMeta
+          } = rawQuoteMeta;
+
           setData({
             isDemoLocal: true,
             event: {
@@ -224,7 +270,8 @@ export default function PublicQuotePortalPage() {
               payment_terms: ev.payment_terms || null,
               tax_regime: eventTaxRegime,
               include_company_bank_details: includeBankAndBilling,
-              quote_metadata: ev.quote_metadata || null,
+              quote_metadata:
+                Object.keys(sanitizedQuoteMeta).length > 0 ? sanitizedQuoteMeta : null,
             },
             organization: org
               ? {
@@ -296,7 +343,29 @@ export default function PublicQuotePortalPage() {
           if (active) setError(json.error || 'Cotización no disponible.');
           return;
         }
-        if (active) setData(json);
+        if (active) {
+          setData(json);
+          const isPreview =
+            typeof window !== 'undefined' &&
+            new URLSearchParams(window.location?.search || '').get('preview') === '1';
+          if (!isPreview) {
+            const radarKey = `figura_radar_${token}`;
+            let alreadyCounted = false;
+            try {
+              alreadyCounted = window.sessionStorage?.getItem(radarKey) === '1';
+              if (!alreadyCounted) {
+                window.sessionStorage?.setItem(radarKey, '1');
+              }
+            } catch {
+              alreadyCounted = false;
+            }
+            if (!alreadyCounted) {
+              fetch(`/api/quotes/public/${encodeURIComponent(token)}`, {
+                method: 'POST',
+              }).catch(() => {});
+            }
+          }
+        }
       } catch {
         if (active) setError('Error de conexión al cargar la propuesta.');
       } finally {

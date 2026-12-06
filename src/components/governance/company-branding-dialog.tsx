@@ -523,7 +523,7 @@ export function CompanyBrandingDialog({
             logoUrl={logoUrl}
             onChange={setLogoUrl}
             disabled={!canEditLogo}
-            lockedNotice="El logo corporativo en PDF y Portal /q se desbloquea desde Crecimiento Inteligente IA ($79.990/mes)."
+            lockedNotice="El logo corporativo en PDF se desbloquea desde Operación Esencial ($39.990/mes) y en Portal /q desde Crecimiento Inteligente IA ($79.990/mes)."
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

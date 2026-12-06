@@ -34,6 +34,9 @@ let requestSeq = 0;
 let started = false;
 let authUnsubscribe: (() => void) | null = null;
 let subscribedClient: unknown = null;
+let orgRealtimeCleanup: (() => void) | null = null;
+let subscribedOrgId: string | null = null;
+let lastFocusRefreshAt = 0;
 
 const BUS_EVENTS = ['figura:org-updated'] as const;
 
@@ -118,6 +121,8 @@ async function refreshUser() {
     // Una petición más reciente ya está en vuelo: descartar este resultado obsoleto.
     if (seq !== requestSeq) return;
 
+    ensureOrgRealtimeSubscription(supabase, nextOrg);
+
     emit({
       profile: nextProfile,
       organization: nextOrg,
@@ -128,6 +133,56 @@ async function refreshUser() {
     if (seq !== requestSeq) return;
     emit({ ...snapshot, loading: false });
   }
+}
+
+function ensureOrgRealtimeSubscription(
+  supabase: ReturnType<typeof createClient>,
+  org: Organization | null
+) {
+  const targetOrgId = org && !org.is_demo ? org.id : null;
+  if (subscribedOrgId === targetOrgId) return;
+  orgRealtimeCleanup?.();
+  orgRealtimeCleanup = null;
+  subscribedOrgId = targetOrgId;
+
+  if (!targetOrgId || typeof (supabase as any).channel !== 'function') return;
+
+  try {
+    const channel = (supabase as any)
+      .channel(`org_saas_sync_${targetOrgId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'organizations',
+          filter: `id=eq.${targetOrgId}`,
+        },
+        () => {
+          void refreshUser();
+        }
+      )
+      .subscribe();
+
+    orgRealtimeCleanup = () => {
+      try {
+        (supabase as any).removeChannel?.(channel);
+      } catch {
+        // ignore cleanup error
+      }
+    };
+  } catch {
+    // ignore realtime init errors
+  }
+}
+
+function handleFocusOrVisibility() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  if (canUseFastLocalDemoSync()) return;
+  const now = Date.now();
+  if (now - lastFocusRefreshAt < 2500) return;
+  lastFocusRefreshAt = now;
+  void refreshUser();
 }
 
 function ensureAuthSubscription(supabase: ReturnType<typeof createClient>) {
@@ -157,6 +212,8 @@ function start() {
   started = true;
   BUS_EVENTS.forEach((name) => window.addEventListener(name, handleBusEvent));
   window.addEventListener('storage', handleStorageEvent);
+  window.addEventListener('focus', handleFocusOrVisibility);
+  document.addEventListener('visibilitychange', handleFocusOrVisibility);
   void refreshUser();
 }
 
@@ -165,9 +222,14 @@ function stop() {
   started = false;
   BUS_EVENTS.forEach((name) => window.removeEventListener(name, handleBusEvent));
   window.removeEventListener('storage', handleStorageEvent);
+  window.removeEventListener('focus', handleFocusOrVisibility);
+  document.removeEventListener('visibilitychange', handleFocusOrVisibility);
   authUnsubscribe?.();
   authUnsubscribe = null;
   subscribedClient = null;
+  orgRealtimeCleanup?.();
+  orgRealtimeCleanup = null;
+  subscribedOrgId = null;
 }
 
 function subscribe(listener: () => void) {

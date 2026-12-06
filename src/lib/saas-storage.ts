@@ -507,7 +507,7 @@ export async function findBillingPayment(params: {
 
 function resolveAnnualAnchorPatch(
   org: Organization | null,
-  paymentRow: Pick<BillingPayment, 'tier' | 'selected_modules' | 'amount_clp'>,
+  paymentRow: Pick<BillingPayment, 'tier' | 'selected_modules' | 'amount_clp' | 'transaction_id'>,
   now: Date,
   nowIso: string
 ): {
@@ -523,6 +523,7 @@ function resolveAnnualAnchorPatch(
     };
   }
 
+  const isAnnualPrepay = String(paymentRow.transaction_id || '').includes('-ANNUAL-');
   const existingAnchor = org?.subscription_annual_anchor_at;
   const existingBaseline = org?.subscription_uf_baseline;
   const existingLockedPrice = org?.subscription_locked_price_clp;
@@ -548,17 +549,19 @@ function resolveAnnualAnchorPatch(
     return {
       subscription_annual_anchor_at: nowIso,
       subscription_uf_baseline: currentUf,
-      subscription_locked_price_clp: paymentRow.amount_clp,
+      // En prepago anual (-15%) el monto pagado cubre 12 meses completos; no se guarda como tarifa mensual
+      subscription_locked_price_clp: isAnnualPrepay ? null : paymentRow.amount_clp,
     };
   }
 
   return {
     subscription_annual_anchor_at: existingAnchor!,
     subscription_uf_baseline: existingBaseline!,
-    subscription_locked_price_clp:
-      existingLockedPrice && existingLockedPrice > 0
-        ? existingLockedPrice
-        : paymentRow.amount_clp,
+    subscription_locked_price_clp: isAnnualPrepay
+      ? null
+      : existingLockedPrice && existingLockedPrice > 0
+      ? existingLockedPrice
+      : paymentRow.amount_clp,
   };
 }
 

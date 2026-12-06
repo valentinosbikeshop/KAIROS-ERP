@@ -127,6 +127,12 @@ export function QuotePushPanel({
     }
   }, [isDuoExempt, projectGuard.allowed, editableEvents.length, targetMode]);
 
+  useEffect(() => {
+    if (projectGuard.allowed) {
+      setErrorMsg(null);
+    }
+  }, [projectGuard.allowed, entitlements.effectiveTier]);
+
   const effectiveTaxRegime: TaxRegime =
     overrideTaxRegime ||
     (targetMode === 'existing'
@@ -329,6 +335,7 @@ export function QuotePushPanel({
 
   return (
     <Card
+      id="quote-push-panel"
       data-tour-id="especialidad-push"
       className="glass-card border-[#1261E0]/25 bg-gradient-to-br from-[#1261E0]/[0.04] via-white to-[#0D8A72]/[0.03]"
     >

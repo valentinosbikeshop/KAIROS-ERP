@@ -25,7 +25,7 @@ export function RevenueChart({ data }: { data: MonthlyData[] }) {
       <CardContent>
         <div className="h-[350px] w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={data} margin={{ top: 10, right: 24, left: 16, bottom: 5 }}>
+            <AreaChart data={data} margin={{ top: 10, right: 36, left: 24, bottom: 5 }}>
               <defs>
                 <linearGradient id="figuraSalesGrad" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor="#4A607A" stopOpacity={0.28} />
@@ -47,7 +47,7 @@ export function RevenueChart({ data }: { data: MonthlyData[] }) {
                 tickFormatter={(value) => formatCLP(value)}
                 tickLine={false}
                 axisLine={false}
-                width={84}
+                width={96}
                 className="text-xs font-mono text-muted-foreground"
               />
               <Tooltip

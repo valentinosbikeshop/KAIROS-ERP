@@ -33,6 +33,7 @@ import { DemoAiChatbotUpsell } from '@/components/events/demo-ai-chatbot-upsell'
 import { EditEventDialog } from '@/components/events/edit-event-dialog';
 import { TransactionDialog } from '@/components/events/transaction-dialog';
 import { ClientQuotePdfDialog } from '@/components/reports/client-quote-pdf-dialog';
+import { WorkOrderPdfButton } from '@/components/reports/work-order-pdf-button';
 import { EVENT_STATUS_LABELS, EVENT_STATUS_COLORS } from '@/lib/constants';
 import { formatDateCL, formatCLP, formatPercentage } from '@/lib/utils';
 import {
@@ -56,6 +57,8 @@ import {
   Receipt,
   Share2,
   ExternalLink,
+  Eye,
+  MessageCircle,
   Copy,
   Check,
   AlertTriangle,
@@ -232,6 +235,12 @@ export default function EventDetailPage() {
   useEffect(() => {
     fetchEventData();
 
+    const onLocalRefresh = () => {
+      void fetchEventData();
+    };
+    window.addEventListener('figura:local-db-changed', onLocalRefresh);
+    window.addEventListener('figura:org-updated', onLocalRefresh);
+
     const channel = supabase
       .channel(`event_items_changes_${id}`)
       .on(
@@ -249,9 +258,17 @@ export default function EventDetailPage() {
       .subscribe();
 
     return () => {
+      window.removeEventListener('figura:local-db-changed', onLocalRefresh);
+      window.removeEventListener('figura:org-updated', onLocalRefresh);
       supabase.removeChannel(channel);
     };
   }, [fetchEventData, id, supabase]);
+
+  useEffect(() => {
+    if (canSendQuotes) {
+      setShareError(null);
+    }
+  }, [canSendQuotes, entitlements.effectiveTier]);
 
   const handleOpenTransaction = (type: 'ABONO' | 'GASTO', item?: EventItem) => {
     if (!canRecordTx) return;
@@ -697,6 +714,9 @@ export default function EventDetailPage() {
               onEventUpdated={setEvent}
             />
           )}
+          {event && items.length > 0 && (
+            <WorkOrderPdfButton event={event} items={items} compact />
+          )}
           {!canUsePdf && (
             isDemo ? (
               <Button
@@ -757,39 +777,100 @@ export default function EventDetailPage() {
       {/* Banners Operativos: Portal Link / Piso de Margen / Choque de Fechas */}
       {(sharedUrl || shareError || belowMarginFloor || sameDateCollisions.length > 0) && (
         <div className="space-y-2">
-          {sharedUrl && (
-            <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <Share2 className="h-4 w-4 text-blue-700 shrink-0" />
-                <span className="font-semibold text-blue-950 shrink-0">Portal Interactivo Activo:</span>
-                <code className="text-[11px] bg-white/80 border border-blue-200 rounded px-2 py-0.5 truncate font-mono text-blue-900">
-                  {sharedUrl}
-                </code>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 text-xs gap-1 bg-white"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(`${window.location.origin}${sharedUrl}`).catch(() => {});
-                    setCopiedLink(true);
-                    setTimeout(() => setCopiedLink(false), 2500);
-                  }}
-                >
-                  {copiedLink ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                  {copiedLink ? 'Copiado' : 'Copiar URL'}
-                </Button>
-                <Link href={sharedUrl} target="_blank" rel="noopener noreferrer" data-testid="open-quote-portal-link">
-                  <Button type="button" size="sm" className="h-7 text-xs gap-1">
-                    Abrir Portal
-                    <ExternalLink className="h-3 w-3" />
+          {sharedUrl && (() => {
+            const rawMeta =
+              event?.quote_metadata && typeof event.quote_metadata === 'object'
+                ? (event.quote_metadata as Record<string, unknown>)
+                : {};
+            const viewsCount = Math.max(0, Number(rawMeta.views_count) || 0);
+            const lastViewedAt =
+              typeof rawMeta.last_viewed_at === 'string' ? rawMeta.last_viewed_at : null;
+            const origin = typeof window !== 'undefined' ? window.location.origin : '';
+            const fullShareUrl = `${origin}${sharedUrl}`;
+            const cur = event?.currency || 'CLP';
+            const rate = Number(event?.exchange_rate || 1);
+            const totalFormatted = formatMoney(
+              projectFin.facturacionBruta,
+              cur,
+              cur === 'UF' ? { uf: rate } : cur === 'USD' ? { usd: rate } : undefined
+            );
+            const orgDisplay = organization?.name || 'FIGURA';
+            const whatsappMessage = [
+              `Estimado/a${event?.client_company ? ` (${event.client_company})` : ''}:`,
+              `Le compartimos la propuesta comercial de *${orgDisplay}* para *${event?.name || terms.projectSingular}* por un total de *${totalFormatted}*.`,
+              `Puede revisar el detalle ejecutivo, descargar el respaldo y confirmar su aprobación formal con RUT en el siguiente enlace seguro:`,
+              fullShareUrl,
+            ].join('\n\n');
+            const whatsappHref = `https://wa.me/?text=${encodeURIComponent(whatsappMessage)}`;
+
+            return (
+              <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <Share2 className="h-4 w-4 text-blue-700 shrink-0" />
+                  <span className="font-semibold text-blue-950 shrink-0">Portal Interactivo Activo:</span>
+                  <code className="text-[11px] bg-white/80 border border-blue-200 rounded px-2 py-0.5 truncate font-mono text-blue-900">
+                    {sharedUrl}
+                  </code>
+                  <span
+                    data-testid="quote-view-radar"
+                    title={
+                      lastViewedAt
+                        ? `Última apertura registrada: ${new Date(lastViewedAt).toLocaleString('es-CL')}`
+                        : 'Se actualizará automáticamente cuando su cliente abra el enlace'
+                    }
+                    className={
+                      viewsCount > 0
+                        ? 'inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-100/90 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-900'
+                        : 'inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white/80 px-2.5 py-0.5 text-[11px] font-medium text-slate-600'
+                    }
+                  >
+                    <Eye className="h-3 w-3 shrink-0" />
+                    {viewsCount > 0
+                      ? `Visto por cliente (${viewsCount}x)`
+                      : 'Pendiente de apertura'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <a
+                    href={whatsappHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="whatsapp-quote-btn"
+                  >
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-xs gap-1 border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 font-semibold"
+                    >
+                      <MessageCircle className="h-3 w-3 text-emerald-700" />
+                      Enviar WhatsApp B2B
+                    </Button>
+                  </a>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs gap-1 bg-white"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(fullShareUrl).catch(() => {});
+                      setCopiedLink(true);
+                      setTimeout(() => setCopiedLink(false), 2500);
+                    }}
+                  >
+                    {copiedLink ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                    {copiedLink ? 'Copiado' : 'Copiar URL'}
                   </Button>
-                </Link>
+                  <Link href={sharedUrl} target="_blank" rel="noopener noreferrer" data-testid="open-quote-portal-link">
+                    <Button type="button" size="sm" className="h-7 text-xs gap-1">
+                      Abrir Portal
+                      <ExternalLink className="h-3 w-3" />
+                    </Button>
+                  </Link>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {shareError && (
             <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-xs text-destructive flex items-center gap-2">
@@ -971,7 +1052,8 @@ export default function EventDetailPage() {
                     Copilotos Conversacionales IA activos en este proyecto
                   </p>
                   <p className="text-slate-600">
-                    Use el <strong>Asistente de Borradores IA</strong> en <em>Borrador de Costos</em> y el <strong>Asesor CFO IA</strong> en <em>Presupuesto Oficial</em> (esquina inferior derecha).
+                    Use el <strong>Asistente de Borradores IA</strong> en «Borrador de Costos» y el{' '}
+                    <strong>Asesor CFO IA</strong> en «Presupuesto Oficial» (esquina inferior derecha).
                   </p>
                 </>
               ) : (
@@ -1015,11 +1097,11 @@ export default function EventDetailPage() {
               <Button
                 type="button"
                 size="sm"
-                onClick={() => switchLocalDemoPlan('growth')}
+                onClick={() => switchLocalDemoPlan('essential')}
                 className="h-8 gap-1.5 text-xs font-semibold bg-[#0F172A] hover:bg-[#1E293B] text-[#EDE0C8] tactile-press"
               >
                 <Sparkles className="h-3.5 w-3.5 text-[#D8C39E]" />
-                Probar Chatbots IA (Crecimiento IA)
+                Probar Chatbots IA (Esencial / Crecimiento IA)
               </Button>
             )}
           </div>
@@ -1032,7 +1114,7 @@ export default function EventDetailPage() {
             <FeatureLockCard
               compact
               isExpiredLock={entitlements.isExpiredLock}
-              requiredTier="growth"
+              requiredTier={aiGuard.requiredPlan === 'custom' ? 'essential' : aiGuard.requiredPlan}
               title="Suite IA + Chatbots (Borradores & CFO) + OCR Documental"
               description={
                 aiGuard.reason ||
@@ -1081,7 +1163,7 @@ export default function EventDetailPage() {
                               value={customQuoteLocation}
                               onChange={(e) => setCustomQuoteLocation(e.target.value)}
                               placeholder="Ubicación / Zona (Opcional)"
-                              className="w-36 rounded-md border-0 bg-transparent px-1.5 py-1 text-[11px] text-muted-foreground focus-visible:outline-none focus-visible:ring-0"
+                              className="w-48 sm:w-52 rounded-md border-0 bg-transparent px-1.5 py-1 text-[11px] text-muted-foreground focus-visible:outline-none focus-visible:ring-0"
                               disabled={customAiLoading || isCompleted || !canEditQuotes}
                             />
                           ) : (
@@ -1255,33 +1337,38 @@ export default function EventDetailPage() {
                   Listado de partidas y costos aprobados para este {terms.projectSingular.toLowerCase()}.
                 </CardDescription>
               </div>
-              {event && canUsePdf && canSendQuotes ? (
-                <ClientQuotePdfDialog
-                  event={event}
-                  items={items}
-                  onEventUpdated={setEvent}
-                />
-              ) : !canUsePdf ? (
-                isDemo ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => switchLocalDemoPlan('essential')}
-                    className="gap-1.5 text-xs"
-                  >
-                    <Lock className="h-3.5 w-3.5 text-amber-600" />
-                    Probar Cotizador PDF ({pdfPlan.name})
-                  </Button>
-                ) : (
-                  <Link href="/billing">
-                    <Button size="sm" variant="outline" className="gap-1.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                {event && items.length > 0 && (
+                  <WorkOrderPdfButton event={event} items={items} />
+                )}
+                {event && canUsePdf && canSendQuotes ? (
+                  <ClientQuotePdfDialog
+                    event={event}
+                    items={items}
+                    onEventUpdated={setEvent}
+                  />
+                ) : !canUsePdf ? (
+                  isDemo ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => switchLocalDemoPlan('essential')}
+                      className="gap-1.5 text-xs"
+                    >
                       <Lock className="h-3.5 w-3.5 text-amber-600" />
-                      Activar Cotizador PDF ({pdfPlan.name})
+                      Probar Cotizador PDF ({pdfPlan.name})
                     </Button>
-                  </Link>
-                )
-              ) : null}
+                  ) : (
+                    <Link href="/billing">
+                      <Button size="sm" variant="outline" className="gap-1.5 text-xs">
+                        <Lock className="h-3.5 w-3.5 text-amber-600" />
+                        Activar Cotizador PDF ({pdfPlan.name})
+                      </Button>
+                    </Link>
+                  )
+                ) : null}
+              </div>
             </CardHeader>
             <CardContent>
               <EventItemsTable
@@ -1303,11 +1390,11 @@ export default function EventDetailPage() {
             <FeatureLockCard
               compact
               isExpiredLock={entitlements.isExpiredLock}
-              requiredTier="growth"
+              requiredTier={aiGuard.requiredPlan === 'custom' ? 'essential' : aiGuard.requiredPlan}
               title="Chatbot Asesor Financiero IA (Analista CFO)"
               description={
                 isDemo
-                  ? 'En el Plan Semilla ($0) el chatbot experto en finanzas está bloqueado. Cambie la Demo a Crecimiento Inteligente IA para auditar márgenes ex-IVA, IVA Crédito (/ 1,19) y exposición F29 en vivo.'
+                  ? `En el Plan Semilla ($0) el chatbot experto en finanzas está bloqueado. Active ${aiPlan.name} o Crecimiento Inteligente IA para auditar márgenes ex-IVA, IVA Crédito (/ 1,19) y exposición F29 en vivo.`
                   : aiGuard.reason ||
                     'Active la Suite IA para conversar con el Analista CFO sobre rentabilidad ex-IVA, IVA Crédito (/ 1,19), retención 15,25% y riesgos de margen de este presupuesto.'
               }

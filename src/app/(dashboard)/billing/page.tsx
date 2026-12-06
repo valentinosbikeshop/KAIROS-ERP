@@ -99,30 +99,58 @@ function BillingPageContent() {
     }
 
     if (paymentStatus === 'success' && tx) {
-      setVerifying(true);
-      fetch('/api/billing/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transactionId: tx }),
-      })
-        .then((r) => r.json())
-        .then((data) => {
+      let cancelled = false;
+      let pollTimer: ReturnType<typeof setTimeout> | null = null;
+      let attempts = 0;
+      const maxAttempts = 15; // 15 x 3s = 45s máx de conciliación asíncrona
+      const isAnnualTx = tx.includes('-ANNUAL-');
+
+      const verifyOnce = async () => {
+        if (cancelled) return;
+        try {
+          const r = await fetch('/api/billing/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ transactionId: tx }),
+          });
+          const data = await r.json();
+          if (cancelled) return;
+
           if (data.verified) {
+            setVerifying(false);
             setBanner({
               type: 'success',
-              message: '¡Pago confirmado con Khipu! Tu suscripción mensual ya está activa.',
+              message: `¡Pago confirmado con Khipu! Tu suscripción ${isAnnualTx ? 'anual (-15%)' : 'mensual'} ya está activa.`,
             });
             window.dispatchEvent(new Event('figura:org-updated'));
             loadPayments();
-          } else {
-            setBanner({
-              type: 'info',
-              message: 'Tu transferencia está siendo conciliada por Khipu. Se activará automáticamente en segundos.',
-            });
+            return;
           }
-        })
-        .catch(() => {})
-        .finally(() => setVerifying(false));
+
+          attempts += 1;
+          setVerifying(false);
+          setBanner({
+            type: 'info',
+            message:
+              'Tu transferencia está siendo conciliada por Khipu. Estamos verificando la activación automática...',
+          });
+          if (attempts < maxAttempts) {
+            pollTimer = setTimeout(() => {
+              void verifyOnce();
+            }, 3000);
+          }
+        } catch {
+          if (!cancelled) setVerifying(false);
+        }
+      };
+
+      setVerifying(true);
+      void verifyOnce();
+
+      return () => {
+        cancelled = true;
+        if (pollTimer) clearTimeout(pollTimer);
+      };
     }
   }, [searchParams]);
 

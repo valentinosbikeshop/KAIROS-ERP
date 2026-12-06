@@ -747,7 +747,7 @@ export function AccountAdminClient() {
               onChange={setLogoUrl}
               disabled={!canEditLogo}
               allowUploadWhenLocked={canEdit}
-              lockedNotice="Puedes previsualizar tu logo aquí; su impresión oficial en PDF y Portal /q se activa desde Crecimiento Inteligente IA ($79.990/mes)."
+              lockedNotice="Puedes previsualizar tu logo aquí; su impresión oficial en PDF y Orden Operativa se activa desde Operación Esencial ($39.990/mes) y en Portal /q desde Crecimiento Inteligente IA ($79.990/mes)."
             />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

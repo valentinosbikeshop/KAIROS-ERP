@@ -17,6 +17,7 @@ import {
   getProjectTypeOptions,
   TAX_REGIME_OPTIONS,
 } from '@/components/events/project-helpers';
+import { FrequentClientsBar } from '@/components/events/frequent-clients-bar';
 import { Input } from '@/components/ui/input';
 import { ChileanNumberInput } from '@/components/ui/chilean-number-input';
 import { Label } from '@/components/ui/label';
@@ -33,7 +34,7 @@ interface EventFormProps {
 export function EventForm({ disabled = false }: EventFormProps) {
   const router = useRouter();
   const supabase = createClient();
-  const { terms, industry, entitlements, plans, isDuoExempt, organization } =
+  const { terms, industry, entitlements, plans, isDuoExempt, isDemo, organization } =
     useWorkspaceConfig();
   const canUseConsolidation =
     isDuoExempt || canUseModule(entitlements, 'mod_consolidation_retail');
@@ -46,6 +47,8 @@ export function EventForm({ disabled = false }: EventFormProps) {
   const [error, setError] = useState<string | null>(null);
   const [hasRetailSales, setHasRetailSales] = useState(false);
   const [includeCompanyBankDetails, setIncludeCompanyBankDetails] = useState(false);
+  const [clientCompany, setClientCompany] = useState('');
+  const [locationValue, setLocationValue] = useState('');
   const [eventDate, setEventDate] = useState('');
   const [baseQuantity, setBaseQuantity] = useState<number | null>(null);
   const [projectType, setProjectType] = useState(projectTypeOptions[0] || '');
@@ -78,6 +81,12 @@ export function EventForm({ disabled = false }: EventFormProps) {
       setTaxRegime(organization.tax_regime);
     }
   }, [organization?.tax_regime]);
+
+  useEffect(() => {
+    if (!disabled) {
+      setError(null);
+    }
+  }, [disabled, entitlements.effectiveTier]);
 
   useEffect(() => {
     if (!eventDate) {
@@ -242,7 +251,9 @@ export function EventForm({ disabled = false }: EventFormProps) {
       console.error(err);
       if (err?.code === '42501') {
         setError(
-          'Alcanzó el límite de registros de prueba simultáneos. Presione "Restaurar Demo" en la barra superior para limpiar sus pruebas.'
+          isDemo
+            ? 'Alcanzó el límite de registros de prueba simultáneos. Presione "Restaurar Demo" en la barra superior para limpiar sus pruebas.'
+            : 'Alcanzó el límite de proyectos de su plan actual o no tiene permisos para crear. Actualice su plan en Suscripción.'
         );
       } else {
         setError(err.message || `Ocurrió un error al crear el ${terms.projectSingular.toLowerCase()}.`);
@@ -278,7 +289,19 @@ export function EventForm({ disabled = false }: EventFormProps) {
             id="client_company"
             name="client_company"
             disabled={disabled}
+            value={clientCompany}
+            onChange={(e) => setClientCompany(e.target.value)}
             placeholder="Nombre de la empresa o cliente"
+          />
+          <FrequentClientsBar
+            selectedClient={clientCompany}
+            disabled={disabled}
+            onSelectClient={(profile) => {
+              setClientCompany(profile.clientName);
+              if (!locationValue.trim() && profile.lastLocation) {
+                setLocationValue(profile.lastLocation);
+              }
+            }}
           />
         </div>
         <div className="space-y-2">
@@ -329,6 +352,8 @@ export function EventForm({ disabled = false }: EventFormProps) {
             id="location"
             name="location"
             disabled={disabled}
+            value={locationValue}
+            onChange={(e) => setLocationValue(e.target.value)}
             placeholder="Dirección, recinto o modalidad"
           />
         </div>

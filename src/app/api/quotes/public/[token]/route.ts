@@ -128,7 +128,7 @@ export async function GET(
       ? brandingCapabilities(entitlements)
       : { bankInfo: false, logo: false, whiteLabel: false, customLegalFooter: false, multipleBankAccounts: false };
 
-    const allowLogo = canRenderOrgLogo(entitlements);
+    const allowLogo = canRenderOrgLogo(entitlements, 'portal');
     const includeBankAndBilling = Boolean(event.include_company_bank_details);
 
     const rawBank = (org?.bank_info || {}) as Record<string, unknown>;
@@ -206,6 +206,16 @@ export async function GET(
     const suggestedDepositClp =
       depositPct > 0 ? Math.round(totalVenta * depositPct) : totalVenta;
 
+    const rawQuoteMeta =
+      event.quote_metadata && typeof event.quote_metadata === 'object'
+        ? (event.quote_metadata as Record<string, unknown>)
+        : {};
+    const {
+      views_count: _vc,
+      last_viewed_at: _lva,
+      ...sanitizedQuoteMeta
+    } = rawQuoteMeta;
+
     return NextResponse.json({
       event: {
         id: event.id,
@@ -224,7 +234,8 @@ export async function GET(
         payment_terms: event.payment_terms || null,
         tax_regime: eventTaxRegime,
         include_company_bank_details: includeBankAndBilling,
-        quote_metadata: event.quote_metadata || null,
+        quote_metadata:
+          Object.keys(sanitizedQuoteMeta).length > 0 ? sanitizedQuoteMeta : null,
       },
       organization: org
         ? {
@@ -264,5 +275,59 @@ export async function GET(
       { error: 'No se pudo cargar la cotización pública.' },
       { status: 500 }
     );
+  }
+}
+
+/**
+ * Radar Comercial: registra apertura real en navegador del cliente (evita falsos positivos
+ * de bots de previsualización de WhatsApp/correo sobre GET).
+ */
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ token: string }> }
+) {
+  try {
+    const { token } = await context.params;
+    if (!token || token.length < 6 || token.length > 100 || token.startsWith('demo-')) {
+      return NextResponse.json({ ok: true });
+    }
+    if (req.nextUrl.searchParams.get('preview') === '1') {
+      return NextResponse.json({ ok: true, preview: true });
+    }
+
+    const clientIp = extractClientIp(req.headers);
+    const allowed = checkSlidingWindowLimit(`quote_view:${clientIp}:${token}`, 10, 60_000);
+    if (!allowed) {
+      return NextResponse.json({ ok: true, throttled: true });
+    }
+
+    const admin = createAdminClient();
+    const { data: ev } = await admin
+      .from('events')
+      .select('id, quote_metadata')
+      .eq('quote_token', token)
+      .is('deleted_at', null)
+      .maybeSingle();
+
+    if (ev && (ev as any).id) {
+      const prevMeta =
+        (ev as any).quote_metadata && typeof (ev as any).quote_metadata === 'object'
+          ? { ...((ev as any).quote_metadata as Record<string, unknown>) }
+          : {};
+      const nextViews = Math.min(999, (Number(prevMeta.views_count) || 0) + 1);
+      const nextMetadata = {
+        ...prevMeta,
+        views_count: nextViews,
+        last_viewed_at: new Date().toISOString(),
+      };
+      await (admin.from('events') as any)
+        .update({ quote_metadata: nextMetadata })
+        .eq('id', (ev as any).id);
+      return NextResponse.json({ ok: true, viewsCount: nextViews });
+    }
+
+    return NextResponse.json({ ok: true });
+  } catch {
+    return NextResponse.json({ ok: false }, { status: 200 });
   }
 }

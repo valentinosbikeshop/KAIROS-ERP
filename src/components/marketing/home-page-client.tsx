@@ -5,6 +5,9 @@ import {
   ArrowRight,
   Bot,
   Building2,
+  ClipboardCheck,
+  Eye,
+  FilePlus2,
   FlaskConical,
   KeyRound,
   Layers,
@@ -13,6 +16,7 @@ import {
   Receipt,
   ShieldCheck,
   Sparkles,
+  TrendingUp,
 } from 'lucide-react';
 import { PublicSiteShell, useSiteTheme } from './public-site-shell';
 import { ArchitecturalFlowCanvas } from './architectural-flow-canvas';
@@ -69,6 +73,37 @@ const AI_COPILOTS = [
     body: 'Organiza presupuestos complejos mediante instrucciones directas: consolida insumos bajo partidas madre padre/hijo, desagrupa ítems, reordena de mayor a menor costo, ajusta tarifas e ingesta facturas PDF, Excel o fotografías de proveedores.',
     promptExample: '«Agrupa los insumos técnicos bajo una partida madre comercial y ordena el borrador por costo»',
     icon: ListTree,
+  },
+] as const;
+
+const OPERATIONAL_VALUE_DRIVERS = [
+  {
+    badge: 'Conexión /especialidad → Cotización',
+    title: 'Cálculo Técnico a Propuesta en 1 Clic',
+    body: 'Cubique barras por PAX, estados de pago (EDP), escandallos gastronómicos, stands en m², carga BTU u horas en UF e inyecte las partidas directo a un presupuesto real con IVA 19% y retención 15,25% exactos.',
+    roi: 'Ahorra horas de doble digitación y elimina errores de traspaso desde Excel.',
+    icon: FilePlus2,
+  },
+  {
+    badge: 'Cierre Comercial Acelerado',
+    title: 'Radar de Lectura /q + WhatsApp B2B',
+    body: 'Despache su propuesta ejecutiva con un mensaje formal pre-redactado por WhatsApp corporativo, visualice en vivo cuántas veces el cliente abrió el enlace /q y reciba su aceptación firmada con RUT.',
+    roi: 'Sepa el momento exacto para hacer seguimiento y acelere el abono inicial.',
+    icon: Eye,
+  },
+  {
+    badge: 'Ejecución Confidencial en Terreno',
+    title: 'Orden Operativa PDF (Sin Precios)',
+    body: 'Descargue en 1 clic la hoja de ejecución para su jefe de obra, chef, maestro de taller o productor técnico con cantidades, especificaciones y checklist, ocultando precios de venta y márgenes.',
+    roi: 'Delegue a terreno con precisión total sin exponer la rentabilidad de su empresa.',
+    icon: ClipboardCheck,
+  },
+  {
+    badge: 'Retención & Marca Propia',
+    title: 'Memoria de Clientes + Logo desde Esencial',
+    body: 'Autocompletado inteligente de clientes frecuentes mostrando proyectos aprobados y margen neto histórico logrado con cada cuenta, más emisión de PDF con su propio logo corporativo desde Operación Esencial.',
+    roi: 'Protege su margen histórico cliente a cliente y proyecta autoridad institucional.',
+    icon: TrendingUp,
   },
 ] as const;
 
@@ -196,9 +231,9 @@ function HomeContent() {
                 isDark ? 'border-white/[0.08] text-[#96A1B5]' : 'border-slate-200/80 text-slate-600'
               )}
             >
-              <span>Plan Semilla disponible en $0</span>
+              <span>Plan Semilla en $0</span>
               <span aria-hidden="true">·</span>
-              <span>CLP fijo anual con IVA incluido</span>
+              <span>Logo en PDF desde Esencial · -15% Anual</span>
               <span aria-hidden="true">·</span>
               <Link
                 href="/login"
@@ -471,6 +506,119 @@ function HomeContent() {
                       {bot.promptExample}
                     </div>
                   </SpotlightCard>
+                </Reveal>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* High-Value Operational Loop & Retention Showcase */}
+      <section
+        className={cn(
+          'py-16 px-4 sm:px-8 border-t transition-colors duration-300',
+          isDark ? 'border-white/[0.07] bg-[#080A10]/60' : 'border-slate-200/75 bg-[#F8F6F1]/75'
+        )}
+      >
+        <div className="max-w-7xl mx-auto space-y-10">
+          <Reveal>
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+              <div className="max-w-2xl space-y-2.5">
+                <span
+                  className={cn(
+                    'text-[11px] uppercase tracking-[0.16em] font-semibold block',
+                    isDark ? 'text-[#D8C39E]' : 'text-[#7A5F36]'
+                  )}
+                >
+                  Valor Operativo Real · De la Cotización al Terreno
+                </span>
+                <h2
+                  className={cn(
+                    'text-2xl sm:text-4xl font-semibold tracking-tight',
+                    isDark ? 'text-[#EEF1F6]' : 'text-slate-950'
+                  )}
+                >
+                  Herramientas que convencen a su cliente y{' '}
+                  <span className={cn('editorial-italic font-normal', isDark ? 'text-[#D8C39E]' : 'text-[#7A5F36]')}>
+                    blindan su operación diaria
+                  </span>
+                </h2>
+                <p className={cn('text-sm sm:text-base leading-relaxed', isDark ? 'text-[#A3AFC2]' : 'text-slate-600')}>
+                  Cada función de FIGURA resuelve fricciones reales de empresas chilenas: cerrar más rápido, delegar a terreno sin filtrar precios y resguardar la utilidad ex-IVA.
+                </p>
+              </div>
+              <Link href="/demo?plan=growth&next=/especialidad" className="shrink-0">
+                <Button
+                  variant="outline"
+                  className={cn(
+                    'font-semibold gap-2 tactile-press',
+                    isDark
+                      ? 'border-[#D8C39E]/35 bg-white/[0.04] text-[#EDE0C8] hover:bg-white/[0.09]'
+                      : 'border-[#8C6F42]/35 bg-white text-slate-900 hover:bg-[#FBF7EF]'
+                  )}
+                >
+                  <FlaskConical className="h-3.5 w-3.5" />
+                  Probar Flujo Completo en Demo
+                </Button>
+              </Link>
+            </div>
+          </Reveal>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {OPERATIONAL_VALUE_DRIVERS.map((item, idx) => {
+              const DriverIcon = item.icon;
+              return (
+                <Reveal key={item.title} delay={idx * 60}>
+                  <div
+                    className={cn(
+                      'rounded-3xl border p-6 sm:p-7 h-full flex flex-col justify-between gap-4 transition-colors',
+                      isDark
+                        ? 'obsidian-glass border-white/[0.09] hover:border-[#D8C39E]/35'
+                        : 'bg-white/95 border-slate-200/90 shadow-2xs hover:border-[#8C7148]/40'
+                    )}
+                  >
+                    <div className="space-y-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={cn(
+                            'text-[10px] uppercase tracking-[0.14em] font-bold px-2.5 py-1 rounded-full border',
+                            isDark
+                              ? 'border-[#D8C39E]/25 bg-[#D8C39E]/10 text-[#EDE0C8]'
+                              : 'border-[#8C7148]/25 bg-[#FBF7EF] text-[#6A522D]'
+                          )}
+                        >
+                          {item.badge}
+                        </span>
+                        <span
+                          className={cn(
+                            'h-9 w-9 rounded-xl border flex items-center justify-center shrink-0',
+                            isDark
+                              ? 'border-white/10 bg-white/[0.04] text-[#D8C39E]'
+                              : 'border-slate-200 bg-slate-50 text-[#7A5F36]'
+                          )}
+                        >
+                          <DriverIcon className="h-4 w-4" />
+                        </span>
+                      </div>
+
+                      <h3 className={cn('text-lg sm:text-xl font-semibold tracking-tight', isDark ? 'text-[#EEF1F6]' : 'text-slate-950')}>
+                        {item.title}
+                      </h3>
+                      <p className={cn('text-sm leading-relaxed', isDark ? 'text-[#A3AFC2]' : 'text-slate-600')}>
+                        {item.body}
+                      </p>
+                    </div>
+
+                    <div
+                      className={cn(
+                        'pt-3 border-t text-xs font-semibold flex items-center gap-2',
+                        isDark ? 'border-white/[0.08] text-[#7FD3B6]' : 'border-slate-200/80 text-[#245A4C]'
+                      )}
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-current shrink-0" aria-hidden="true" />
+                      <span>{item.roi}</span>
+                    </div>
+                  </div>
                 </Reveal>
               );
             })}

@@ -204,17 +204,21 @@ const entitlementsMod = await import('../../src/lib/entitlements.ts');
 const saasClientMod = await import('../../src/lib/saas-storage-client.ts');
 const saasServerMod = await import('../../src/lib/saas-storage.ts');
 const checkoutRouteMod = await import('../../src/app/api/billing/checkout/route.ts');
-const industryDataMod = await import('../../src/app/welcome/_components/industry-data.ts');
+const marketingDataMod = await import('../../src/components/marketing/marketing-data.ts');
 
 const {
   ALL_MODULE_KEYS,
+  ANNUAL_PREPAY_DISCOUNT_PCT,
   DEFAULT_ADDONS,
   DEFAULT_PLANS,
   DEFAULT_UF_BASELINE_CLP,
   SUBSCRIPTION_RENEWAL_RULE,
+  calculateAnnualSavingsClp,
+  calculateAnnualTotalClp,
   calculateAnnualUfRenewalClp,
   calculateCheckoutAmountClp,
   calculateCustomPriceClp,
+  calculateEffectiveMonthlyPriceClp,
   getAnnualRenewalWindow,
   isDuoProducciones,
   resolveOrgEntitlements,
@@ -228,7 +232,7 @@ const {
   claimAndActivateBillingPayment,
 } = saasServerMod;
 const { POST: checkoutPost } = checkoutRouteMod;
-const { CHILE_BENCHMARK_ROWS } = industryDataMod;
+const { PUBLIC_FAQS, VERTICAL_SPECIALTY_SPOTLIGHTS } = marketingDataMod;
 
 function makeBaseOrg(overrides = {}) {
   return {
@@ -372,7 +376,7 @@ test('resolveOrgEntitlements en Demo respeta el plan elegido (free, essential, g
   assert.equal(demoEssential.tier, 'essential');
   assert.equal(demoEssential.effectiveTier, 'essential');
   assert.equal(demoEssential.maxProjects, 10);
-  assert.equal(demoEssential.maxCosts, 25);
+  assert.equal(demoEssential.maxCosts, 60);
   assert.equal(demoEssential.maxUsers, 1);
   assert.equal(demoEssential.aiCallsLimit, 30);
   assert.equal(demoEssential.aiCallsRemaining, 25);
@@ -389,7 +393,7 @@ test('resolveOrgEntitlements en Demo respeta el plan elegido (free, essential, g
   );
   assert.equal(demoGrowth.tier, 'growth');
   assert.equal(demoGrowth.maxProjects, 10);
-  assert.equal(demoGrowth.maxCosts, 25);
+  assert.equal(demoGrowth.maxCosts, 120);
   assert.equal(demoGrowth.aiCallsLimit, 30);
   assert.equal(demoGrowth.modules.mod_analytics_excel, true);
   assert.equal(demoGrowth.modules.mod_unlimited_projects, true);
@@ -401,7 +405,7 @@ test('resolveOrgEntitlements en Demo respeta el plan elegido (free, essential, g
   );
   assert.equal(demoScale.tier, 'scale');
   assert.equal(demoScale.maxProjects, 10);
-  assert.equal(demoScale.maxCosts, 25);
+  assert.equal(demoScale.maxCosts, 120);
   assert.equal(demoScale.aiCallsLimit, 30);
   for (const modKey of ALL_MODULE_KEYS) {
     assert.equal(demoScale.modules[modKey], true, `Scale demo debe habilitar ${modKey}`);
@@ -694,11 +698,14 @@ test('Hardening: año bisiesto, now inválido, max_demo 0, current_period_end ma
     assert.equal(addon.renewal_rule, SUBSCRIPTION_RENEWAL_RULE);
   }
 
-  // Competitor benchmark en industry-data.ts alineado a 1 UF = $41.426,11
-  const byComp = Object.fromEntries(CHILE_BENCHMARK_ROWS.map((r) => [r.competitor, r]));
-  assert.equal(byComp.Chipax.monthlyClpWithIva, '$118.313 – $236.626');
-  assert.equal(byComp.Defontana.monthlyClpWithIva, '$123.243 – $172.540');
-  assert.equal(byComp.Nubox.monthlyClpWithIva, '$86.270 – $213.456');
-  assert.equal(byComp['Siigo Kame'].monthlyClpWithIva, '$98.594 – $197.188');
-  assert.equal(byComp.Clay.monthlyClpWithIva, '$147.891 – $295.782');
+  // Modalidad Anual Prepago (-15%) y cobertura de los 9 rubros en marketing-data.ts
+  assert.equal(ANNUAL_PREPAY_DISCOUNT_PCT, 15);
+  assert.equal(calculateEffectiveMonthlyPriceClp(39990, 'annual'), 33992);
+  assert.equal(calculateEffectiveMonthlyPriceClp(79990, 'annual'), 67992);
+  assert.equal(calculateEffectiveMonthlyPriceClp(139990, 'annual'), 118992);
+  assert.equal(calculateAnnualTotalClp(79990), 67992 * 12);
+  assert.equal(calculateAnnualSavingsClp(79990), 79990 * 12 - 67992 * 12);
+  assert.equal(calculateCheckoutAmountClp('growth', [], DEFAULT_PLANS, DEFAULT_ADDONS, 'annual'), 67992 * 12);
+  assert.ok(PUBLIC_FAQS.length >= 6);
+  assert.equal(Object.keys(VERTICAL_SPECIALTY_SPOTLIGHTS).length, 9);
 });

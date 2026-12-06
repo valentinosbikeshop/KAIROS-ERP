@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyKhipuWebhookSignature } from '@/lib/khipu';
+import { calculateCheckoutAmountClp, type BillingCycle } from '@/lib/entitlements';
 import {
   claimAndActivateBillingPayment,
+  fetchPlansAndAddonsServer,
   findBillingPayment,
   markBillingPaymentFailed,
 } from '@/lib/saas-storage';
@@ -70,11 +72,36 @@ export async function POST(req: NextRequest) {
       if (webhookCurrency && String(webhookCurrency).toUpperCase() !== 'CLP') {
         return NextResponse.json({ error: 'Moneda inválida en webhook' }, { status: 400 });
       }
-      if (
-        webhookAmount !== undefined &&
-        Math.round(Number(webhookAmount)) !== paymentRow.amount_clp
-      ) {
-        return NextResponse.json({ error: 'Monto en webhook no coincide con la orden' }, { status: 400 });
+
+      const billingCycle: BillingCycle = String(
+        paymentRow.transaction_id || transactionId || ''
+      ).includes('-ANNUAL-')
+        ? 'annual'
+        : 'monthly';
+
+      let expectedAmountClp = Number(paymentRow.amount_clp || 0);
+      if (!Number.isFinite(expectedAmountClp) || expectedAmountClp <= 0) {
+        const { plans, addons } = await fetchPlansAndAddonsServer();
+        expectedAmountClp = calculateCheckoutAmountClp(
+          paymentRow.tier,
+          paymentRow.selected_modules || [],
+          plans,
+          addons,
+          billingCycle
+        );
+      }
+
+      if (webhookAmount !== undefined && webhookAmount !== null && webhookAmount !== '') {
+        const numericAmount = Number(webhookAmount);
+        if (
+          !Number.isFinite(numericAmount) ||
+          Math.round(numericAmount) !== Math.round(expectedAmountClp)
+        ) {
+          return NextResponse.json(
+            { error: 'Monto en webhook no coincide con la orden' },
+            { status: 400 }
+          );
+        }
       }
 
       const claim = await claimAndActivateBillingPayment(paymentRow, event);

@@ -443,7 +443,7 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json(
           {
             error:
-              'El logo corporativo propio en PDF y Portal requiere el Plan Crecimiento Inteligente IA ($79.990/mes) o superior.',
+              'El logo corporativo propio en PDF requiere Operación Esencial ($39.990/mes) y en Portal /q requiere Crecimiento Inteligente IA ($79.990/mes).',
             upgradeRequired: true,
             requiredPlan: caps.requiredPlanForLogo,
             blockedField: 'logo_url',

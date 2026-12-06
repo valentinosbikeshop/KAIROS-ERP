@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Save,
   ArrowRight,
+  FilePlus2,
 } from 'lucide-react';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import {
@@ -180,6 +181,21 @@ function ActiveIndustryWorkspace({
                 Guardar
               </>
             )}
+          </Button>
+
+          <Button
+            type="button"
+            size="sm"
+            data-testid="jump-to-quote-push-btn"
+            onClick={() => {
+              document
+                .getElementById('quote-push-panel')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            className="h-8 text-xs gap-1.5 font-semibold bg-[#0F172A] hover:bg-[#1E293B] text-[#EDE0C8] tactile-press"
+          >
+            <FilePlus2 className="h-3.5 w-3.5 text-[#D8C39E]" />
+            Llevar Cálculo a Cotización
           </Button>
 
           <Link href="/events">

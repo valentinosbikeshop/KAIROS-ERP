@@ -1205,10 +1205,14 @@ export default function GovernancePage() {
                 <div className="p-3 rounded-xl border flex items-center justify-between gap-2">
                   <div>
                     <p className="font-semibold">Logo Corporativo Propio</p>
-                    <p className="text-muted-foreground">Visible en barra lateral, PDFs y Portal /q desde Crecimiento IA.</p>
+                    <p className="text-muted-foreground">Visible en PDF y Orden Terreno desde Esencial ($39.990); Portal /q desde Crecimiento IA ($79.990).</p>
                   </div>
                   <Badge variant={brandingCaps.logo || isSuperAdmin ? 'default' : 'outline'}>
-                    {brandingCaps.logo || isSuperAdmin ? 'Desbloqueado' : 'Crecimiento ($79.990)'}
+                    {brandingCaps.portalLogo || isSuperAdmin
+                      ? 'PDF + /q Activos'
+                      : brandingCaps.logo
+                      ? 'PDF Activo (/q en Crecimiento)'
+                      : 'Esencial ($39.990)'}
                   </Badge>
                 </div>
 

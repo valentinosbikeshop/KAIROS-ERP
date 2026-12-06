@@ -175,9 +175,9 @@ export const DEFAULT_ADDONS: SubscriptionAddon[] = [
   },
   {
     id: 'mod_transactions_sii',
-    name: 'Flujo de Caja, Abonos, Cartola RCV y F29',
+    name: 'Flujo de Caja, Abonos, Gastos Reales y F29',
     description:
-      'Control de abonos de clientes, gastos reales rendidos, retención boletas 15,25%, conciliador SII y cálculo F29.',
+      'Control de abonos de clientes, gastos reales rendidos, retención boletas 15,25% y cálculo automático F29.',
     price_clp: 11990,
     category: 'module',
     ai_calls_bonus: 0,
@@ -211,9 +211,9 @@ export const DEFAULT_ADDONS: SubscriptionAddon[] = [
   },
   {
     id: 'mod_analytics_excel',
-    name: 'Analítica P&L & Exportación Excel Contable',
+    name: 'Conciliador Cartola/RCV, Analítica P&L & Excel F29',
     description:
-      'Dashboards de rentabilidad neta mensual, distribución de costos y descarga de libro Excel + F29.',
+      'Cruce bancario/RCV SII, dashboards de rentabilidad neta mensual, distribución de costos y descarga de libro Excel + F29.',
     price_clp: 21990,
     category: 'module',
     ai_calls_bonus: 0,
@@ -500,9 +500,12 @@ export function resolveOrgEntitlements(
 
     const sandboxMaxProjects = org.max_demo_events ?? 10;
     const baseSandboxCosts = org.max_demo_costs ?? 25;
-    // Asegura progresión real de catálogo al subir de Semilla (25) a Esencial (60) o Crecimiento/Escala (120)
+    // Asegura progresión real de catálogo al subir de Semilla (25) a Esencial (60) o Crecimiento/Escala (120),
+    // respetando topes explícitos <= 0 (ej. max_demo_costs: 0).
     const sandboxMaxCosts =
-      demoTier === 'free'
+      baseSandboxCosts <= 0
+        ? 0
+        : demoTier === 'free'
         ? baseSandboxCosts
         : demoTier === 'essential'
         ? Math.max(baseSandboxCosts, 60)

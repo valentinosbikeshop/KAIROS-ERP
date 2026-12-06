@@ -48,10 +48,25 @@ export default function TrashPage() {
 
   useEffect(() => {
     fetchTrashedEvents();
+    const onRefresh = () => {
+      void fetchTrashedEvents();
+    };
+    window.addEventListener('figura:org-updated', onRefresh);
+    window.addEventListener('figura:local-db-changed', onRefresh);
+    return () => {
+      window.removeEventListener('figura:org-updated', onRefresh);
+      window.removeEventListener('figura:local-db-changed', onRefresh);
+    };
   }, [fetchTrashedEvents]);
 
   const counts = countProjectsForQuota(allEventsForQuota);
   const projectGuard = canCreateProject(entitlements, counts);
+
+  useEffect(() => {
+    if (projectGuard.allowed && !entitlements.isExpiredLock) {
+      setRestoreError(null);
+    }
+  }, [projectGuard.allowed, entitlements.isExpiredLock, entitlements.effectiveTier]);
 
   const canRestoreEvent = (ev: Event): { allowed: boolean; reason?: string } => {
     if (isDuoExempt) return { allowed: true };

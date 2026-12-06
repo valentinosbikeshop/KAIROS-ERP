@@ -61,7 +61,8 @@ export default function AnalyticsPage() {
     momPct: number | null;
   } | null>(null);
 
-  const orgTaxRegime = organization?.bank_info?.__saas_config?.tax_regime;
+  const orgTaxRegime =
+    organization?.tax_regime || organization?.bank_info?.__saas_config?.tax_regime;
   const honorariosPolicy =
     organization?.bank_info?.__saas_config?.honorarios_retention_policy || 'contractor';
 

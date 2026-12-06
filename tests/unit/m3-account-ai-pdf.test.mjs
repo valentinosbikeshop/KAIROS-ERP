@@ -294,13 +294,15 @@ test('canRenderOrgLogo y computeContainedLogoBox respetan plan y aspect ratio', 
   const prodEssential = resolveOrgEntitlements(makeOrg({ is_demo: false, subscription_tier: 'essential' }));
   const duoExempt = resolveOrgEntitlements(makeOrg({ slug: 'duo-producciones', is_exempt: true }));
 
-  assert.equal(canRenderOrgLogo(demoFree), false);
-  assert.equal(canRenderOrgLogo(demoEssential), false);
-  assert.equal(canRenderOrgLogo(prodFree), false);
-  assert.equal(canRenderOrgLogo(prodEssential), false);
-  assert.equal(canRenderOrgLogo(demoGrowth), true);
-  assert.equal(canRenderOrgLogo(demoScale), true);
-  assert.equal(canRenderOrgLogo(duoExempt), true);
+  assert.equal(canRenderOrgLogo(demoFree, 'pdf'), false);
+  assert.equal(canRenderOrgLogo(demoEssential, 'pdf'), true);
+  assert.equal(canRenderOrgLogo(prodFree, 'pdf'), false);
+  assert.equal(canRenderOrgLogo(prodEssential, 'pdf'), true);
+  assert.equal(canRenderOrgLogo(demoEssential, 'portal'), false);
+  assert.equal(canRenderOrgLogo(prodEssential, 'portal'), false);
+  assert.equal(canRenderOrgLogo(demoGrowth, 'portal'), true);
+  assert.equal(canRenderOrgLogo(demoScale, 'portal'), true);
+  assert.equal(canRenderOrgLogo(duoExempt, 'portal'), true);
 
   // 300x100 horizontal logo inside 28x14 mm -> 28 x 9.33
   const wide = computeContainedLogoBox(300, 100, 28, 14);

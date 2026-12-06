@@ -754,7 +754,9 @@ export function EventItemsTable({
   if (!localItems || localItems.length === 0) {
     return (
       <div className="p-8 text-center border rounded-md bg-muted/20">
-        <p className="text-muted-foreground">No hay ítems aprobados para este evento.</p>
+        <p className="text-muted-foreground">
+          No hay ítems aprobados para este {terms.projectSingular.toLowerCase()}.
+        </p>
       </div>
     );
   }

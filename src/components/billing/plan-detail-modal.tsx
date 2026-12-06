@@ -21,10 +21,14 @@ import { Badge } from '@/components/ui/badge';
 import { cn, formatCLP } from '@/lib/utils';
 import {
   ALL_MODULE_KEYS,
+  calculateAnnualSavingsClp,
+  calculateAnnualTotalClp,
   calculateCustomPriceClp,
+  calculateEffectiveMonthlyPriceClp,
   DEFAULT_ADDONS,
   DEFAULT_PLANS,
   DEFAULT_UF_BASELINE_CLP,
+  type BillingCycle,
 } from '@/lib/entitlements';
 import { formatChileanNumber } from '@/lib/utils';
 import type { IndustryBlueprint } from '@/lib/industries';
@@ -34,6 +38,7 @@ interface PlanDetailModalProps {
   plan: SubscriptionPlan | null;
   plans?: SubscriptionPlan[];
   addons?: SubscriptionAddon[];
+  billingCycle?: BillingCycle;
   industry?: IndustryBlueprint;
   industryName?: string;
   isCurrent?: boolean;
@@ -58,8 +63,8 @@ const MODULE_DESCRIPTIONS: Record<
     benefit: 'Emite propuestas comerciales en PDF y enlaces web /q con sus datos bancarios para aprobación directa.',
   },
   mod_transactions_sii: {
-    title: 'Tesorería, Abonos, Cartola RCV & F29',
-    benefit: 'Controla abonos, gastos reales, retención 15,25%, conciliación bancaria/RCV y proyección F29 SII.',
+    title: 'Tesorería, Abonos, Gastos Reales & F29',
+    benefit: 'Controla abonos, gastos reales, retención 15,25% y proyección mensual F29 SII.',
   },
   mod_consolidation_retail: {
     title: 'Consolidación, Recetas & Modo Retail',
@@ -70,8 +75,8 @@ const MODULE_DESCRIPTIONS: Record<
     benefit: 'Sube PDF, Excel o fotos de facturas y transfórmalas en presupuestos calibrados al margen de su rubro.',
   },
   mod_analytics_excel: {
-    title: 'Analítica P&L & Excel Contable F29',
-    benefit: 'Dashboards de rentabilidad neta ex-IVA por período y libro contable + F29 Excel descargable.',
+    title: 'Conciliador RCV, Analítica P&L & Excel F29',
+    benefit: 'Conciliación bancaria/RCV SII, dashboards de rentabilidad neta ex-IVA y libro contable + F29 Excel descargable.',
   },
   mod_team_branding: {
     title: 'RBAC Granular, Auditoría & Marca Blanca 100%',
@@ -105,9 +110,9 @@ function buildPersuasivePitch(
   }
   if (plan.id === 'essential') {
     return {
-      headline: 'Orden comercial, consolidación, flujo SII e impulso inicial con IA',
-      audience: `Diseñado para empresas en marcha que necesitan cotizar en PDF con datos bancarios, consolidar partidas padre/hijo, controlar F29 e iniciar con ${plan.ai_calls_limit} consultas IA/OCR al mes.`,
-      roiNote: `Evita errores manuales de IVA y retenciones 15,25%. Si supera ${plan.max_projects ?? 20} proyectos al mes o necesita Analítica P&L, Excel F29, Logo propio y ${recommendedPlan.ai_calls_limit} créditos IA, ${recommendedPlan.name} (${formatCLP(recommendedPlan.price_clp)}/mes) se paga solo.`,
+      headline: 'Orden comercial, Logo en PDF, consolidación, flujo SII e impulso IA',
+      audience: `Diseñado para empresas en marcha que necesitan cotizar en PDF con su Logo y datos bancarios, descargar Orden de Terreno sin precios, consolidar partidas padre/hijo, controlar F29 e iniciar con ${plan.ai_calls_limit} consultas IA/OCR al mes.`,
+      roiNote: `Evita errores manuales de IVA y retenciones 15,25%. Si supera ${plan.max_projects ?? 20} proyectos al mes o necesita Analítica P&L, Excel F29, Logo propio en Portal /q, RCV y ${recommendedPlan.ai_calls_limit} créditos IA, ${recommendedPlan.name} (${formatCLP(recommendedPlan.price_clp)}/mes) se paga solo.`,
     };
   }
   if (plan.id === 'scale') {
@@ -132,6 +137,7 @@ export function PlanDetailModal({
   plan,
   plans = DEFAULT_PLANS,
   addons = DEFAULT_ADDONS,
+  billingCycle = 'monthly',
   industry,
   industryName,
   isCurrent = false,
@@ -168,6 +174,10 @@ export function PlanDetailModal({
 
   const isRec = Boolean(plan.is_recommended);
   const isObsidian = surface === 'obsidian';
+  const isAnnual = billingCycle === 'annual';
+  const displayMonthlyClp = calculateEffectiveMonthlyPriceClp(plan.price_clp, billingCycle);
+  const annualTotalClp = calculateAnnualTotalClp(plan.price_clp);
+  const annualSavingsClp = calculateAnnualSavingsClp(plan.price_clp);
   const includedSet = new Set(plan.included_modules || []);
   const includedModules = ALL_MODULES_ORDER.filter((m) => includedSet.has(m));
   const missingModules = ALL_MODULES_ORDER.filter((m) => !includedSet.has(m));
@@ -252,10 +262,14 @@ export function PlanDetailModal({
           <div className="flex items-center gap-3 shrink-0">
             <div className="text-right hidden sm:block">
               <div className="text-2xl font-semibold tabular-nums">
-                {plan.price_clp === 0 ? '$0' : formatCLP(plan.price_clp)}
+                {plan.price_clp === 0 ? '$0' : formatCLP(displayMonthlyClp)}
               </div>
               <div className={cn('text-[11px]', isObsidian ? 'text-[#96A1B5]' : 'text-muted-foreground')}>
-                {plan.price_clp === 0 ? '/ mes' : '/ mes · IVA incl. · CLP fijo 12 meses'}
+                {plan.price_clp === 0
+                  ? '/ mes'
+                  : isAnnual
+                  ? `/ mes · Anual -15% (${formatCLP(annualTotalClp)}/año)`
+                  : '/ mes · IVA incl. · CLP fijo 12 meses'}
               </div>
             </div>
             <button
@@ -327,7 +341,7 @@ export function PlanDetailModal({
                 Condición de Precio y Renovación Anual (UF Observada)
               </div>
               <p>
-                Su tarifa de <strong>{formatCLP(plan.price_clp)}/mes (IVA incl.)</strong> permanece fija en pesos chilenos durante los <strong>12 meses</strong> de cada ciclo anual. Al cumplirse el aniversario anual, se ajusta exclusivamente según la variación de la <strong>UF observada del Banco Central</strong> (Ref. base 1 UF = ${formatChileanNumber(DEFAULT_UF_BASELINE_CLP, 2)} CLP).{' '}
+                Su tarifa de <strong>{formatCLP(displayMonthlyClp)}/mes (IVA incl.)</strong>{isAnnual ? ` (facturado anual en ${formatCLP(annualTotalClp)}, ahorrando ${formatCLP(annualSavingsClp)}/año)` : ''} permanece fija en pesos chilenos durante los <strong>12 meses</strong> de cada ciclo anual. Al cumplirse el aniversario anual, se ajusta exclusivamente según la variación de la <strong>UF observada del Banco Central</strong> (Ref. base 1 UF = ${formatChileanNumber(DEFAULT_UF_BASELINE_CLP, 2)} CLP).{' '}
                 <Link
                   href="/terms"
                   className={cn(
@@ -446,11 +460,15 @@ export function PlanDetailModal({
                 </div>
                 {plan.id === 'growth' || plan.id === 'scale' ? (
                   <div className={cn(isObsidian ? 'text-[#7FD3B6]' : 'text-[#245246]')}>
-                    <strong>Logo propio en PDF y Portal /q:</strong> sube tu logotipo una vez en <em>Administración de Cuenta</em> y FIGURA lo inserta automáticamente (respetando su proporción original) en cotizaciones PDF, reportes contables y enlaces Portal /q.
+                    <strong>Logo propio en PDF y Portal /q:</strong> sube tu logotipo una vez en <em>Administración de Cuenta</em> y FIGURA lo inserta automáticamente (respetando su proporción original) en cotizaciones PDF, Orden Operativa, reportes contables y enlaces Portal /q{plan.id === 'scale' ? ' (Marca Blanca 100%)' : ''}.
+                  </div>
+                ) : plan.id === 'essential' ? (
+                  <div className={cn(isObsidian ? 'text-[#7FD3B6]' : 'text-[#245246]')}>
+                    <strong>Logo propio en PDF activo:</strong> imprime tu logotipo en propuestas PDF y Orden Operativa de Terreno. Para lucir también tu logo en el enlace interactivo <strong>Portal /q</strong>, sube a <strong>{recommendedPlan.name}</strong> ({formatCLP(recommendedPlan.price_clp)}/mes).
                   </div>
                 ) : (
                   <div className={cn(isObsidian ? 'text-[#96A1B5]' : 'text-slate-600')}>
-                    <strong>Logo propio en PDF y Portal /q:</strong> disponible desde <strong>{recommendedPlan.name}</strong> ({formatCLP(recommendedPlan.price_clp)}/mes). En este nivel los documentos operan con encabezado estándar de FIGURA.
+                    <strong>Logo propio en PDF y Portal /q:</strong> logo en PDF disponible desde <strong>Operación Esencial</strong> ($39.990/mes) y también en Portal /q desde <strong>{recommendedPlan.name}</strong> ({formatCLP(recommendedPlan.price_clp)}/mes). En Plan Semilla los documentos operan en modo validación.
                   </div>
                 )}
               </div>

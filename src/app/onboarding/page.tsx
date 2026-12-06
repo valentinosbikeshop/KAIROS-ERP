@@ -25,6 +25,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { FiguraLogo } from '@/components/ui/figura-logo';
 import { cn, formatCLP } from '@/lib/utils';
+import type { BillingCycle } from '@/lib/entitlements';
 import type {
   IndustryType,
   ModuleKey,
@@ -59,6 +60,7 @@ export default function OnboardingStudioPage() {
 
   const [preselectedPlan, setPreselectedPlan] = useState<SubscriptionTier | undefined>(undefined);
   const [preselectedModules, setPreselectedModules] = useState<ModuleKey[]>([]);
+  const [preselectedBillingCycle, setPreselectedBillingCycle] = useState<BillingCycle>('monthly');
   const [isPreviewMode, setIsPreviewMode] = useState(false);
 
   useEffect(() => {
@@ -78,6 +80,9 @@ export default function OnboardingStudioPage() {
         }
         if (Array.isArray(parsed.modules)) {
           setPreselectedModules(parsed.modules as ModuleKey[]);
+        }
+        if (parsed.cycle === 'annual') {
+          setPreselectedBillingCycle('annual');
         }
       }
     } catch {
@@ -149,7 +154,8 @@ export default function OnboardingStudioPage() {
   const handleCheckout = async (
     tier: SubscriptionTier,
     selectedModules: ModuleKey[],
-    simulateSuperAdminPayment = false
+    simulateSuperAdminPayment = false,
+    billingCycle: BillingCycle = 'monthly'
   ) => {
     if (isPreviewMode) {
       window.location.href = '/governance';
@@ -161,7 +167,7 @@ export default function OnboardingStudioPage() {
       const res = await fetch('/api/billing/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tier, selectedModules, simulateSuperAdminPayment }),
+        body: JSON.stringify({ tier, selectedModules, simulateSuperAdminPayment, billingCycle }),
       });
       const data = await res.json();
 
@@ -586,6 +592,7 @@ export default function OnboardingStudioPage() {
               addons={addons}
               isOnboarding={true}
               preselectedTier={preselectedPlan}
+              initialBillingCycle={preselectedBillingCycle}
               currentModules={
                 preselectedModules.length > 0 ? preselectedModules : blueprint.recommendedModules
               }

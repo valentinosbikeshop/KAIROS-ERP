@@ -344,7 +344,11 @@ export async function clickRubro(page, shortNameOrRegex) {
     shortNameOrRegex instanceof RegExp
       ? shortNameOrRegex
       : new RegExp(shortNameOrRegex.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-  const btn = page.getByRole('button', { name: pattern }).first();
+  const toggleCandidates = page.locator('button[aria-pressed]').filter({ hasText: pattern });
+  const btn =
+    (await toggleCandidates.count()) > 0
+      ? toggleCandidates.first()
+      : page.getByRole('button', { name: pattern }).first();
   await btn.waitFor({ state: 'visible', timeout: 8000 });
   await btn.click();
   await page.waitForTimeout(250);

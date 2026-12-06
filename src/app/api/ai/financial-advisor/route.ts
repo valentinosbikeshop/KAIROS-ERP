@@ -42,8 +42,11 @@ function buildDeterministicAdvisorFallback(params: {
   for (const it of topItems) {
     const qty = Math.max(1, Number(it.cantidad) || 1);
     const c = Math.max(0, Number(it.costo) || 0) * qty;
-    const isBoleta = it.tipo_doc_costo === 'boleta';
-    const cNeto = isBoleta ? c : Math.round(c / 1.19);
+    const docType = String(it.tipo_doc_costo || '').toLowerCase();
+    const isBoleta = docType === 'boleta';
+    const isExento =
+      docType === 'exento' || Boolean(it.es_exento_compra) || Boolean(it.es_exento);
+    const cNeto = isBoleta || isExento ? c : Math.round(c / 1.19);
     const cred = c - cNeto;
 
     costoBruto += c;
@@ -59,7 +62,7 @@ function buildDeterministicAdvisorFallback(params: {
       ventaBruta += vt;
       ivaDebito += iva;
 
-      const mPct = cNeto > 0 ? ((vn - cNeto) / cNeto) * 100 : 0;
+      const mPct = vn > 0 ? ((vn - cNeto) / vn) * 100 : 0;
       if (!weakItem || mPct < weakItem.margin) {
         weakItem = { name: String(it.servicio || 'Partida'), margin: mPct };
       }
@@ -67,17 +70,17 @@ function buildDeterministicAdvisorFallback(params: {
   }
 
   const utilidadNeta = ventaNeta - costoNeto;
-  const margenCostoPct = costoNeto > 0 ? (utilidadNeta / costoNeto) * 100 : 0;
+  const margenVentaPct = ventaNeta > 0 ? (utilidadNeta / ventaNeta) * 100 : 0;
   const f29IvaNeto = Math.max(0, ivaDebito - ivaCredito);
   const retencionHonorarios = Math.round(honorariosTotal * 0.1525);
 
   const marginAlert =
-    margenCostoPct < params.targetMarginPct
-      ? `Alerta: margen actual (${formatPercentageCL(margenCostoPct)}) bajo meta del rubro (${formatPercentageCL(params.targetMarginPct)}). Revisa precios o reduce costos.`
-      : `Margen saludable (${formatPercentageCL(margenCostoPct)}) sobre la meta de ${formatPercentageCL(params.targetMarginPct)}.`;
+    margenVentaPct < params.targetMarginPct
+      ? `Alerta: margen sobre venta actual (${formatPercentageCL(margenVentaPct)}) bajo meta del rubro (${formatPercentageCL(params.targetMarginPct)}). Revisa precios o reduce costos.`
+      : `Margen sobre venta saludable (${formatPercentageCL(margenVentaPct)}) sobre la meta de ${formatPercentageCL(params.targetMarginPct)}.`;
 
   const bullets = [
-    `• **Rentabilidad (${params.eventData?.name || params.orgName})**: Venta neta ${formatCLP(ventaNeta)} vs Costo neto ${formatCLP(costoNeto)} → Utilidad real **${formatCLP(utilidadNeta)}** (${formatPercentageCL(margenCostoPct)}).`,
+    `• **Rentabilidad (${params.eventData?.name || params.orgName})**: Venta neta ${formatCLP(ventaNeta)} vs Costo neto ${formatCLP(costoNeto)} → Utilidad real **${formatCLP(utilidadNeta)}** (${formatPercentageCL(margenVentaPct)} sobre venta).`,
     `• **Exposición F29 SII**: IVA Débito ${formatCLP(ivaDebito)} menos IVA Crédito facturas ${formatCLP(ivaCredito)} = IVA neto estimado **${formatCLP(f29IvaNeto)}**.`,
     `• **Honorarios (15,25% 2026)**: Base en boletas ${formatCLP(honorariosTotal)} (retención referencial ${formatCLP(retencionHonorarios)}).`,
     `• **Diagnóstico**: ${marginAlert}${weakItem ? ` Partida más ajustada: *${weakItem.name}* (${formatPercentageCL(weakItem.margin)}).` : ''}`,

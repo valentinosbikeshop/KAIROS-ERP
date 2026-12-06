@@ -259,7 +259,9 @@ export default function CostsPage() {
     } catch (error: any) {
       alert(
         error?.code === '42501'
-          ? 'En la cuenta Demo puedes probar importando de a pocas plantillas (límite máx. 15 nuevas sobre las 24 base).'
+          ? isDemo
+            ? 'En la cuenta Demo puedes probar importando de a pocas plantillas (límite máx. 15 nuevas sobre las 24 base).'
+            : `Alcanzó el límite de tarifas de su plan actual (${entitlements.maxCosts ?? 'máximo'}) o su rol no tiene permisos para importar.`
           : error?.message || 'No se pudieron importar las plantillas.'
       )
     } finally {

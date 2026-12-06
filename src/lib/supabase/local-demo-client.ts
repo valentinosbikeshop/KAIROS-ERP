@@ -717,7 +717,9 @@ class LocalQueryBuilder {
       const userIncomingCount = incoming.filter((i) => !i?.is_demo_base).length;
 
       if (this.table === 'events' && userIncomingCount > 0) {
-        const currentUserEvents = db.events.filter((e) => !e.is_demo_base && !e.deleted_at).length;
+        const currentUserEvents = db.events.filter(
+          (e) => !e.is_demo_base && !e.deleted_at && e.status !== 'completed'
+        ).length;
         if (currentUserEvents + userIncomingCount > DEMO_MAX_EVENTS) {
           return {
             data: null,

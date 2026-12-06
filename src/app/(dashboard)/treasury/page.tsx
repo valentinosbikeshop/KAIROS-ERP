@@ -40,7 +40,7 @@ import {
   normalizePurchaseDocType,
   retentionFromGross,
 } from '@/lib/finance-core';
-import { canExportExcelF29, canUseTreasury } from '@/lib/plan-guards';
+import { canExportExcelF29, canUseBankRcvReconciler, canUseTreasury } from '@/lib/plan-guards';
 import { can } from '@/lib/rbac';
 import { FeatureLockCard } from '@/components/billing/feature-gate';
 import { BankReconciler } from '@/components/events/bank-reconciler';
@@ -89,11 +89,13 @@ export default function TreasuryPage() {
   const [selectedMonth, setSelectedMonth] = useState(() => String(getSantiagoMonth()));
 
   const hasTreasuryPlan = canUseTreasury(entitlements);
+  const hasReconcilerPlan = canUseBankRcvReconciler(entitlements);
   const rbacTreasuryAllowed = can(profile, 'view_treasury', entitlements);
   const treasuryLocked = !workspaceLoading && (!hasTreasuryPlan || !rbacTreasuryAllowed);
   const canDownloadF29Excel =
     canExportExcelF29(entitlements) && can(profile, 'export_f29_excel', entitlements);
-  const orgTaxRegime = organization?.bank_info?.__saas_config?.tax_regime;
+  const orgTaxRegime =
+    organization?.tax_regime || organization?.bank_info?.__saas_config?.tax_regime;
   const honorariosPolicy =
     organization?.bank_info?.__saas_config?.honorarios_retention_policy || 'contractor';
 
@@ -776,7 +778,17 @@ export default function TreasuryPage() {
           )}
 
           {activeTab === 'reconciler' && (
-            <BankReconciler events={events} onReconciled={() => fetchTreasuryData(true)} />
+            hasReconcilerPlan ? (
+              <BankReconciler events={events} onReconciled={() => fetchTreasuryData(true)} />
+            ) : (
+              <FeatureLockCard
+                compact
+                requiredTier="growth"
+                title="Conciliador Cartola Bancaria & RCV SII"
+                description="Cruce automáticamente movimientos de su cartola bancaria y Registro de Compras y Ventas del SII contra sus proyectos y F29. Disponible desde Crecimiento Inteligente IA ($79.990/mes)."
+                requiredPlanLabel="Crecimiento Inteligente IA"
+              />
+            )
           )}
 
           {activeTab === 'agenda' && (

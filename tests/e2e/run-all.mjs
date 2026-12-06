@@ -48,20 +48,23 @@ const SMOKE_TESTS = [
     tier: 0,
     requiresM: [],
     tags: ['smoke', 'landing'],
-    title: 'Landing /welcome loads HTTP 200, switches rubros cleanly, and has zero console/pageerror/overflow (1440px & 390px)',
+    title: 'Public Home / and /planes load HTTP 200, switch rubros cleanly, and have zero console/pageerror/overflow (1440px & 390px)',
     async run({ browser, baseUrl }) {
       await withIsolatedContext(browser, { viewport: { width: 1440, height: 900 } }, async ({ page }) => {
-        const res = await page.goto(`${baseUrl}/welcome`, { waitUntil: 'networkidle' });
+        const res = await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
         assert.equal(res.status(), 200);
-        await assertNoHorizontalOverflow(page, '/welcome 1440px');
+        await assertNoHorizontalOverflow(page, '/ 1440px');
+        const planesRes = await page.goto(`${baseUrl}/planes`, { waitUntil: 'networkidle' });
+        assert.equal(planesRes.status(), 200);
+        await assertNoHorizontalOverflow(page, '/planes 1440px');
         for (const r of [ALL_RUBROS[0], ALL_RUBROS[2], ALL_RUBROS[8]]) {
           const btn = await clickRubro(page, r.shortName);
           assert.equal(await btn.getAttribute('aria-pressed'), 'true');
         }
       });
       await withIsolatedContext(browser, { viewport: { width: 390, height: 844 } }, async ({ page }) => {
-        await page.goto(`${baseUrl}/welcome`, { waitUntil: 'networkidle' });
-        await assertNoHorizontalOverflow(page, '/welcome 390px');
+        await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
+        await assertNoHorizontalOverflow(page, '/ 390px');
       });
     },
   },

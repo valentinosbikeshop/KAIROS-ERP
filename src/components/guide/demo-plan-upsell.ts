@@ -239,14 +239,14 @@ export function getSectionPlanGapSummary(
           targetSelector: '[data-tour-id="events-new-btn"]',
         },
         {
-          title: 'Logo propio en PDF/Portal /q y aprendizaje de estilo con 250 IA',
+          title: 'Logo propio en Portal /q y aprendizaje de estilo con 250 IA',
           requiredTier: 'growth',
           requiredPlanName: growthName,
         },
       ];
       upgradeBenefits = [
         'Opera proyectos y cotizaciones ilimitadas cada mes',
-        'Inserta tu logotipo propio en PDFs y Portal /q con 250 IA/OCR',
+        'Inserta tu logotipo propio en Portal /q y activa 250 IA/OCR + RCV',
       ];
     } else {
       missingFeatures = [
@@ -291,7 +291,7 @@ export function getSectionPlanGapSummary(
     } else if (tier === 'essential') {
       missingFeatures = [
         {
-          title: 'Logo propio de empresa en Cotización PDF y Portal /q',
+          title: 'Logo propio de empresa en enlace interactivo Portal /q',
           requiredTier: 'growth',
           requiredPlanName: growthName,
           targetSelector: '[data-tour-id="event-pdf-actions"]',
@@ -304,7 +304,7 @@ export function getSectionPlanGapSummary(
         },
       ];
       upgradeBenefits = [
-        'Emite PDFs y Portal /q con el logotipo oficial de tu empresa',
+        'Luce el logotipo oficial de tu empresa también en el Portal interactivo /q',
         'Multiplica de 30 a 250 créditos IA/OCR y activa Analítica P&L + Excel F29',
       ];
     } else {

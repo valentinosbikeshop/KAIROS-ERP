@@ -1,0 +1,158 @@
+-- VETO-2 Fix: Habilita carga y edición de logo_url corporativo desde Operación Esencial (essential+)
+-- en sincronía con canRenderOrgLogo(entitlements, 'pdf') y brandingCapabilities().
+
+CREATE OR REPLACE FUNCTION public.guard_organizations_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_is_exempt BOOLEAN;
+  v_tier TEXT;
+  v_is_expired BOOLEAN;
+  v_modules JSONB;
+  v_can_bank_info BOOLEAN;
+  v_can_logo BOOLEAN;
+  v_can_white_label BOOLEAN;
+  v_old_bank JSONB;
+  v_new_bank JSONB;
+  v_bank_key TEXT;
+  v_bank_changed BOOLEAN := false;
+  v_white_label_changed BOOLEAN := false;
+BEGIN
+  IF current_setting('role', true) = 'service_role'
+     OR auth.uid() IS NULL
+     OR public.is_super_admin() THEN
+    RETURN NEW;
+  END IF;
+
+  -- Columnas administrativas / facturación inmutables desde cliente directo
+  NEW.slug := OLD.slug;
+  NEW.is_demo := OLD.is_demo;
+  NEW.is_active := OLD.is_active;
+  NEW.max_demo_events := OLD.max_demo_events;
+  NEW.max_demo_costs := OLD.max_demo_costs;
+  NEW.is_exempt := OLD.is_exempt;
+  NEW.subscription_tier := OLD.subscription_tier;
+  NEW.subscription_status := OLD.subscription_status;
+  NEW.selected_modules := OLD.selected_modules;
+  NEW.current_period_start := OLD.current_period_start;
+  NEW.current_period_end := OLD.current_period_end;
+  NEW.khipu_subscription_id := OLD.khipu_subscription_id;
+  NEW.subscription_annual_anchor_at := OLD.subscription_annual_anchor_at;
+  NEW.subscription_uf_baseline := OLD.subscription_uf_baseline;
+  NEW.subscription_locked_price_clp := OLD.subscription_locked_price_clp;
+  NEW.ai_calls_used := OLD.ai_calls_used;
+  NEW.ai_calls_reset_at := OLD.ai_calls_reset_at;
+
+  IF OLD.bank_info ? '__saas_config' THEN
+    NEW.bank_info := jsonb_set(
+      COALESCE(NEW.bank_info, '{}'::jsonb) - '__saas_config',
+      '{__saas_config}',
+      OLD.bank_info->'__saas_config',
+      true
+    );
+  ELSE
+    NEW.bank_info := COALESCE(NEW.bank_info, '{}'::jsonb) - '__saas_config';
+  END IF;
+
+  -- Resolver entitlements vigentes de la organización desde OLD (alineado con brandingCapabilities)
+  v_is_exempt := (OLD.slug = 'duo-producciones' OR COALESCE(OLD.is_exempt, false) = true);
+  v_tier := COALESCE(OLD.subscription_tier, 'free');
+  v_is_expired := (
+    v_tier <> 'free'
+    AND NOT v_is_exempt
+    AND NOT COALESCE(OLD.is_demo, false)
+    AND (
+      OLD.subscription_status <> 'active'
+      OR (OLD.current_period_end IS NOT NULL AND OLD.current_period_end < now())
+    )
+  );
+
+  IF v_tier = 'custom' THEN
+    v_modules := COALESCE(OLD.selected_modules, '[]'::jsonb);
+  ELSE
+    SELECT included_modules INTO v_modules
+    FROM public.subscription_plans
+    WHERE id = v_tier
+    LIMIT 1;
+
+    IF v_modules IS NULL THEN
+      v_modules := CASE v_tier
+        WHEN 'essential' THEN '["mod_pdf_quotes","mod_transactions_sii","mod_consolidation_retail","mod_ai_suite"]'::jsonb
+        WHEN 'growth' THEN '["mod_unlimited_projects","mod_pdf_quotes","mod_transactions_sii","mod_consolidation_retail","mod_ai_suite","mod_analytics_excel"]'::jsonb
+        WHEN 'scale' THEN '["mod_unlimited_projects","mod_pdf_quotes","mod_transactions_sii","mod_consolidation_retail","mod_ai_suite","mod_analytics_excel","mod_team_branding"]'::jsonb
+        ELSE '[]'::jsonb
+      END;
+    END IF;
+  END IF;
+
+  v_can_bank_info := v_is_exempt OR (
+    NOT v_is_expired AND (
+      v_tier IN ('essential', 'growth', 'scale')
+      OR v_modules ? 'mod_pdf_quotes'
+      OR v_modules ? 'mod_transactions_sii'
+      OR v_modules ? 'mod_team_branding'
+    )
+  );
+
+  v_can_logo := v_is_exempt OR (
+    NOT v_is_expired AND (
+      v_tier IN ('essential', 'growth', 'scale')
+      OR v_modules ? 'mod_pdf_quotes'
+      OR v_modules ? 'mod_team_branding'
+    )
+  );
+
+  v_can_white_label := v_is_exempt OR (
+    NOT v_is_expired AND (
+      v_tier = 'scale'
+      OR v_modules ? 'mod_team_branding'
+    )
+  );
+
+  -- Plan gating: logo_url (Essential+ / mod_pdf_quotes / mod_team_branding)
+  IF NOT v_can_logo AND (NEW.logo_url IS DISTINCT FROM OLD.logo_url) THEN
+    RAISE EXCEPTION 'El logo corporativo propio en PDF requiere Plan Operación Esencial ($39.990/mes) o superior.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- Plan gating: bank_info (claves de transferencia bancaria top-level, Essential+)
+  v_old_bank := COALESCE(OLD.bank_info, '{}'::jsonb);
+  v_new_bank := COALESCE(NEW.bank_info, '{}'::jsonb);
+  FOREACH v_bank_key IN ARRAY ARRAY['banco', 'tipo_cuenta', 'numero_cuenta', 'titular', 'rut', 'email']
+  LOOP
+    IF COALESCE(v_new_bank->>v_bank_key, '') IS DISTINCT FROM COALESCE(v_old_bank->>v_bank_key, '') THEN
+      v_bank_changed := true;
+    END IF;
+  END LOOP;
+
+  IF NOT v_can_bank_info AND v_bank_changed THEN
+    RAISE EXCEPTION 'Guardar datos bancarios requiere Plan Operación Esencial o el módulo Cotizador PDF.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- Plan gating: white-label & cuentas secundarias (Scale / mod_team_branding)
+  v_white_label_changed := (
+    (NEW.hide_figura_branding IS DISTINCT FROM OLD.hide_figura_branding)
+    OR (NEW.white_label_footer IS DISTINCT FROM OLD.white_label_footer)
+    OR (NEW.secondary_accounts IS DISTINCT FROM OLD.secondary_accounts)
+    OR ((v_new_bank->'hide_figura_branding') IS DISTINCT FROM (v_old_bank->'hide_figura_branding'))
+    OR ((v_new_bank->'white_label_footer') IS DISTINCT FROM (v_old_bank->'white_label_footer'))
+    OR ((v_new_bank->'secondary_accounts') IS DISTINCT FROM (v_old_bank->'secondary_accounts'))
+  );
+
+  IF NOT v_can_white_label AND v_white_label_changed THEN
+    RAISE EXCEPTION 'La Marca Blanca 100%%, pie legal personalizado y cuentas adicionales requieren Plan Corporativo & Escala o el módulo Marca Blanca.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_guard_organizations_update ON public.organizations;
+CREATE TRIGGER trg_guard_organizations_update
+  BEFORE UPDATE ON public.organizations
+  FOR EACH ROW EXECUTE FUNCTION public.guard_organizations_update();
