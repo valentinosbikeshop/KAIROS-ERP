@@ -2,11 +2,13 @@
 
 import { useState } from 'react';
 import { useUser } from '@/hooks/use-user';
+import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import { createClient } from '@/lib/supabase/client';
 import { disableLocalDemoMode } from '@/lib/supabase/local-demo-client';
 import { FIGURA_HQ_ORG_SLUG } from '@/lib/constants';
+import { formatCLP } from '@/lib/utils';
 import Link from 'next/link';
-import { Menu, LogOut, User, ShieldCheck, Loader2, HelpCircle, LifeBuoy } from 'lucide-react';
+import { Menu, LogOut, User, ShieldCheck, Loader2, HelpCircle, LifeBuoy, Crown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useFiguraTour } from '@/components/guide/FiguraTourProvider';
 import {
@@ -25,6 +27,7 @@ interface HeaderProps {
 
 export function Header({ onToggleSidebar, onSignOut }: HeaderProps) {
   const { profile, authUser, organization, loading, isDemo, isSuperAdmin } = useUser();
+  const { isHqMode, dailyFx } = useWorkspaceConfig();
   const { restartTour } = useFiguraTour();
   const [signingOut, setSigningOut] = useState(false);
   const supabase = createClient();
@@ -66,26 +69,45 @@ export function Header({ onToggleSidebar, onSignOut }: HeaderProps) {
         </Button>
       </div>
       
-      {/* Spacer for desktop since menu button is hidden */}
-      <div className="hidden lg:block"></div>
+      {/* Desktop left: executive pill in HQ mode, spacer otherwise */}
+      <div className="hidden lg:flex items-center">
+        {isHqMode && (
+          <div className="inline-flex items-center gap-2.5 rounded-full bg-[#0B0E15] text-[#EDE0C8] border border-[#D8C39E]/35 px-3.5 py-1.5 text-xs shadow-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold tracking-tight">
+              <Crown className="h-3.5 w-3.5 text-[#D8C39E]" />
+              FIGURA SpA · Matriz SaaS
+            </span>
+            <span className="h-3 w-px bg-[#D8C39E]/30" aria-hidden="true" />
+            <span className="text-[11px] text-[#EDE0C8]/85 tabular-nums">
+              UF <strong className="text-white font-semibold">{formatCLP(dailyFx.ufClp)}</strong>
+            </span>
+            <span className="text-[#D8C39E]/40" aria-hidden="true">·</span>
+            <span className="text-[11px] text-[#EDE0C8]/85 tabular-nums">
+              USD SII <strong className="text-white font-semibold">{formatCLP(dailyFx.usdClp)}</strong>
+            </span>
+          </div>
+        )}
+      </div>
 
       <div className="flex items-center gap-2 sm:gap-3">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('figura:support-open'));
-            }
-          }}
-          className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-          title="Abrir Centro de Ayuda y Soporte"
-        >
-          <LifeBuoy className="h-3.5 w-3.5 text-[#4A607A]" />
-          <span className="hidden sm:inline">Ayuda</span>
-        </Button>
-        {!isDemo && (
+        {!isHqMode && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('figura:support-open'));
+              }
+            }}
+            className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+            title="Abrir Centro de Ayuda y Soporte"
+          >
+            <LifeBuoy className="h-3.5 w-3.5 text-[#4A607A]" />
+            <span className="hidden sm:inline">Ayuda</span>
+          </Button>
+        )}
+        {!isDemo && !isHqMode && (
           <Button
             type="button"
             variant="ghost"

@@ -349,9 +349,8 @@ export async function getAuthenticatedContext(
       organization &&
       !organization.is_demo &&
       Boolean(
-        organization.require_mfa !== undefined
-          ? organization.require_mfa
-          : (organization.bank_info as any)?.__saas_config?.require_mfa
+        organization?.require_mfa ??
+          (organization?.bank_info as any)?.__saas_config?.require_mfa
       );
 
     if (

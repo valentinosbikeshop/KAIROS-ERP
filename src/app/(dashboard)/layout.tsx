@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Sidebar } from '@/components/layout/sidebar';
 import { Header } from '@/components/layout/header';
@@ -28,7 +27,7 @@ import { createClient } from '@/lib/supabase/client';
 import { disableLocalDemoMode } from '@/lib/supabase/local-demo-client';
 import { canCreateProject, countProjectsForQuota } from '@/lib/plan-guards';
 import { FIGURA_HQ_ORG_SLUG } from '@/lib/constants';
-import { Loader2, Eye, ArrowLeft, Shield, Crown } from 'lucide-react';
+import { Loader2, Eye, ArrowLeft } from 'lucide-react';
 
 export default function DashboardLayout({
   children,
@@ -42,10 +41,10 @@ export default function DashboardLayout({
   const [returningHome, setReturningHome] = useState(false);
   const [quotaCounts, setQuotaCounts] = useState<{ projectCount?: number; costCount?: number }>({});
   const { organization, profile, authUser, loading, isAdmin, isSuperAdmin, isDemo } = useUser();
-  const { isDuoExempt, entitlements, terms } = useWorkspaceConfig();
+  const { isDuoExempt, isHqMode, isTenantInspectionMode, entitlements, terms } = useWorkspaceConfig();
 
   const refreshQuotaCounts = useCallback(async () => {
-    if (isDuoExempt || isDemo || !organization?.id) return;
+    if (isHqMode || isDuoExempt || isDemo || !organization?.id) return;
     try {
       const supabase = createClient();
       const [{ data: eventsRows }, { count: costsTotal }] = await Promise.all([
@@ -67,7 +66,7 @@ export default function DashboardLayout({
     } catch {
       // Ignorar si falla lectura de contadores auxiliares
     }
-  }, [isDuoExempt, isDemo, organization?.id, entitlements]);
+  }, [isHqMode, isDuoExempt, isDemo, organization?.id, entitlements]);
 
   useEffect(() => {
     refreshQuotaCounts();
@@ -175,6 +174,9 @@ export default function DashboardLayout({
           isSuperAdmin={isSuperAdmin}
           isDemo={isDemo}
           isDuoExempt={isDuoExempt}
+          isHqMode={isHqMode}
+          isTenantInspectionMode={isTenantInspectionMode}
+          onReturnHome={handleReturnHome}
           organizationName={orgName}
           organizationLogoUrl={organization?.logo_url}
           userEmail={activeEmail}
@@ -195,6 +197,9 @@ export default function DashboardLayout({
             isSuperAdmin={isSuperAdmin}
             isDemo={isDemo}
             isDuoExempt={isDuoExempt}
+            isHqMode={isHqMode}
+            isTenantInspectionMode={isTenantInspectionMode}
+            onReturnHome={handleReturnHome}
             organizationName={orgName}
             organizationLogoUrl={organization?.logo_url}
             userEmail={activeEmail}
@@ -209,14 +214,14 @@ export default function DashboardLayout({
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 lg:ml-64">
         {isDemo && <DemoBanner isSuperAdmin={isSuperAdmin} onSignOut={handleSignOut} />}
-        {!isDuoExempt && !isDemo && (
+        {!isDuoExempt && !isDemo && !isHqMode && !isSuperAdmin && (
           <TierWorkspaceBanner
             entitlements={entitlements}
             projectCount={quotaCounts.projectCount}
             costCount={quotaCounts.costCount}
           />
         )}
-        {isSuperAdmin && organization && organization.slug !== FIGURA_HQ_ORG_SLUG && (
+        {isTenantInspectionMode && organization && (
           <div className="bg-slate-900 text-slate-100 border-b border-indigo-500/30 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2">
               <Badge className="bg-indigo-500 text-white border-0 gap-1">
@@ -224,33 +229,19 @@ export default function DashboardLayout({
                 Modo Observación / Asesoría Super Admin
               </Badge>
               <span className="text-slate-300">
-                Visualizando el entorno externo de <strong className="text-white">{organization.name}</strong>
+                Visualizando el entorno de <strong className="text-white">{organization.name}</strong>
               </span>
             </div>
-            <div className="flex items-center gap-2">
-              <Link href="/saas-hq">
-                <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs text-slate-300 hover:text-white hover:bg-slate-800">
-                  <Crown className="h-3.5 w-3.5 text-amber-400" />
-                  FIGURA HQ
-                </Button>
-              </Link>
-              <Link href="/governance">
-                <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs text-slate-300 hover:text-white hover:bg-slate-800">
-                  <Shield className="h-3.5 w-3.5" />
-                  Gobernanza
-                </Button>
-              </Link>
-              <Button
-                type="button"
-                size="sm"
-                disabled={returningHome}
-                onClick={handleReturnHome}
-                className="h-7 gap-1.5 text-xs bg-amber-400 text-slate-950 hover:bg-amber-300 font-semibold"
-              >
-                {returningHome ? <Loader2 className="h-3 w-3 animate-spin" /> : <ArrowLeft className="h-3 w-3" />}
-                Volver a FIGURA HQ
-              </Button>
-            </div>
+            <Button
+              type="button"
+              size="sm"
+              disabled={returningHome}
+              onClick={handleReturnHome}
+              className="h-7 gap-1.5 text-xs bg-amber-400 text-slate-950 hover:bg-amber-300 font-semibold"
+            >
+              {returningHome ? <Loader2 className="h-3 w-3 animate-spin" /> : <ArrowLeft className="h-3 w-3" />}
+              Volver a FIGURA SpA (HQ)
+            </Button>
           </div>
         )}
         <Header onToggleSidebar={() => setSidebarOpen(true)} onSignOut={handleSignOut} />
@@ -258,8 +249,8 @@ export default function DashboardLayout({
           {children}
         </main>
       </div>
-      <FiguraGuideBot />
-      {supportMounted && (
+      {!isHqMode && <FiguraGuideBot />}
+      {!isHqMode && supportMounted && (
         <SupportWidget open={supportOpen} onOpenChange={setSupportOpen} />
       )}
     </div>

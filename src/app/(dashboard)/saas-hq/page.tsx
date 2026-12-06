@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
   Bot,
@@ -107,12 +108,14 @@ interface OverviewPayload {
   };
 }
 
-export default function SaasHqPage() {
+function SaasHqPageInner() {
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab');
   const { isSuperAdmin, loading: userLoading } = useWorkspaceConfig();
   const [data, setData] = useState<OverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedPeriod, setSelectedPeriod] = useState<string>('');
-  const [activeTab, setActiveTab] = useState('resumen-f29');
+  const [activeTab, setActiveTab] = useState<'resumen' | 'sii' | 'autonomia'>('resumen');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null
@@ -177,6 +180,14 @@ export default function SaasHqPage() {
       setLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (tabParam === 'sii' || tabParam === 'autonomia' || tabParam === 'resumen') {
+      setActiveTab(tabParam);
+    } else if (!tabParam) {
+      setActiveTab('resumen');
+    }
+  }, [tabParam]);
 
   useEffect(() => {
     if (!userLoading && isSuperAdmin) {
@@ -485,9 +496,36 @@ export default function SaasHqPage() {
       Origen: e.source,
     }));
 
+    const dteRows = data.dteQueue.map((d) => ({
+      Tipo_DTE: `DTE ${d.dte_type}`,
+      Contraparte: d.counterparty_name,
+      RUT: d.counterparty_rut,
+      'Neto CLP': d.neto_clp,
+      'IVA 19% CLP': d.iva_clp,
+      'Total CLP': d.total_clp,
+      Estado: d.status,
+      'Folio SII': d.sii_folio || '',
+    }));
+
+    const clientRows = data.tenantsSummary
+      .filter((t) => !t.is_demo && t.slug !== FIGURA_HQ_ORG_SLUG)
+      .map((t) => ({
+        Empresa: t.name,
+        Slug: t.slug,
+        Plan: t.subscription_tier,
+        Estado: t.subscription_status,
+        Exento: t.is_exempt ? 'Sí' : 'No',
+        Usuarios: t.users_count,
+        'Llamadas IA': t.ai_calls,
+        'Costo IA USD': t.ai_cost_usd,
+        'Costo IA CLP': t.ai_cost_clp,
+      }));
+
     await downloadWorkbookXlsx(`FIGURA-SpA-Contabilidad-${activeF29.periodYm}.xlsx`, [
       { name: 'Resumen_F29_SII', rows: f29Rows },
       { name: 'Libro_Compras_OPEX', rows: expRows },
+      { name: 'Cola_DTE_SII', rows: dteRows },
+      { name: 'Clientes_MRR', rows: clientRows },
     ]);
   };
 
@@ -516,7 +554,7 @@ export default function SaasHqPage() {
     );
   }
 
-  if (!isSuperAdmin || !data || !activeF29) {
+  if (!userLoading && !isSuperAdmin) {
     return (
       <div className="p-6 max-w-2xl mx-auto">
         <Card className="border-destructive/30">
@@ -526,6 +564,28 @@ export default function SaasHqPage() {
             <p className="text-sm text-muted-foreground">
               Este Centro Financiero pertenece únicamente a la administración de FIGURA SpA.
             </p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (!data || !activeF29) {
+    return (
+      <div className="p-6 max-w-2xl mx-auto">
+        <Card className="border-amber-500/40 bg-amber-500/5">
+          <CardContent className="p-8 text-center space-y-4">
+            <AlertTriangle className="h-8 w-8 text-amber-600 mx-auto" />
+            <div className="space-y-1">
+              <h2 className="text-lg font-semibold">Error al cargar Centro Financiero FIGURA SpA</h2>
+              <p className="text-sm text-muted-foreground">
+                {feedback?.message || 'No se pudo cargar el Centro Financiero FIGURA SpA.'}
+              </p>
+            </div>
+            <Button type="button" onClick={() => void loadOverview()} className="gap-2">
+              <RefreshCw className="h-4 w-4" />
+              Reintentar
+            </Button>
           </CardContent>
         </Card>
       </div>
@@ -544,6 +604,36 @@ export default function SaasHqPage() {
   const readyScore = Math.round((readyChecks.filter(Boolean).length / readyChecks.length) * 100);
   const pendingDtes = data.dteQueue.filter((d) => d.status === 'pending_sii');
   const leakageAlerts = periodExpenses.filter((e) => e.tax_treatment === 'invoice_sin_rut_alerta');
+  const clientTenants = data.tenantsSummary.filter(
+    (t) => !t.is_demo && t.slug !== FIGURA_HQ_ORG_SLUG
+  );
+
+  const spaChecklist = [
+    {
+      step: '1',
+      title: 'Constitución SpA & RUT SII',
+      detail: 'Escritura en Tu Empresa en un Día (o notaría) + obtención de RUT definitivo FIGURA SpA.',
+      done: true,
+    },
+    {
+      step: '2',
+      title: 'Inicio de Actividades 1ª Cat. Afecta a IVA',
+      detail: 'Giro SaaS / Desarrollo de Software (620100 / 631100) bajo Régimen Pro-Pyme 14D3 (12,5%).',
+      done: true,
+    },
+    {
+      step: '3',
+      title: 'Registro Tax ID en Vercel / Supabase / Google',
+      detail: 'Ingresar RUT FIGURA SpA en Billing para facturar 0% IVA extranjero y emitir DTE 46.',
+      done: leakageAlerts.length === 0,
+    },
+    {
+      step: '4',
+      title: 'Khipu + Emisión DTE 33/39 Automática',
+      detail: 'Cobros recurrentes CLP con webhook Khipu y timbraje SII automático vía SimpleAPI/Haulmer.',
+      done: data.readiness.khipuApi && data.readiness.dteApiWebhook,
+    },
+  ];
 
   return (
     <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
@@ -554,20 +644,20 @@ export default function SaasHqPage() {
             <div className="flex items-center gap-2 flex-wrap">
               <Badge className="bg-[#D8C39E]/20 text-[#EDE0C8] border border-[#D8C39E]/40 gap-1">
                 <Crown className="h-3 w-3 text-[#D8C39E]" />
-                FIGURA SpA · HQ Propio
+                FIGURA SpA · Matriz SaaS
               </Badge>
               <Badge variant="outline" className="text-[11px] border-emerald-400/40 text-emerald-300">
                 Régimen SpA Afecta a IVA (19% F29 + 14D3)
               </Badge>
               <span className="text-xs text-[#96A1B5] tabular-nums">
-                USD SII Ref: {formatCLP(data.fx.usdClp)} · UF: {formatCLP(data.fx.ufClp)}
+                USD SII: {formatCLP(data.fx.usdClp)} · UF: {formatCLP(data.fx.ufClp)}
               </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Centro de Comando Financiero &amp; Operación Autónoma
+              Centro Financiero &amp; Control Tributario FIGURA SpA
             </h1>
             <p className="text-xs sm:text-sm text-[#96A1B5]">
-              Consolidación automática de Khipu, tokens Gemini, suscripciones USD/CLP, Facturas de Compra DTE 46 y F29 SII.
+              Consolidación ejecutiva de MRR Khipu, OPEX Cloud/IA, Facturas de Compra DTE 46 y Declaración F29 SII.
             </p>
           </div>
 
@@ -590,7 +680,7 @@ export default function SaasHqPage() {
               className="h-9 gap-1.5 bg-[#141925] border-[#D8C39E]/35 text-[#EDE0C8] hover:bg-[#1E2638]"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
-              Excel SII
+              Excel Contable SII (.xlsx)
             </Button>
             <Link href="/governance">
               <Button
@@ -638,131 +728,276 @@ export default function SaasHqPage() {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => setActiveTab('opex-ocr')}
+            onClick={() => setActiveTab('sii')}
             className="border-amber-400 bg-white text-amber-950 shrink-0"
           >
-            Corregir en OPEX
+            Corregir en Orden SII
           </Button>
         </div>
       )}
 
-      {/* Top KPI Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="text-xs">Ventas Suscripciones ({activeF29.periodYm})</CardDescription>
-            <CardTitle className="text-2xl font-bold tabular-nums">
-              {formatCLP(activeF29.grossSalesClp)}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground space-y-1">
-            <div className="flex justify-between tabular-nums">
-              <span>Neto ex-IVA:</span>
-              <span className="font-medium text-foreground">{formatCLP(activeF29.netSalesClp)}</span>
-            </div>
-            <div className="flex justify-between tabular-nums">
-              <span>IVA Débito (19%):</span>
-              <span className="font-medium text-foreground">{formatCLP(activeF29.ivaDebitoClp)}</span>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="text-xs">OPEX Cloud &amp; Pasarela ({activeF29.periodYm})</CardDescription>
-            <CardTitle className="text-2xl font-bold tabular-nums">
-              {formatCLP(activeF29.opexCashOutClp)}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground space-y-1">
-            <div className="flex justify-between tabular-nums">
-              <span>Escudo Renta 14D3 (12,5%):</span>
-              <span className="font-semibold text-emerald-700">+{formatCLP(activeF29.f22TaxShield125Clp)}</span>
-            </div>
-            <div className="flex justify-between tabular-nums">
-              <span>Consumo IA ({data.stats.totalAiCalls} req):</span>
-              <span className="font-medium text-foreground">US${data.stats.totalAiCostUsd.toFixed(3)}</span>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="text-xs">EBITDA Operacional FIGURA SpA</CardDescription>
-            <CardTitle
-              className={`text-2xl font-bold tabular-nums ${
-                activeF29.ebitdaNetClp >= 0 ? 'text-emerald-700' : 'text-rose-600'
-              }`}
-            >
-              {formatCLP(activeF29.ebitdaNetClp)}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground space-y-1">
-            <div className="flex justify-between tabular-nums">
-              <span>Clientes Pagados Activos:</span>
-              <span className="font-medium text-foreground">{data.stats.paidClientsCount}</span>
-            </div>
-            <div className="flex justify-between tabular-nums">
-              <span>IVA Digital Ahorrado (DTE 46):</span>
-              <span className="font-semibold text-emerald-700">{formatCLP(activeF29.savedDigitalVatClp)}</span>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-primary/30 bg-primary/[0.03]">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between gap-2">
-              <CardDescription className="text-xs">Próximo F29 SII (Vence {activeF29.dueDateDisplay})</CardDescription>
-              <Badge
-                className={
-                  activeF29.status === 'paid'
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-amber-500 text-slate-950 font-semibold'
-                }
-              >
-                {activeF29.status === 'paid' ? 'PAGADO' : 'POR DECLARAR'}
-              </Badge>
-            </div>
-            <CardTitle className="text-2xl font-bold tabular-nums">
-              {formatCLP(activeF29.totalF29ToPayClp)}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground space-y-1">
-            <div className="flex justify-between tabular-nums">
-              <span>Remanente sig. mes:</span>
-              <span className="font-semibold text-emerald-700">{formatCLP(activeF29.remanenteSiguienteClp)}</span>
-            </div>
-            <div className="flex justify-between tabular-nums">
-              <span>DTEs por emitir:</span>
-              <span className="font-medium text-foreground">{pendingDtes.length} pendiente(s)</span>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Main 4 Tabs */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+      {/* Main 3 Executive Tabs */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(val) => setActiveTab(val as 'resumen' | 'sii' | 'autonomia')}
+        className="space-y-4"
+      >
         <TabsList className="flex-wrap h-auto">
-          <TabsTrigger value="resumen-f29" className="gap-1.5">
+          <TabsTrigger value="resumen" className="gap-1.5">
+            <Crown className="h-4 w-4" />
+            Resumen Financiero SpA
+          </TabsTrigger>
+          <TabsTrigger value="sii" className="gap-1.5">
             <Landmark className="h-4 w-4" />
-            Liquidador F29 SII
-          </TabsTrigger>
-          <TabsTrigger value="opex-ocr" className="gap-1.5">
-            <Receipt className="h-4 w-4" />
-            Suscripciones, API &amp; Buzón OCR
-          </TabsTrigger>
-          <TabsTrigger value="dte-clientes" className="gap-1.5">
-            <FileText className="h-4 w-4" />
-            Cola DTE ({pendingDtes.length}) &amp; Clientes
+            Orden SII, F29 &amp; OPEX
+            {pendingDtes.length > 0 && (
+              <Badge className="ml-1 bg-amber-500 text-slate-950 border-0 px-1.5 py-0 text-[10px]">
+                {pendingDtes.length}
+              </Badge>
+            )}
           </TabsTrigger>
           <TabsTrigger value="autonomia" className="gap-1.5">
             <Zap className="h-4 w-4" />
-            Autonomía ({readyScore}%)
+            Automatización &amp; Salud ({readyScore}%)
           </TabsTrigger>
         </TabsList>
 
-        {/* TAB 1: LIQUIDADOR F29 */}
-        <TabsContent value="resumen-f29" className="space-y-4">
+        {/* TAB 1: RESUMEN FINANCIERO SPA */}
+        <TabsContent value="resumen" className="space-y-6">
+          {/* 4 Executive KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription className="text-xs">Ingresos SaaS &amp; MRR ({activeF29.periodYm})</CardDescription>
+                <CardTitle className="text-2xl font-bold tabular-nums">
+                  {formatCLP(activeF29.grossSalesClp)}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-muted-foreground space-y-1">
+                <div className="flex justify-between tabular-nums">
+                  <span>Neto ex-IVA:</span>
+                  <span className="font-medium text-foreground">{formatCLP(activeF29.netSalesClp)}</span>
+                </div>
+                <div className="flex justify-between tabular-nums">
+                  <span>IVA Débito (19%):</span>
+                  <span className="font-medium text-foreground">{formatCLP(activeF29.ivaDebitoClp)}</span>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription className="text-xs">OPEX Cloud &amp; IA ({activeF29.periodYm})</CardDescription>
+                <CardTitle className="text-2xl font-bold tabular-nums">
+                  {formatCLP(activeF29.opexCashOutClp)}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-muted-foreground space-y-1">
+                <div className="flex justify-between tabular-nums">
+                  <span>Consumo Gemini ({data.stats.totalAiCalls} req):</span>
+                  <span className="font-medium text-foreground">
+                    US${data.stats.totalAiCostUsd.toFixed(3)} ({formatCLP(data.stats.totalAiCostClp)})
+                  </span>
+                </div>
+                <div className="flex justify-between tabular-nums">
+                  <span>Escudo Renta 14D3 (12,5%):</span>
+                  <span className="font-semibold text-emerald-700">+{formatCLP(activeF29.f22TaxShield125Clp)}</span>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription className="text-xs">EBITDA &amp; Caja Libre SpA</CardDescription>
+                <CardTitle
+                  className={`text-2xl font-bold tabular-nums ${
+                    activeF29.ebitdaNetClp >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                  }`}
+                >
+                  {formatCLP(activeF29.ebitdaNetClp)}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-muted-foreground space-y-1">
+                <div className="flex justify-between tabular-nums">
+                  <span>Ahorro IVA Digital (DTE 46):</span>
+                  <span className="font-semibold text-emerald-700">{formatCLP(activeF29.savedDigitalVatClp)}</span>
+                </div>
+                <div className="flex justify-between tabular-nums">
+                  <span>Clientes Pagados Activos:</span>
+                  <span className="font-medium text-foreground">{data.stats.paidClientsCount}</span>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="border-primary/30 bg-primary/[0.03]">
+              <CardHeader className="pb-2">
+                <div className="flex items-center justify-between gap-2">
+                  <CardDescription className="text-xs">Posición F29 SII (Vence {activeF29.dueDateDisplay})</CardDescription>
+                  <Badge
+                    className={
+                      activeF29.status === 'paid'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-amber-500 text-slate-950 font-semibold'
+                    }
+                  >
+                    {activeF29.status === 'paid' ? 'PAGADO' : 'POR DECLARAR'}
+                  </Badge>
+                </div>
+                <CardTitle className="text-2xl font-bold tabular-nums">
+                  {formatCLP(activeF29.totalF29ToPayClp)}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-muted-foreground space-y-1">
+                <div className="flex justify-between tabular-nums">
+                  <span>Remanente sig. mes:</span>
+                  <span className="font-semibold text-emerald-700">{formatCLP(activeF29.remanenteSiguienteClp)}</span>
+                </div>
+                <div className="flex justify-between tabular-nums">
+                  <span>DTEs por emitir:</span>
+                  <span className="font-medium text-foreground">{pendingDtes.length} pendiente(s)</span>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Estado Societario & Ruta SII de FIGURA SpA */}
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-primary" />
+                    Estado Societario &amp; Ruta SII de FIGURA SpA
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Hoja de ruta de formalización tributaria chilena (SpA Afecta a IVA + Régimen Pro-Pyme 14D3).
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setActiveTab('sii')}
+                  className="text-xs gap-1.5"
+                >
+                  <Landmark className="h-3.5 w-3.5" />
+                  Ir a Liquidador F29 &amp; SII
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                {spaChecklist.map((item) => (
+                  <div
+                    key={item.step}
+                    className={`rounded-xl border p-3.5 space-y-1.5 ${
+                      item.done
+                        ? 'border-emerald-500/30 bg-emerald-500/[0.04]'
+                        : 'border-amber-500/35 bg-amber-500/[0.04]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-mono font-semibold text-muted-foreground">
+                        Paso {item.step}
+                      </span>
+                      <Badge
+                        className={
+                          item.done
+                            ? 'bg-emerald-600 text-white text-[10px]'
+                            : 'bg-amber-500 text-slate-950 text-[10px]'
+                        }
+                      >
+                        {item.done ? 'LISTO' : 'PENDIENTE'}
+                      </Badge>
+                    </div>
+                    <p className="text-xs font-semibold text-foreground">{item.title}</p>
+                    <p className="text-[11px] text-muted-foreground leading-relaxed">{item.detail}</p>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Compact Clientes Activos Summary Table */}
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-base">
+                    Clientes Activos ({clientTenants.length})
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Empresas reales en producción (excluye Matriz FIGURA SpA y Sandbox Demo).
+                  </CardDescription>
+                </div>
+                <Link href="/governance">
+                  <Button type="button" size="sm" variant="outline" className="text-xs gap-1.5">
+                    <Building2 className="h-3.5 w-3.5" />
+                    Gestionar Empresas
+                  </Button>
+                </Link>
+              </div>
+            </CardHeader>
+            <CardContent className="overflow-x-auto">
+              {clientTenants.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-6 text-center">
+                  No hay empresas clientes registradas aún.
+                </p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Empresa</TableHead>
+                      <TableHead>Plan</TableHead>
+                      <TableHead>Usuarios</TableHead>
+                      <TableHead>Consumo IA</TableHead>
+                      <TableHead className="text-right">Supervisión</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {clientTenants.map((t) => (
+                      <TableRow key={t.id}>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium text-sm">{t.name}</span>
+                            {t.slug === DUO_ORG_SLUG && (
+                              <Badge variant="outline" className="text-[10px] border-primary/40 text-primary">
+                                Partner · Asesoría Externa
+                              </Badge>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-xs uppercase font-medium">
+                          {t.subscription_tier} ({t.subscription_status})
+                        </TableCell>
+                        <TableCell className="text-xs tabular-nums">{t.users_count}</TableCell>
+                        <TableCell className="text-xs tabular-nums">
+                          {t.ai_calls} req · US${t.ai_cost_usd.toFixed(4)} ({formatCLP(t.ai_cost_clp)})
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busyAction === `inspect-${t.id}`}
+                            onClick={() => handleInspectTenant(t.id)}
+                            className="h-7 gap-1 text-xs"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            Observar / Asesorar
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 2: ORDEN SII, F29 & OPEX */}
+        <TabsContent value="sii" className="space-y-6">
+          {/* 1) Liquidador F29 Mensual + Cierre */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <Card className="lg:col-span-2">
               <CardHeader>
@@ -884,11 +1119,65 @@ export default function SaasHqPage() {
               </CardContent>
             </Card>
           </div>
-        </TabsContent>
 
-        {/* TAB 2: OPEX, OCR & TELEMETRÍA GEMINI */}
-        <TabsContent value="opex-ocr" className="space-y-4">
-          {/* Drag & Drop OCR */}
+          {/* Histórico F29 / F22 14D3 */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Histórico F29 &amp; Escudo Renta F22 (14D3)</CardTitle>
+              <CardDescription className="text-xs">
+                Evolución mensual de ventas netas, OPEX deducible, F29 pagado/pendiente y arrastre de remanente.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Período</TableHead>
+                    <TableHead>Ventas Netas</TableHead>
+                    <TableHead>OPEX Deducible</TableHead>
+                    <TableHead>Escudo 14D3</TableHead>
+                    <TableHead>Total F29</TableHead>
+                    <TableHead>Remanente Sig.</TableHead>
+                    <TableHead>Estado / Folio</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.f29Ledger.map((p) => (
+                    <TableRow
+                      key={p.periodYm}
+                      className={p.periodYm === activeF29.periodYm ? 'bg-primary/[0.04]' : ''}
+                    >
+                      <TableCell className="font-mono text-xs font-semibold">{p.periodYm}</TableCell>
+                      <TableCell className="text-xs tabular-nums">{formatCLP(p.netSalesClp)}</TableCell>
+                      <TableCell className="text-xs tabular-nums">{formatCLP(p.opexDeductibleNetClp)}</TableCell>
+                      <TableCell className="text-xs tabular-nums text-emerald-700 font-medium">
+                        +{formatCLP(p.f22TaxShield125Clp)}
+                      </TableCell>
+                      <TableCell className="text-xs tabular-nums font-semibold">
+                        {formatCLP(p.totalF29ToPayClp)}
+                      </TableCell>
+                      <TableCell className="text-xs tabular-nums text-emerald-700">
+                        {formatCLP(p.remanenteSiguienteClp)}
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          className={
+                            p.status === 'paid'
+                              ? 'bg-emerald-600 text-white text-[10px]'
+                              : 'bg-amber-500 text-slate-950 text-[10px]'
+                          }
+                        >
+                          {p.status === 'paid' ? `PAGADO${p.f29Folio ? ` #${p.f29Folio}` : ''}` : 'POR DECLARAR'}
+                        </Badge>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          {/* 2) Buzón OCR + Suscripciones + Manual + Libro de Compras */}
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base flex items-center gap-2">
@@ -942,7 +1231,6 @@ export default function SaasHqPage() {
             </CardContent>
           </Card>
 
-          {/* Recurring Vendors */}
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Suscripciones Cloud &amp; Servicios Recurrentes</CardTitle>
@@ -1033,7 +1321,6 @@ export default function SaasHqPage() {
             </CardContent>
           </Card>
 
-          {/* Manual Add + Ledger */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <Card>
               <CardHeader className="pb-3">
@@ -1194,10 +1481,8 @@ export default function SaasHqPage() {
               </CardContent>
             </Card>
           </div>
-        </TabsContent>
 
-        {/* TAB 3: COLA DTE SII & CLIENTES */}
-        <TabsContent value="dte-clientes" className="space-y-4">
+          {/* 3) Cola SII de Documentos Tributarios */}
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base flex items-center gap-2">
@@ -1279,67 +1564,9 @@ export default function SaasHqPage() {
               )}
             </CardContent>
           </Card>
-
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">
-                Empresas Clientes, Consumo Gemini por Tenant &amp; Asesoría Externa
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Empresa</TableHead>
-                    <TableHead>Plan</TableHead>
-                    <TableHead>Usuarios</TableHead>
-                    <TableHead>Consumo IA</TableHead>
-                    <TableHead className="text-right">Supervisión</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.tenantsSummary
-                    .filter((t) => !t.is_demo && t.slug !== FIGURA_HQ_ORG_SLUG)
-                    .map((t) => (
-                      <TableRow key={t.id}>
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            <span className="font-medium text-sm">{t.name}</span>
-                            {t.slug === DUO_ORG_SLUG && (
-                              <Badge variant="outline" className="text-[10px] border-primary/40 text-primary">
-                                Partner · Asesoría Externa
-                              </Badge>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-xs uppercase font-medium">
-                          {t.subscription_tier} ({t.subscription_status})
-                        </TableCell>
-                        <TableCell className="text-xs tabular-nums">{t.users_count}</TableCell>
-                        <TableCell className="text-xs tabular-nums">
-                          {t.ai_calls} req · US${t.ai_cost_usd.toFixed(4)} ({formatCLP(t.ai_cost_clp)})
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={busyAction === `inspect-${t.id}`}
-                            onClick={() => handleInspectTenant(t.id)}
-                            className="h-7 gap-1 text-xs"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            Observar / Asesorar
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
         </TabsContent>
 
-        {/* TAB 4: AUTONOMÍA 100% */}
+        {/* TAB 3: AUTOMATIZACIÓN & SALUD */}
         <TabsContent value="autonomia" className="space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <Card>
@@ -1466,5 +1693,19 @@ export default function SaasHqPage() {
         </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+export default function SaasHqPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center min-h-[60vh]">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </div>
+      }
+    >
+      <SaasHqPageInner />
+    </Suspense>
   );
 }

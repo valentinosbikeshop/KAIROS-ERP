@@ -1665,20 +1665,24 @@ export async function executeConfirmedSupportAction(params: {
     };
 
     // Persist in dedicated SQL columns (if migrated) AND __saas_config fallback
-    await (admin as any)
-      .from('organizations')
-      .update({
-        billing_doc_type: docType,
-        billing_rut: cleanRut,
-        billing_legal_name: cleanLegalName,
-        billing_giro: cleanGiro,
-        billing_address: cleanAddress,
-        billing_comuna: cleanComuna,
-        billing_email: cleanEmail,
-        ...(cleanRut ? { rut: cleanRut } : {}),
-        ...(cleanLegalName ? { legal_name: cleanLegalName } : {}),
-      })
-      .eq('id', org.id);
+    try {
+      await (admin as any)
+        .from('organizations')
+        .update({
+          billing_doc_type: docType,
+          billing_rut: cleanRut,
+          billing_legal_name: cleanLegalName,
+          billing_giro: cleanGiro,
+          billing_address: cleanAddress,
+          billing_comuna: cleanComuna,
+          billing_email: cleanEmail,
+          ...(cleanRut ? { rut: cleanRut } : {}),
+          ...(cleanLegalName ? { legal_name: cleanLegalName } : {}),
+        })
+        .eq('id', org.id);
+    } catch {
+      // Fallback handled by updateOrganizationSaasConfig below when billing_* columns are not yet migrated
+    }
 
     await updateOrganizationSaasConfig(org.id, {
       tax_profile: taxProfileObj,

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient, getAuthenticatedContext } from '@/lib/supabase/admin';
-import { SUPER_ADMIN_EMAIL } from '@/lib/constants';
+import { FIGURA_HQ_ORG_SLUG, SUPER_ADMIN_EMAIL } from '@/lib/constants';
 import { getDailyFxRates } from '@/lib/fx-rates';
 import { isKhipuConfigured, isKhipuWebhookConfigured } from '@/lib/khipu';
 import { isResendConfigured } from '@/lib/autonomous-mailer';
@@ -155,7 +155,7 @@ export async function GET(req: NextRequest) {
       tenantsSummary,
       stats: {
         paidClientsCount,
-        totalTenants: tenantsSummary.filter((t) => !t.is_demo).length,
+        totalTenants: tenantsSummary.filter((t) => !t.is_demo && t.slug !== FIGURA_HQ_ORG_SLUG).length,
         totalAiCalls,
         totalAiCostUsd: Number(totalAiCostUsd.toFixed(4)),
         totalAiCostClp: Math.round(totalAiCostUsd * fx.usdClp),

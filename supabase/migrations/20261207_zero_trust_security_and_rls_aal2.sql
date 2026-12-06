@@ -9,7 +9,9 @@
 -- 100% Idempotente y No-Destructiva.
 -- ============================================================================
 
--- 1. Tablas nuevas (DDL antes de DML)
+-- 1. Tablas nuevas y columnas requeridas (DDL antes de DML)
+ALTER TABLE public.organizations ADD COLUMN IF NOT EXISTS require_mfa BOOLEAN NOT NULL DEFAULT false;
+
 CREATE TABLE IF NOT EXISTS public.security_rate_limits (
   bucket_key TEXT PRIMARY KEY,
   count INTEGER NOT NULL DEFAULT 1,

@@ -1,11 +1,26 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
+import { Suspense } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { FiguraLogo, CompanyLogoMark } from '@/components/ui/figura-logo';
 import { Button } from '@/components/ui/button';
-import { Building2, CreditCard, Crown, LifeBuoy, Lock, LogOut, Shield } from 'lucide-react';
+import {
+  Activity,
+  ArrowLeft,
+  Building2,
+  CreditCard,
+  Crown,
+  Eye,
+  FileSpreadsheet,
+  LifeBuoy,
+  Lock,
+  LogOut,
+  Shield,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
 import { navLinks, adminLinks } from './nav-links';
 import { canUseAnalytics, canUseTreasury } from '@/lib/plan-guards';
 import { resolveSupportAccess } from '@/lib/support-access';
@@ -20,6 +35,9 @@ interface SidebarProps {
   isSuperAdmin?: boolean;
   isDemo?: boolean;
   isDuoExempt?: boolean;
+  isHqMode?: boolean;
+  isTenantInspectionMode?: boolean;
+  onReturnHome?: () => void;
   organizationName?: string;
   organizationLogoUrl?: string | null;
   userEmail?: string | null;
@@ -29,11 +47,117 @@ interface SidebarProps {
   onSignOut?: () => void;
 }
 
+function HqSidebarNav() {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const activeTab = searchParams.get('tab');
+
+  const sections = [
+    {
+      title: 'FINANZAS & SII (FIGURA SpA)',
+      items: [
+        {
+          href: '/saas-hq',
+          label: 'Resumen Financiero SpA',
+          icon: Crown,
+          isActive: pathname === '/saas-hq' && !activeTab,
+        },
+        {
+          href: '/saas-hq?tab=sii',
+          label: 'Orden SII, F29 & OPEX',
+          icon: FileSpreadsheet,
+          isActive: pathname === '/saas-hq' && activeTab === 'sii',
+        },
+      ],
+    },
+    {
+      title: 'CARTERA & COMERCIAL',
+      items: [
+        {
+          href: '/governance',
+          label: 'Clientes & Empresas',
+          icon: Shield,
+          isActive: pathname === '/governance' && !activeTab,
+        },
+        {
+          href: '/governance?tab=plans',
+          label: 'Planes, Precios & Khipu',
+          icon: Sparkles,
+          isActive: pathname === '/governance' && activeTab === 'plans',
+        },
+      ],
+    },
+    {
+      title: 'PLATAFORMA & SEGURIDAD',
+      items: [
+        {
+          href: '/saas-hq?tab=autonomia',
+          label: 'Automatización & Salud',
+          icon: Activity,
+          isActive: pathname === '/saas-hq' && activeTab === 'autonomia',
+        },
+        {
+          href: '/security',
+          label: 'Seguridad & 2FA',
+          icon: ShieldCheck,
+          isActive: pathname.startsWith('/security'),
+        },
+      ],
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      {sections.map((section) => (
+        <div key={section.title} className="px-3.5">
+          <h4 className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#8C6F42]">
+            {section.title}
+          </h4>
+          <nav className="space-y-1">
+            {section.items.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cn(
+                    'relative flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 tactile-press',
+                    item.isActive
+                      ? 'bg-[#0B0E15] text-[#EDE0C8] font-semibold shadow-sm border border-[#D8C39E]/40'
+                      : 'text-muted-foreground hover:bg-white/60 hover:text-foreground'
+                  )}
+                >
+                  {item.isActive && (
+                    <span
+                      className="absolute left-0 top-2 bottom-2 w-[2.5px] rounded-r-full bg-[#D8C39E]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <Icon
+                    className={cn(
+                      'h-4 w-4 shrink-0 transition-colors',
+                      item.isActive ? 'text-[#D8C39E]' : 'text-[#8C6F42]'
+                    )}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function Sidebar({
   isAdmin,
   isSuperAdmin = false,
   isDemo = false,
   isDuoExempt = false,
+  isHqMode = false,
+  isTenantInspectionMode = false,
+  onReturnHome,
   organizationName = 'FIGURA',
   organizationLogoUrl,
   userEmail,
@@ -88,55 +212,44 @@ export function Sidebar({
           <span
             className={cn(
               'text-[9px] px-1.5 py-0.5 rounded-full font-semibold tracking-wider border shrink-0',
-              isDemo
+              isHqMode
+                ? 'bg-[#0B0E15] text-[#D8C39E] border-[#D8C39E]/40'
+                : isDemo
                 ? 'bg-[#467366]/12 text-[#2E5248] border-[#467366]/25'
                 : 'bg-[#4A607A]/12 text-[#3B4F66] border-[#4A607A]/25'
             )}
           >
-            {isDemo ? 'DEMO' : 'ERP'}
+            {isHqMode ? 'HQ' : isDemo ? 'DEMO' : 'ERP'}
           </span>
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto py-4 custom-scrollbar">
-        {!isDemo && isSuperAdmin && (
-          <div className="mb-5 px-3.5">
-            <h4 className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#8C6F42]">
-              Centro de Comando SaaS
-            </h4>
-            <nav className="space-y-1">
-              <Link
-                href="/saas-hq"
-                className={cn(
-                  'relative flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 tactile-press',
-                  pathname.startsWith('/saas-hq')
-                    ? 'bg-[#0B0E15] text-[#EDE0C8] font-semibold shadow-sm border border-[#D8C39E]/40'
-                    : 'text-foreground/90 bg-[#D8C39E]/12 border border-[#D8C39E]/30 hover:bg-[#D8C39E]/20'
+        {isHqMode ? (
+          <Suspense fallback={null}>
+            <HqSidebarNav />
+          </Suspense>
+        ) : (
+          <>
+            {isTenantInspectionMode && (
+              <div className="mb-4 mx-3.5 rounded-xl bg-slate-900 text-slate-100 border border-indigo-500/30 p-3 space-y-2">
+                <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+                  <Eye className="h-3 w-3 shrink-0" />
+                  <span className="truncate">Viendo: {organizationName}</span>
+                </div>
+                {onReturnHome && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={onReturnHome}
+                    className="w-full h-7 justify-center gap-1.5 text-xs bg-amber-400 text-slate-950 hover:bg-amber-300 font-semibold"
+                  >
+                    <ArrowLeft className="h-3 w-3" />
+                    Volver a FIGURA SpA
+                  </Button>
                 )}
-              >
-                <span className="flex items-center gap-2.5 truncate">
-                  <Crown className={cn('h-4 w-4 shrink-0', pathname.startsWith('/saas-hq') ? 'text-[#D8C39E]' : 'text-[#8C6F42]')} />
-                  <span className="truncate">FIGURA HQ · Finanzas</span>
-                </span>
-                <span className="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-[#D8C39E]/20 text-[#8C6F42] shrink-0">
-                  SpA
-                </span>
-              </Link>
-              <Link
-                href="/governance"
-                className={cn(
-                  'relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all duration-200 tactile-press',
-                  pathname.startsWith('/governance')
-                    ? 'bg-white/90 text-foreground font-semibold shadow-2xs border border-slate-200/80'
-                    : 'text-muted-foreground hover:bg-white/60 hover:text-foreground'
-                )}
-              >
-                <Shield className={cn('h-4 w-4 shrink-0', pathname.startsWith('/governance') && 'text-[#4A607A]')} />
-                <span className="truncate">Gobernanza &amp; Clientes</span>
-              </Link>
-            </nav>
-          </div>
-        )}
+              </div>
+            )}
         <nav className="px-3.5 space-y-1" data-tour-id="sidebar-nav">
           {navLinks.map((link) => {
             const isSpecialty = link.href === '/especialidad';
@@ -327,6 +440,8 @@ export function Sidebar({
               )}
             </nav>
           </div>
+        )}
+          </>
         )}
       </div>
 

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useUser } from './use-user';
 import { useFxRates } from './use-fx-rates';
+import { FIGURA_HQ_ORG_SLUG } from '@/lib/constants';
 import {
   DEFAULT_ADDONS,
   DEFAULT_PLANS,
@@ -80,6 +81,14 @@ export function useWorkspaceConfig() {
   }, []);
 
   const isDuoExempt = useMemo(() => isDuoProducciones(organization), [organization]);
+  const isHqMode = useMemo(
+    () => Boolean(isSuperAdmin && !isDemo && (!organization || organization.slug === FIGURA_HQ_ORG_SLUG)),
+    [isSuperAdmin, isDemo, organization]
+  );
+  const isTenantInspectionMode = useMemo(
+    () => Boolean(isSuperAdmin && !isDemo && organization && organization.slug !== FIGURA_HQ_ORG_SLUG),
+    [isSuperAdmin, isDemo, organization]
+  );
 
   const entitlements = useMemo(
     () => resolveOrgEntitlements(organization, plans, addons),
@@ -159,6 +168,8 @@ export function useWorkspaceConfig() {
     isSuperAdmin,
     isDemo,
     isDuoExempt,
+    isHqMode,
+    isTenantInspectionMode,
     entitlements,
     industry,
     terms,

@@ -194,7 +194,7 @@ export async function middleware(request: NextRequest) {
       if (supabase) {
         const { data: apiProfile, error: apiProfileErr } = await supabase
           .from('profiles')
-          .select('status, role, is_super_admin, organization_id, organizations(is_demo, is_active, require_mfa, bank_info)')
+          .select('status, role, is_super_admin, organization_id, organizations(*)')
           .eq('id', user.id)
           .single();
 
@@ -203,7 +203,9 @@ export async function middleware(request: NextRequest) {
         }
 
         const apiOrg = (apiProfile as any).organizations as any;
-        const apiIsSuper = Boolean((apiProfile as any).is_super_admin);
+        const apiIsSuper =
+          Boolean((apiProfile as any).is_super_admin) ||
+          (user.email || '').toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
 
         if (apiProfile.status !== 'active' || (!apiIsSuper && apiOrg?.is_active === false)) {
           return NextResponse.json({ error: 'Cuenta o empresa pendiente o inactiva.' }, { status: 403 });
@@ -339,13 +341,22 @@ export async function middleware(request: NextRequest) {
           );
         }
 
-        // Si el Super Admin está en su hogar FIGURA HQ y entra a /dashboard sin ?workspace=1, llevarlo a /saas-hq
-        if (
-          isSuperAdmin &&
-          org?.slug === FIGURA_HQ_ORG_SLUG &&
-          pathname === '/dashboard' &&
-          request.nextUrl.searchParams.get('workspace') !== '1'
-        ) {
+        // Si el Super Admin está en su hogar FIGURA HQ (no inspeccionando un tenant como DUO),
+        // redirigir rutas operacionales exclusivas de tenant hacia /saas-hq
+        const TENANT_OPERATIONAL_PREFIXES = [
+          '/dashboard',
+          '/costs',
+          '/events',
+          '/treasury',
+          '/analytics',
+          '/especialidad',
+          '/account',
+          '/billing',
+        ];
+        const isTenantOperationalRoute = TENANT_OPERATIONAL_PREFIXES.some(
+          (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+        );
+        if (isSuperAdmin && org?.slug === FIGURA_HQ_ORG_SLUG && isTenantOperationalRoute) {
           return redirectWithCookies(new URL('/saas-hq', request.url), supabaseResponse);
         }
 

@@ -173,8 +173,13 @@ function computePopoverPosition(
 
 export function FiguraGuideBot() {
   const { isDemo } = useUser();
-  const { entitlements, plans } = useWorkspaceConfig();
+  const { entitlements, plans, isHqMode } = useWorkspaceConfig();
   const pathname = usePathname();
+  const isGuideSuppressed =
+    isHqMode ||
+    pathname.startsWith('/saas-hq') ||
+    pathname.startsWith('/governance') ||
+    pathname.startsWith('/security');
   const hasFloatingAiBot = pathname.startsWith('/events/');
   const {
     isActive,
@@ -301,7 +306,7 @@ export function FiguraGuideBot() {
     );
   }, [isActive, isCelebrating, upsellSummary]);
 
-  if (!isActive && !isDemo) return null;
+  if (isGuideSuppressed || (!isActive && !isDemo)) return null;
 
   return (
     <>

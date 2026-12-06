@@ -60,7 +60,12 @@ export function FiguraTourProvider({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { industry, terms, entitlements, isDemo } = useWorkspaceConfig();
+  const { industry, terms, entitlements, isDemo, isHqMode } = useWorkspaceConfig();
+  const isGuideSuppressed =
+    isHqMode ||
+    pathname.startsWith('/saas-hq') ||
+    pathname.startsWith('/governance') ||
+    pathname.startsWith('/security');
 
   const [isActive, setIsActive] = useState(false);
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
@@ -353,6 +358,11 @@ export function FiguraTourProvider({
   // Hydrate completion state from localStorage on client mount
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (isGuideSuppressed) {
+      setIsActive(false);
+      setIsCelebrating(false);
+      return;
+    }
     const stored = window.localStorage.getItem(FIGURA_TOUR_STORAGE_KEY) === 'true';
     setIsCompleted(stored);
 
@@ -364,7 +374,7 @@ export function FiguraTourProvider({
       }, 650);
       return () => window.clearTimeout(timer);
     }
-  }, []);
+  }, [isGuideSuppressed]);
 
   const markCompleted = useCallback(() => {
     setIsCompleted(true);
@@ -395,10 +405,11 @@ export function FiguraTourProvider({
   }, []);
 
   const restartTour = useCallback(() => {
+    if (isGuideSuppressed) return;
     setIsCelebrating(false);
     setCurrentStepIndex(0);
     setIsActive(true);
-  }, []);
+  }, [isGuideSuppressed]);
 
   const finishCelebration = useCallback(() => {
     setIsCelebrating(false);

@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { Suspense, useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   Shield,
   Loader2,
@@ -94,7 +95,9 @@ interface SeatSummary {
   tier: string;
 }
 
-export default function GovernancePage() {
+function GovernancePageInner() {
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab');
   const {
     profile,
     organization,
@@ -159,20 +162,19 @@ export default function GovernancePage() {
   const [savingPolicy, setSavingPolicy] = useState(false);
 
   const canAccess = !userLoading && (isSuperAdmin || (!isDemo && isAdmin));
+  const isHqOrg = organization?.slug === FIGURA_HQ_ORG_SLUG;
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const sp = new URLSearchParams(window.location.search);
-      const t = sp.get('tab');
-      if (t) setActiveTab(t);
+    if (tabParam) {
+      if (isHqOrg && tabParam === 'policies') {
+        setActiveTab(isSuperAdmin ? 'companies' : 'users');
+      } else {
+        setActiveTab(tabParam);
+      }
+    } else if (!userLoading) {
+      setActiveTab((prev) => prev || (isSuperAdmin ? 'companies' : 'users'));
     }
-  }, []);
-
-  useEffect(() => {
-    if (!activeTab && !userLoading) {
-      setActiveTab(isSuperAdmin ? 'companies' : 'users');
-    }
-  }, [activeTab, isSuperAdmin, userLoading]);
+  }, [tabParam, isSuperAdmin, userLoading, isHqOrg]);
 
   useEffect(() => {
     if (organization) {
@@ -222,7 +224,8 @@ export default function GovernancePage() {
       }
 
       const [usersRes, companiesRes] = await Promise.all(requests);
-      const usersJson = await usersRes.json();
+      const usersJson = await usersRes.json().catch(() => ({}));
+      const errorMessages: string[] = [];
 
       if (usersRes.ok) {
         const fetchedUsers: UserRow[] = usersJson.users || [];
@@ -239,13 +242,23 @@ export default function GovernancePage() {
         });
         setPendingOrgChoice(orgDefaults);
         setPendingRoleChoice(roleDefaults);
+      } else {
+        errorMessages.push(usersJson.error || `Error cargando usuarios (${usersRes.status}).`);
       }
 
       if (companiesRes) {
-        const companiesJson = await companiesRes.json();
+        const companiesJson = await companiesRes.json().catch(() => ({}));
         if (companiesRes.ok) {
           setCompanies(companiesJson.companies || []);
+        } else {
+          errorMessages.push(
+            companiesJson.error || `Error cargando empresas clientes (${companiesRes.status}).`
+          );
         }
+      }
+
+      if (errorMessages.length > 0) {
+        setFeedback({ type: 'error', message: errorMessages.join(' ') });
       }
     } catch (err) {
       console.error('Error fetching governance data:', err);
@@ -634,6 +647,12 @@ export default function GovernancePage() {
   const pendingUsers = users.filter((u) => u.status === 'pending');
   const activeUsers = users.filter((u) => u.status === 'active');
   const selectableCompanies = companies.filter((c) => !c.is_demo);
+  const clientCompanies = companies.filter(
+    (c) => !c.is_demo && c.slug !== FIGURA_HQ_ORG_SLUG
+  );
+  const systemEnvs = companies.filter(
+    (c) => c.is_demo || c.slug === FIGURA_HQ_ORG_SLUG
+  );
 
   const orgActiveUsersCount = seatSummary
     ? seatSummary.activeCount
@@ -647,7 +666,8 @@ export default function GovernancePage() {
       ? `${window.location.origin}/register?invite=${encodeURIComponent(organization.invite_code)}`
       : '';
 
-  const currentTabValue = activeTab || (isSuperAdmin ? 'companies' : 'users');
+  const resolvedTab = activeTab || (isSuperAdmin ? 'companies' : 'users');
+  const currentTabValue = isHqOrg && resolvedTab === 'policies' ? (isSuperAdmin ? 'companies' : 'users') : resolvedTab;
 
   return (
     <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
@@ -708,8 +728,8 @@ export default function GovernancePage() {
         </div>
       )}
 
-      {/* Company Invite Code & Branding Quick Banner */}
-      {organization?.invite_code && !organization.is_demo && (
+      {/* Company Invite Code & Branding Quick Banner (Hidden in FIGURA SpA HQ) */}
+      {organization?.invite_code && !organization.is_demo && !isHqOrg && (
         <Card className="border-primary/20 bg-primary/5">
           <CardContent className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -793,7 +813,7 @@ export default function GovernancePage() {
           {isSuperAdmin && (
             <TabsTrigger value="companies" className="gap-2">
               <Building2 className="h-4 w-4" />
-              Empresas y Demo ({companies.length})
+              Clientes Activos ({clientCompanies.length})
             </TabsTrigger>
           )}
           <TabsTrigger value="users" className="gap-2">
@@ -805,10 +825,12 @@ export default function GovernancePage() {
               </Badge>
             )}
           </TabsTrigger>
-          <TabsTrigger value="policies" className="gap-2">
-            <Percent className="h-4 w-4" />
-            Marca y Políticas
-          </TabsTrigger>
+          {!isHqOrg && (
+            <TabsTrigger value="policies" className="gap-2">
+              <Percent className="h-4 w-4" />
+              Marca y Políticas
+            </TabsTrigger>
+          )}
           <TabsTrigger value="audit" className="gap-2">
             <FileText className="h-4 w-4" />
             Bitácora de Auditoría
@@ -828,185 +850,255 @@ export default function GovernancePage() {
 
         {/* TAB: COMPANIES (SuperAdmin only) */}
         {isSuperAdmin && (
-          <TabsContent value="companies" className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {companies.map((company) => {
-                const isDuo = company.slug === DUO_ORG_SLUG;
-                const isHq = company.slug === FIGURA_HQ_ORG_SLUG;
-                return (
-                  <Card
-                    key={company.id}
-                    className={`flex flex-col justify-between transition-all ${
-                      company.is_demo
-                        ? 'border-amber-500/40 bg-amber-500/[0.03]'
-                        : isHq
-                        ? 'border-[#D8C39E]/60 bg-[#D8C39E]/[0.05]'
-                        : isDuo
-                        ? 'border-primary/40 bg-primary/[0.02]'
-                        : ''
-                    }`}
-                  >
-                    <CardHeader className="pb-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          <CompanyLogoMark
-                            name={company.name}
-                            logoUrl={company.logo_url}
-                            isDemo={company.is_demo}
-                            size="md"
-                          />
-                          <div className="space-y-1 min-w-0">
-                            <CardTitle className="text-base truncate" title={company.name}>
-                              {company.name}
-                            </CardTitle>
-                            <CardDescription className="text-xs font-mono truncate">
-                              slug: {company.slug}
-                            </CardDescription>
+          <TabsContent value="companies" className="space-y-6">
+            {clientCompanies.length === 0 ? (
+              <Card className="border-dashed">
+                <CardContent className="p-8 text-center space-y-2">
+                  <Building2 className="h-8 w-8 text-muted-foreground mx-auto" />
+                  <p className="text-sm font-medium">Aún no hay empresas clientes registradas</p>
+                  <p className="text-xs text-muted-foreground">
+                    Cree su primera empresa cliente con el botón &ldquo;Nueva Empresa&rdquo;.
+                  </p>
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {clientCompanies.map((company) => {
+                  const isDuo = company.slug === DUO_ORG_SLUG;
+                  return (
+                    <Card
+                      key={company.id}
+                      className={`flex flex-col justify-between transition-all ${
+                        isDuo ? 'border-primary/40 bg-primary/[0.02]' : ''
+                      }`}
+                    >
+                      <CardHeader className="pb-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <CompanyLogoMark
+                              name={company.name}
+                              logoUrl={company.logo_url}
+                              isDemo={false}
+                              size="md"
+                            />
+                            <div className="space-y-1 min-w-0">
+                              <CardTitle className="text-base truncate" title={company.name}>
+                                {company.name}
+                              </CardTitle>
+                              <CardDescription className="text-xs font-mono truncate">
+                                slug: {company.slug}
+                              </CardDescription>
+                            </div>
+                          </div>
+                          <div className="flex flex-col items-end gap-1">
+                            {isDuo ? (
+                              <Badge className="bg-primary/15 text-primary border-primary/30">
+                                Partner Exento (Asesoría)
+                              </Badge>
+                            ) : (
+                              <Badge variant={company.is_active ? 'outline' : 'destructive'}>
+                                {company.is_active ? 'Activa' : 'Suspendida'}
+                              </Badge>
+                            )}
                           </div>
                         </div>
-                        <div className="flex flex-col items-end gap-1">
-                          {company.is_demo && (
-                            <Badge className="bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30">
-                              <Sparkles className="h-3 w-3 mr-1" />
-                              Demo Pública
-                            </Badge>
-                          )}
-                          {isHq && (
-                            <Badge className="bg-[#0B0E15] text-[#EDE0C8] border-[#D8C39E]/40">
-                              Hogar Super Admin
-                            </Badge>
-                          )}
-                          {isDuo && (
-                            <Badge className="bg-primary/15 text-primary border-primary/30">
-                              Partner Exento (Asesoría)
-                            </Badge>
-                          )}
-                          {!company.is_demo && !isDuo && !isHq && (
-                            <Badge variant={company.is_active ? 'outline' : 'destructive'}>
-                              {company.is_active ? 'Activa' : 'Suspendida'}
-                            </Badge>
-                          )}
-                        </div>
-                      </div>
-                    </CardHeader>
+                      </CardHeader>
 
-                    <CardContent className="space-y-4 text-sm">
-                      <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-muted/40 border border-border/50 text-xs">
-                        <div>
-                          <span className="text-muted-foreground block">Usuarios</span>
-                          <span className="font-semibold text-sm">{company.users_count}</span>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground block">Proyectos Activos</span>
-                          <span className="font-semibold text-sm">{company.events_count}</span>
-                        </div>
-                      </div>
-
-                      {company.invite_code && !company.is_demo && (
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="text-muted-foreground">Código Invitación:</span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyText(company.invite_code!, company.id)}
-                            className="inline-flex items-center gap-1.5 font-mono font-semibold bg-muted px-2 py-1 rounded hover:bg-muted/80 cursor-pointer"
-                            title="Copiar código"
-                          >
-                            {company.invite_code}
-                            {copiedCode === company.id ? (
-                              <Check className="h-3 w-3 text-emerald-500" />
-                            ) : (
-                              <Copy className="h-3 w-3 text-muted-foreground" />
-                            )}
-                          </button>
-                        </div>
-                      )}
-
-                      {company.is_demo && (
-                        <p className="text-xs text-muted-foreground leading-relaxed">
-                          Cuota por sesión: máx. {company.max_demo_events} proyectos nuevos y{' '}
-                          {company.max_demo_costs} ítems de tarifario.
-                        </p>
-                      )}
-
-                      <div className="pt-2 border-t space-y-2">
-                        {company.is_demo ? (
-                          <a
-                            href="/demo"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center justify-center w-full gap-2 h-9 px-3 rounded-md text-xs bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold transition-colors"
-                          >
-                            <LogIn className="h-3.5 w-3.5" />
-                            Abrir Sandbox Demo (Aislado)
-                          </a>
-                        ) : organization?.id === company.id ? (
-                          <div className="text-center py-1 text-xs font-semibold text-emerald-600 bg-emerald-500/10 border border-emerald-500/20 rounded-md">
-                            Entorno Visualizado Actualmente
+                      <CardContent className="space-y-4 text-sm">
+                        <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-muted/40 border border-border/50 text-xs">
+                          <div>
+                            <span className="text-muted-foreground block">Usuarios</span>
+                            <span className="font-semibold text-sm">{company.users_count}</span>
                           </div>
-                        ) : (
-                          <Button
-                            size="sm"
-                            onClick={() => handleSwitchCompany(company.id)}
-                            disabled={actionLoadingId === `switch-${company.id}`}
-                            className="w-full gap-2"
-                          >
-                            {actionLoadingId === `switch-${company.id}` ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <LogIn className="h-3.5 w-3.5" />
-                            )}
-                            Observar / Asesorar Entorno
-                          </Button>
+                          <div>
+                            <span className="text-muted-foreground block">Proyectos Activos</span>
+                            <span className="font-semibold text-sm">{company.events_count}</span>
+                          </div>
+                        </div>
+
+                        {company.invite_code && (
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="text-muted-foreground">Código Invitación:</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyText(company.invite_code!, company.id)}
+                              className="inline-flex items-center gap-1.5 font-mono font-semibold bg-muted px-2 py-1 rounded hover:bg-muted/80 cursor-pointer"
+                              title="Copiar código"
+                            >
+                              {company.invite_code}
+                              {copiedCode === company.id ? (
+                                <Check className="h-3 w-3 text-emerald-500" />
+                              ) : (
+                                <Copy className="h-3 w-3 text-muted-foreground" />
+                              )}
+                            </button>
+                          </div>
                         )}
 
-                        <div className="flex items-center justify-between gap-2">
-                          {company.is_demo ? (
+                        <div className="pt-2 border-t space-y-2">
+                          {organization?.id === company.id ? (
+                            <div className="text-center py-1 text-xs font-semibold text-emerald-600 bg-emerald-500/10 border border-emerald-500/20 rounded-md">
+                              Entorno Visualizado Actualmente
+                            </div>
+                          ) : (
+                            <Button
+                              size="sm"
+                              onClick={() => handleSwitchCompany(company.id)}
+                              disabled={actionLoadingId === `switch-${company.id}`}
+                              className="w-full gap-2"
+                            >
+                              {actionLoadingId === `switch-${company.id}` ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <LogIn className="h-3.5 w-3.5" />
+                              )}
+                              Observar / Asesorar Entorno
+                            </Button>
+                          )}
+
+                          <div className="flex items-center justify-between gap-2">
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={handleResetDemoSandbox}
-                              disabled={actionLoadingId === 'reset-demo'}
-                              className="w-full gap-2 border-amber-500/40 hover:bg-amber-500/10"
+                              onClick={() => setBrandingTarget(company)}
+                              className="gap-1.5 flex-1"
                             >
-                              {actionLoadingId === 'reset-demo' ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <RotateCcw className="h-3.5 w-3.5" />
-                              )}
-                              Resetear Demo Ahora
+                              <Paintbrush className="h-3.5 w-3.5" />
+                              Marca / Políticas
                             </Button>
-                          ) : (
-                            <>
+                            {!isDuo && (
+                              <Button
+                                variant={company.is_active ? 'outline' : 'default'}
+                                size="sm"
+                                onClick={() => handleToggleCompanyActive(company)}
+                                disabled={actionLoadingId === company.id}
+                                className="gap-1.5 flex-1"
+                              >
+                                <Power className="h-3.5 w-3.5" />
+                                {company.is_active ? 'Suspender' : 'Reactivar'}
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Secondary System Environments Card (FIGURA SpA HQ & Public Demo Sandbox) */}
+            {systemEnvs.length > 0 && (
+              <Card className="border-border/60 bg-muted/20">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-semibold">
+                    Entornos de Sistema (Matriz &amp; Demo)
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Entornos internos de FIGURA SpA y Sandbox Demo Público (excluidos del conteo de clientes activos).
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {systemEnvs.map((env) => {
+                      const isHq = env.slug === FIGURA_HQ_ORG_SLUG;
+                      return (
+                        <div
+                          key={env.id}
+                          className={`rounded-xl border p-4 flex flex-col justify-between gap-3 bg-background ${
+                            env.is_demo
+                              ? 'border-amber-500/40'
+                              : isHq
+                              ? 'border-[#D8C39E]/60'
+                              : ''
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <CompanyLogoMark
+                                name={env.name}
+                                logoUrl={env.logo_url}
+                                isDemo={env.is_demo}
+                                size="sm"
+                              />
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold truncate">{env.name}</p>
+                                <p className="text-[11px] font-mono text-muted-foreground truncate">
+                                  slug: {env.slug} · {env.users_count} usuario(s)
+                                </p>
+                              </div>
+                            </div>
+                            {env.is_demo ? (
+                              <Badge className="bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30 shrink-0">
+                                <Sparkles className="h-3 w-3 mr-1" />
+                                Demo Pública
+                              </Badge>
+                            ) : (
+                              <Badge className="bg-[#0B0E15] text-[#EDE0C8] border-[#D8C39E]/40 shrink-0">
+                                Matriz Super Admin
+                              </Badge>
+                            )}
+                          </div>
+
+                          {env.is_demo ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <a
+                                href="/demo"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center justify-center flex-1 gap-1.5 h-8 px-3 rounded-md text-xs bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold transition-colors"
+                              >
+                                <LogIn className="h-3.5 w-3.5" />
+                                Abrir Sandbox Demo
+                              </a>
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => setBrandingTarget(company)}
-                                className="gap-1.5 flex-1"
+                                onClick={handleResetDemoSandbox}
+                                disabled={actionLoadingId === 'reset-demo'}
+                                className="h-8 gap-1.5 text-xs border-amber-500/40 hover:bg-amber-500/10"
                               >
-                                <Paintbrush className="h-3.5 w-3.5" />
-                                Marca / Políticas
+                                {actionLoadingId === 'reset-demo' ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <RotateCcw className="h-3.5 w-3.5" />
+                                )}
+                                Resetear Demo Ahora
                               </Button>
-                              {!isDuo && !isHq && (
+                            </div>
+                          ) : (
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              {organization?.id === env.id ? (
+                                <span className="text-emerald-600 font-medium">
+                                  Entorno activo actual
+                                </span>
+                              ) : (
                                 <Button
-                                  variant={company.is_active ? 'outline' : 'default'}
                                   size="sm"
-                                  onClick={() => handleToggleCompanyActive(company)}
-                                  disabled={actionLoadingId === company.id}
-                                  className="gap-1.5 flex-1"
+                                  variant="outline"
+                                  onClick={() => handleSwitchCompany(env.id)}
+                                  disabled={actionLoadingId === `switch-${env.id}`}
+                                  className="h-8 gap-1.5 text-xs"
                                 >
-                                  <Power className="h-3.5 w-3.5" />
-                                  {company.is_active ? 'Suspender' : 'Reactivar'}
+                                  <LogIn className="h-3.5 w-3.5" />
+                                  Volver a Matriz FIGURA SpA
                                 </Button>
                               )}
-                            </>
+                              <Link
+                                href="/saas-hq"
+                                className="text-primary hover:underline font-medium"
+                              >
+                                Ir a Centro Financiero →
+                              </Link>
+                            </div>
                           )}
                         </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                );
-              })}
-            </div>
+                      );
+                    })}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
           </TabsContent>
         )}
 
@@ -1129,8 +1221,9 @@ export default function GovernancePage() {
           </Card>
         </TabsContent>
 
-        {/* TAB: COMMERCIAL POLICIES & BRANDING */}
-        <TabsContent value="policies" className="space-y-4">
+        {/* TAB: COMMERCIAL POLICIES & BRANDING (Hidden in FIGURA SpA HQ) */}
+        {!isHqOrg && (
+          <TabsContent value="policies" className="space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <Card>
               <CardHeader>
@@ -1254,7 +1347,8 @@ export default function GovernancePage() {
               </CardContent>
             </Card>
           </div>
-        </TabsContent>
+          </TabsContent>
+        )}
 
         {/* TAB: AUDIT LOGS */}
         <TabsContent value="audit">
@@ -1504,6 +1598,20 @@ export default function GovernancePage() {
         }}
       />
     </div>
+  );
+}
+
+export default function GovernancePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center min-h-[60vh]">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </div>
+      }
+    >
+      <GovernancePageInner />
+    </Suspense>
   );
 }
 
