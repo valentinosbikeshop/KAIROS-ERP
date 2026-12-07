@@ -15,7 +15,7 @@ import {
 } from '@/lib/autonomous-mailer';
 import { logAudit } from '@/lib/audit';
 import { reconcileOrganizationKhipuPayment } from '@/lib/billing-reconcile';
-import { getChileHonorariosRetentionRate, SUPER_ADMIN_EMAIL } from '@/lib/constants';
+import { getChileHonorariosRetentionRate, resolveCanonicalSiteUrl, SUPER_ADMIN_EMAIL } from '@/lib/constants';
 import { resolveOrgEntitlements } from '@/lib/entitlements';
 import { computeProjectFinancials, type FinanceItemLike } from '@/lib/finance-core';
 import {
@@ -1873,7 +1873,7 @@ export async function executeConfirmedSupportAction(params: {
       return { ok: false, message: 'Alcanzó el tope diario de correos de soporte de equipo (5/día).' };
     }
 
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim() || 'https://app.figura.cl';
+    const siteUrl = resolveCanonicalSiteUrl();
 
     if (payload.kind === 'send_password_reset') {
       const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;

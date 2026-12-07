@@ -1,7 +1,8 @@
 import type { MetadataRoute } from 'next';
+import { resolveCanonicalSiteUrl } from '@/lib/constants';
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://figura-erp.cl').replace(/\/$/, '');
+  const baseUrl = resolveCanonicalSiteUrl();
   const now = new Date();
   const routes = [
     '',

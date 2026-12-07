@@ -1,5 +1,26 @@
 export const PLATFORM_NAME = 'FIGURA';
 export const PLATFORM_FULL_NAME = 'FIGURA · Arquitectura Financiera';
+export const CANONICAL_FALLBACK_DOMAIN = 'figura.cl';
+export const CANONICAL_FALLBACK_SITE_URL = 'https://figura.cl';
+
+/**
+ * Resolves the canonical site origin from NEXT_PUBLIC_SITE_URL (http/https only),
+ * falling back to CANONICAL_FALLBACK_SITE_URL when unset or malformed.
+ */
+export function resolveCanonicalSiteUrl(): string {
+  const raw = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '');
+  if (!raw) return CANONICAL_FALLBACK_SITE_URL;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.origin;
+    }
+  } catch {
+    // Ignore invalid NEXT_PUBLIC_SITE_URL and return canonical fallback
+  }
+  return CANONICAL_FALLBACK_SITE_URL;
+}
+
 export const SUPER_ADMIN_EMAIL = 'valentinosbikeshop@gmail.com';
 export const FIGURA_HQ_ORG_SLUG = 'figura-hq';
 export const DUO_ORG_SLUG = 'duo-producciones';
@@ -29,6 +50,9 @@ export const LEGAL_ENTITY_CONFIG = {
   address: 'Santiago, Región Metropolitana, Chile',
   privacyEmail: 'privacidad@figura.cl',
   legalEmail: 'legal@figura.cl',
+  supportEmail: 'soporte@figura.cl',
+  alertFromEmail: 'FIGURA <no-responder@notificaciones.figura.cl>',
+  inboundInvoicesEmail: 'facturas@figura.cl',
 } as const;
 
 export const DEMO_MAX_EVENTS = 10;

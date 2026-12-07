@@ -4,20 +4,32 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ShieldCheck, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useSiteTheme } from '@/components/marketing/public-site-shell';
+import { cn } from '@/lib/utils';
 
 const CONSENT_STORAGE_KEY = 'figura_cookie_consent_v1';
 
+function hasPersistedConsentCookie(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.cookie
+    .split(';')
+    .some((entry) => entry.trim().startsWith(`${CONSENT_STORAGE_KEY}=`));
+}
+
 export function CookieConsentBanner() {
+  const { isDark } = useSiteTheme();
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
+    let hasStorage = false;
     try {
-      const saved = window.localStorage.getItem(CONSENT_STORAGE_KEY);
-      if (!saved) {
-        setVisible(true);
-      }
+      hasStorage = Boolean(window.localStorage.getItem(CONSENT_STORAGE_KEY));
     } catch {
       // ignore storage errors
+    }
+
+    if (!hasStorage && !hasPersistedConsentCookie()) {
+      setVisible(true);
     }
   }, []);
 
@@ -34,6 +46,13 @@ export function CookieConsentBanner() {
     } catch {
       // ignore storage errors
     }
+
+    try {
+      document.cookie = `${CONSENT_STORAGE_KEY}=${analytics ? 'all' : 'essential'}; Path=/; Max-Age=31536000; SameSite=Lax`;
+    } catch {
+      // ignore cookie write errors
+    }
+
     setVisible(false);
   };
 
@@ -43,25 +62,53 @@ export function CookieConsentBanner() {
     <aside
       role="dialog"
       aria-label="Preferencias de cookies y privacidad Ley 21.719"
-      className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-md z-50 rounded-2xl border border-slate-200/90 bg-white/95 dark:bg-slate-950/95 dark:border-white/15 p-4 shadow-2xl backdrop-blur-xl"
+      className={cn(
+        'fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-md z-50 rounded-2xl border p-4 backdrop-blur-xl transition-colors',
+        isDark
+          ? 'bg-[#0B0D13]/95 border-white/15 text-[#EEF1F6] shadow-[0_24px_60px_-16px_rgba(0,0,0,0.9)]'
+          : 'border-slate-200/90 bg-white/95 text-slate-900 shadow-2xl'
+      )}
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
-          <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
-          <span>Privacidad & Cookies (Ley N° 21.719)</span>
+        <div
+          className={cn(
+            'flex items-center gap-2 text-xs font-semibold',
+            isDark ? 'text-[#EEF1F6]' : 'text-slate-900'
+          )}
+        >
+          <ShieldCheck
+            className={cn('h-4 w-4 shrink-0', isDark ? 'text-[#7CD4B8]' : 'text-emerald-600')}
+          />
+          <span>Privacidad &amp; Cookies (Ley N° 21.719)</span>
         </div>
         <button
           type="button"
           onClick={() => saveConsent(false)}
           aria-label="Cerrar aviso usando solo cookies necesarias"
-          className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-0.5 rounded"
+          className={cn(
+            'p-0.5 rounded transition-colors focus-visible:outline-none focus-visible:ring-2',
+            isDark
+              ? 'text-[#A3AFC2] hover:text-[#EEF1F6] focus-visible:ring-[#D8C39E]'
+              : 'text-slate-400 hover:text-slate-700 focus-visible:ring-[#8C6F42]'
+          )}
         >
           <X className="h-4 w-4" />
         </button>
       </div>
-      <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+      <p
+        className={cn(
+          'mt-2 text-xs leading-relaxed',
+          isDark ? 'text-[#A3AFC2]' : 'text-slate-600'
+        )}
+      >
         Utilizamos únicamente cookies técnicas esenciales de sesión, seguridad 2FA y preferencias locales. No usamos rastreo publicitario de terceros.{' '}
-        <Link href="/privacy" className="underline font-medium text-slate-900 dark:text-amber-300">
+        <Link
+          href="/privacy"
+          className={cn(
+            'underline font-medium',
+            isDark ? 'text-[#D8C39E] hover:text-[#EDE0C8]' : 'text-slate-900 hover:text-slate-700'
+          )}
+        >
           Ver Política de Privacidad
         </Link>
         .
@@ -71,7 +118,12 @@ export function CookieConsentBanner() {
           type="button"
           variant="outline"
           size="sm"
-          className="h-8 text-xs"
+          className={cn(
+            'h-8 text-xs',
+            isDark
+              ? 'border-white/15 bg-white/[0.04] text-[#EEF1F6] hover:bg-white/[0.09] hover:text-[#EDE0C8]'
+              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+          )}
           onClick={() => saveConsent(false)}
         >
           Solo esenciales
@@ -79,7 +131,12 @@ export function CookieConsentBanner() {
         <Button
           type="button"
           size="sm"
-          className="h-8 text-xs bg-slate-900 text-white hover:bg-slate-800 dark:bg-[#D8C39E] dark:text-slate-950"
+          className={cn(
+            'h-8 text-xs font-semibold',
+            isDark
+              ? 'bg-[#D8C39E] text-[#06070A] hover:bg-[#EDE0C8]'
+              : 'bg-slate-900 text-white hover:bg-slate-800'
+          )}
           onClick={() => saveConsent(true)}
         >
           Aceptar preferencias
