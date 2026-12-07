@@ -3,10 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
+import { strToU8, zipSync } from 'fflate';
 
 const require = createRequire(import.meta.url);
 const { jsPDF } = require('jspdf');
-const XLSX = require('xlsx');
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -233,6 +233,84 @@ export function makeDuoColegio2DiasPdfBuffer() {
   return makeTextPdfBuffer('Intervencion Musical Colegio 2 Dias - DUO', duoColegio2DiasText());
 }
 
+function escapeXml(value) {
+  return String(value ?? '')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function indexToColLetters(index) {
+  let n = index + 1;
+  let out = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
+function buildAoaXlsxBuffer(sheetName, rows) {
+  const safeName = String(sheetName || 'Hoja1').replace(/[:\\/?*\[\]]/g, '_').slice(0, 31);
+  const rowXmls = rows
+    .map((rowVals, rowIdx) => {
+      const rNum = rowIdx + 1;
+      const cellsXml = rowVals
+        .map((val, colIdx) => {
+          const ref = `${indexToColLetters(colIdx)}${rNum}`;
+          if (typeof val === 'number' && Number.isFinite(val)) {
+            return `<c r="${ref}"><v>${val}</v></c>`;
+          }
+          return `<c r="${ref}" t="inlineStr"><is><t>${escapeXml(val ?? '')}</t></is></c>`;
+        })
+        .join('');
+      return `<row r="${rNum}">${cellsXml}</row>`;
+    })
+    .join('');
+
+  const files = {
+    '[Content_Types].xml': strToU8(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-officedocument.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+</Types>`
+    ),
+    '_rels/.rels': strToU8(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`
+    ),
+    'xl/workbook.xml': strToU8(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="${escapeXml(safeName)}" sheetId="1" r:id="rId1"/>
+  </sheets>
+</workbook>`
+    ),
+    'xl/_rels/workbook.xml.rels': strToU8(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+</Relationships>`
+    ),
+    'xl/worksheets/sheet1.xml': strToU8(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rowXmls}</sheetData></worksheet>`
+    ),
+  };
+
+  return Buffer.from(zipSync(files, { level: 6 }));
+}
+
 export function makeDuoIluminacionXlsxBuffer() {
   const rows = [
     ['Equipo', 'Cantidad', 'Valor unitario neto', 'Valor Neto', 'Valor Total'],
@@ -241,10 +319,7 @@ export function makeDuoIluminacionXlsxBuffer() {
     ['Consola DMX + Operador', 1, 90000, 90000, 107100],
     ['TOTAL PROPUESTA', '', '', 450000, 535500],
   ];
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  XLSX.utils.book_append_sheet(wb, ws, 'Iluminacion DUO');
-  return Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+  return buildAoaXlsxBuffer('Iluminacion DUO', rows);
 }
 
 export function makeDuoActivacionCsvBuffer() {

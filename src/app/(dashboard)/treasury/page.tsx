@@ -91,6 +91,7 @@ export default function TreasuryPage() {
   const hasTreasuryPlan = canUseTreasury(entitlements);
   const hasReconcilerPlan = canUseBankRcvReconciler(entitlements);
   const rbacTreasuryAllowed = can(profile, 'view_treasury', entitlements);
+  const treasuryLockedByRole = !workspaceLoading && hasTreasuryPlan && !rbacTreasuryAllowed;
   const treasuryLocked = !workspaceLoading && (!hasTreasuryPlan || !rbacTreasuryAllowed);
   const canDownloadF29Excel =
     canExportExcelF29(entitlements) && can(profile, 'export_f29_excel', entitlements);
@@ -121,7 +122,7 @@ export default function TreasuryPage() {
         setLoading(false);
       }
     }
-  }, []);
+  }, [organization?.id]);
 
   useEffect(() => {
     if (workspaceLoading) return;
@@ -481,6 +482,25 @@ export default function TreasuryPage() {
         <div className="flex justify-center items-center h-64">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </div>
+      ) : treasuryLockedByRole ? (
+        <Card className="glass-card border-amber-200/80">
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center gap-2 text-amber-900">
+              <Lock className="h-5 w-5" />
+              Acceso restringido por rol
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm text-muted-foreground">
+            <p>
+              Su rol actual (<strong>{profile?.role || 'usuario'}</strong>) no tiene permiso para visualizar Tesorería, Flujo de Caja, F29 ni Conciliación Bancaria. Solicite acceso a un Propietario o Administrador si lo requiere.
+            </p>
+            <Link href="/dashboard">
+              <Button variant="outline" size="sm">
+                Volver al Panel Principal
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
       ) : treasuryLocked ? (
         <FeatureLockCard
           isExpiredLock={entitlements.isExpiredLock}

@@ -74,15 +74,20 @@ function BillingPageContent() {
   const searchParams = useSearchParams();
   const {
     loading,
+    profile,
     organization,
     industry,
+    isAdmin,
     isDuoExempt,
     isSuperAdmin,
+    isDemo,
     entitlements,
     plans,
     addons,
     khipuReady,
   } = useWorkspaceConfig();
+  const canManageBilling =
+    !loading && !isDemo && (isAdmin || isSuperAdmin) && profile?.status === 'active';
 
   const [checkoutLoading, setCheckoutLoading] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
@@ -93,6 +98,9 @@ function BillingPageContent() {
 
   // Estado del Perfil Tributario (Boleta 39 vs Factura 33)
   const taxCardRef = useRef<HTMLDivElement | null>(null);
+  const mountedRef = useRef(true);
+  const taxProfileSeqRef = useRef(0);
+  const taxProfileDirtyRef = useRef(false);
   const [taxExpanded, setTaxExpanded] = useState(false);
   const [siiEmissionReady, setSiiEmissionReady] = useState(false);
   const [savingTaxProfile, setSavingTaxProfile] = useState(false);
@@ -119,29 +127,54 @@ function BillingPageContent() {
     setOperationMode(entitlements.operationMode);
   }, [entitlements.industryType, entitlements.themePreset, entitlements.operationMode]);
 
-  const loadPayments = async () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const loadPayments = async (signal?: AbortSignal) => {
     try {
       const [payRes, docRes] = await Promise.all([
-        fetch('/api/billing/payments'),
-        fetch('/api/billing/documents'),
+        fetch('/api/billing/payments', { signal }),
+        fetch('/api/billing/documents', { signal }),
       ]);
+      if (signal?.aborted || !mountedRef.current) return;
       const payData = await payRes.json().catch(() => ({}));
-      if (payRes.ok && Array.isArray(payData.payments)) {
+      if (!signal?.aborted && mountedRef.current && payRes.ok && Array.isArray(payData.payments)) {
         setPayments(payData.payments);
       }
       const docData = await docRes.json().catch(() => ({}));
-      if (docRes.ok && Array.isArray(docData.documents)) {
+      if (!signal?.aborted && mountedRef.current && docRes.ok && Array.isArray(docData.documents)) {
         setDocuments(docData.documents);
       }
     } catch {
-      // Ignorar
+      // Ignorar abortos o errores transitorios
     }
   };
 
-  const loadTaxProfile = async () => {
+  const loadTaxProfile = async (signal?: AbortSignal) => {
+    const seq = ++taxProfileSeqRef.current;
     try {
-      const res = await fetch('/api/billing/tax-profile');
+      const res = await fetch('/api/billing/tax-profile', { signal });
+      if (
+        signal?.aborted ||
+        !mountedRef.current ||
+        seq !== taxProfileSeqRef.current ||
+        taxProfileDirtyRef.current
+      ) {
+        return;
+      }
       const data = await res.json().catch(() => ({}));
+      if (
+        signal?.aborted ||
+        !mountedRef.current ||
+        seq !== taxProfileSeqRef.current ||
+        taxProfileDirtyRef.current
+      ) {
+        return;
+      }
       if (res.ok && data.taxProfile) {
         setTaxProfile({
           billing_doc_type: data.taxProfile.billing_doc_type === 'dte_33' ? 'dte_33' : 'dte_39',
@@ -162,10 +195,19 @@ function BillingPageContent() {
     }
   };
 
+  const isPreviewQuery = searchParams.get('preview') === '1';
+
   useEffect(() => {
-    loadPayments();
-    loadTaxProfile();
-  }, []);
+    if (loading || !canManageBilling || (isDuoExempt && !(isSuperAdmin && isPreviewQuery))) {
+      return;
+    }
+    const controller = new AbortController();
+    void loadPayments(controller.signal);
+    void loadTaxProfile(controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [loading, canManageBilling, isDuoExempt, isSuperAdmin, isPreviewQuery]);
 
   // Verificar retorno desde Khipu (?payment=success&tx=...)
   useEffect(() => {
@@ -236,6 +278,7 @@ function BillingPageContent() {
   }, [searchParams]);
 
   const updateTaxField = (field: keyof TaxProfileData, value: string) => {
+    taxProfileDirtyRef.current = true;
     setTaxProfile((prev) => ({ ...prev, [field]: value }));
     setTaxFieldErrors((prev) => {
       if (!prev[field]) return prev;
@@ -281,6 +324,7 @@ function BillingPageContent() {
         if (data.fieldErrors) setTaxFieldErrors(data.fieldErrors);
         throw new Error(data.error || 'No se pudo guardar el perfil tributario.');
       }
+      taxProfileDirtyRef.current = false;
       setTaxProfile({
         billing_doc_type: data.taxProfile.billing_doc_type,
         billing_rut: data.taxProfile.billing_rut || '',
@@ -464,6 +508,31 @@ function BillingPageContent() {
     return (
       <div className="flex h-[50vh] items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (!canManageBilling) {
+    return (
+      <div className="max-w-3xl mx-auto py-8">
+        <Card className="glass-card border-amber-200/80">
+          <CardHeader>
+            <div className="flex items-center gap-2 text-amber-800">
+              <ShieldAlert className="h-5 w-5" />
+              <CardTitle className="text-lg">Acceso restringido por rol</CardTitle>
+            </div>
+            <CardDescription>
+              La administración de suscripción Khipu, perfil tributario de facturación y personalización de empresa está reservada para Propietarios y Administradores.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Link href="/dashboard">
+              <Button variant="outline" size="sm">
+                Volver al Panel Principal
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -1030,7 +1099,7 @@ function BillingPageContent() {
             </CardTitle>
             <CardDescription>Registro auditado de tus renovaciones y cambios de plan.</CardDescription>
           </div>
-          <Button variant="outline" size="sm" onClick={loadPayments} className="gap-1.5">
+          <Button variant="outline" size="sm" onClick={() => loadPayments()} className="gap-1.5">
             <RefreshCw className="h-3.5 w-3.5" />
             Actualizar
           </Button>

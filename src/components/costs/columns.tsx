@@ -130,7 +130,10 @@ export function getColumns(
         </span>
       ),
     },
-    {
+  ]
+
+  if (!hideMargins) {
+    cols.push({
       accessorKey: 'costo',
       header: ({ column }) => (
         <div className="flex justify-end">
@@ -160,10 +163,10 @@ export function getColumns(
           </div>
         )
       },
-    },
-  ]
+    })
+  }
 
-  if (showTaxBreakdown) {
+  if (showTaxBreakdown && !hideMargins) {
     cols.push({
       id: 'iva_credito',
       header: () => <div className="text-right text-blue-700">IVA Crédito</div>,
@@ -218,8 +221,10 @@ export function getColumns(
             </div>
           )
         },
-      },
-      {
+      }
+    )
+    if (!hideMargins) {
+      cols.push({
         id: 'balance_f29',
         header: () => <div className="text-right">IVA F29 (SII)</div>,
         cell: ({ row }) => {
@@ -236,8 +241,8 @@ export function getColumns(
             </div>
           )
         },
-      }
-    )
+      })
+    }
   }
 
   cols.push({

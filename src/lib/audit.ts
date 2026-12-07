@@ -79,6 +79,20 @@ export interface AuditLogsPageResult {
 }
 
 const DEMO_AUDIT_MAX_ENTRIES = 300;
+const SERVER_AUDIT_WRITER_SYMBOL = Symbol.for('figura.serverAuditWriter');
+
+export type ServerAuditWriter = (
+  payload: LogAuditInput
+) => Promise<{ ok: boolean; id?: string }>;
+
+export function registerServerAuditWriter(writer: ServerAuditWriter): void {
+  (globalThis as Record<PropertyKey, unknown>)[SERVER_AUDIT_WRITER_SYMBOL] = writer;
+}
+
+function getServerAuditWriter(): ServerAuditWriter | null {
+  const candidate = (globalThis as Record<PropertyKey, unknown>)[SERVER_AUDIT_WRITER_SYMBOL];
+  return typeof candidate === 'function' ? (candidate as ServerAuditWriter) : null;
+}
 
 function appendLocalDemoAuditLog(entry: AuditLog): void {
   if (typeof window === 'undefined') return;
@@ -298,42 +312,19 @@ export async function logAudit(
     }
   }
 
-  // Servidor (Node.js Route Handlers)
+  // Servidor (Node.js Route Handlers): delega al escritor registrado por el runtime servidor
+  // sin importar módulos privilegiados en código alcanzable por el bundle cliente.
   if (!payload.organizationId) {
     return { ok: false };
   }
 
+  const serverWriter = getServerAuditWriter();
+  if (!serverWriter) {
+    return { ok: false };
+  }
+
   try {
-    const { createAdminClient } = await import('@/lib/supabase/admin');
-    const admin = createAdminClient();
-    const { data, error } = await admin
-      .from('audit_logs')
-      .insert({
-        organization_id: payload.organizationId,
-        actor_id: payload.actor?.id ?? null,
-        actor_email: payload.actor?.email ?? null,
-        actor_role: payload.actor?.role ?? null,
-        action: payload.action,
-        entity_type: payload.entityType,
-        entity_id: payload.entityId ?? null,
-        entity_label: payload.entityLabel ?? null,
-        before_data: payload.before ?? null,
-        after_data: payload.after ?? null,
-        metadata: payload.metadata ?? null,
-        ip_address: payload.ipAddress ?? null,
-      })
-      .select('id')
-      .single();
-
-    if (error) {
-      // No romper operación principal si la tabla aún no fue migrada en remoto
-      if (error.code !== '42P01' && error.code !== 'PGRST205') {
-        console.warn('[audit] No se pudo insertar audit_log:', error.message);
-      }
-      return { ok: false };
-    }
-
-    return { ok: true, id: data?.id };
+    return await serverWriter(payload);
   } catch (err) {
     console.warn('[audit] Error registrando auditoría server-side:', err);
     return { ok: false };

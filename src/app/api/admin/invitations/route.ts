@@ -41,7 +41,7 @@ const GRANULAR_ONLY_ROLES = new Set<ProfileRole>([
 
 const CreateInvitationSchema = z.object({
   email: z.string().trim().email('Ingrese un correo electrónico válido.').max(180),
-  role: ROLE_ENUM.default('comercial'),
+  role: ROLE_ENUM.default('member'),
   ttlHours: z.coerce.number().int().min(1).max(168).optional().default(72),
   organization_id: z.string().uuid().optional(),
   sendEmail: z.boolean().optional().default(true),
@@ -204,10 +204,36 @@ export async function POST(req: NextRequest) {
         .eq('status', 'active')
         .eq('is_super_admin', false);
 
-      if ((activeCount || 0) >= entitlements.maxUsers) {
+      const nowIso = new Date().toISOString();
+      let pendingInviteCount = 0;
+      const pendingRes = await (admin as any)
+        .from('organization_invitations')
+        .select('id', { count: 'exact', head: true })
+        .eq('organization_id', targetOrgId)
+        .in('status', ['pending', 'redeeming'])
+        .gt('expires_at', nowIso)
+        .neq('invited_email', normalizedEmail);
+
+      if (!pendingRes.error) {
+        pendingInviteCount = pendingRes.count || 0;
+      } else {
+        const existingInvites = await listOrganizationInvitations({
+          admin,
+          organizationId: targetOrgId,
+        }).catch(() => []);
+        const nowMs = Date.now();
+        pendingInviteCount = existingInvites.filter(
+          (inv) =>
+            (inv.status === 'pending' || inv.status === 'redeeming') &&
+            new Date(inv.expires_at).getTime() > nowMs &&
+            inv.invited_email.toLowerCase() !== normalizedEmail
+        ).length;
+      }
+
+      if ((activeCount || 0) + pendingInviteCount >= entitlements.maxUsers) {
         return NextResponse.json(
           {
-            error: `Su plan actual permite hasta ${entitlements.maxUsers} usuario(s) activo(s). Amplíe su plan para invitar más integrantes.`,
+            error: `Su plan actual permite hasta ${entitlements.maxUsers} usuario(s) (incluyendo invitaciones pendientes). Revoque una invitación pendiente o amplíe su plan para invitar más integrantes.`,
             upgradeRequired: true,
           },
           { status: 403 }
@@ -334,6 +360,40 @@ export async function DELETE(req: NextRequest) {
     }
 
     const admin = createAdminClient();
+
+    if (!flags.isOwner) {
+      let targetRole: string | null = null;
+      const targetRes = await (admin as any)
+        .from('organization_invitations')
+        .select('id, organization_id, role, status')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (!targetRes.error) {
+        if (
+          targetRes.data &&
+          targetRes.data.organization_id === flags.orgId &&
+          targetRes.data.status === 'pending'
+        ) {
+          targetRole = targetRes.data.role;
+        }
+      } else if (flags.orgId) {
+        const orgInvites = await listOrganizationInvitations({
+          admin,
+          organizationId: flags.orgId,
+        }).catch(() => []);
+        const hit = orgInvites.find((inv) => inv.id === id && inv.status === 'pending');
+        targetRole = hit?.role ?? null;
+      }
+
+      if (targetRole === 'owner') {
+        return NextResponse.json(
+          { error: 'Solo el Propietario o Super Administrador puede revocar invitaciones con rol Propietario.' },
+          { status: 403 }
+        );
+      }
+    }
+
     const res = await revokeOrganizationInvitation({
       admin,
       invitationId: id,

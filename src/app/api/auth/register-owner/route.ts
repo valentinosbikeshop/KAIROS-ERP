@@ -87,26 +87,47 @@ export async function POST(req: NextRequest) {
     const slug = `${slugify(companyName)}-${crypto.randomBytes(4).toString('hex')}`;
     const inviteCode = generateLockedOrgInviteSentinel();
 
-    const { data: newOrg, error: orgError } = await admin
+    const baseOrgInsert = {
+      name: companyName,
+      slug,
+      invite_code: inviteCode,
+      legal_name: companyName,
+      contact_email: normalizedEmail,
+      is_demo: false,
+      is_active: true,
+      bank_info: {},
+    };
+
+    let { data: newOrg, error: orgError } = await admin
       .from('organizations')
       .insert({
-        name: companyName,
-        slug,
-        invite_code: inviteCode,
-        legal_name: companyName,
-        contact_email: email.toLowerCase(),
-        is_demo: false,
-        is_active: true,
-        bank_info: {},
+        ...baseOrgInsert,
+        require_mfa: true,
+        onboarding_completed: false,
       } as any)
       .select('*')
       .single();
+
+    if (
+      orgError &&
+      (orgError.code === '42703' ||
+        orgError.code === 'PGRST204' ||
+        /require_mfa|onboarding_completed/i.test(orgError.message || ''))
+    ) {
+      const retry = await admin
+        .from('organizations')
+        .insert(baseOrgInsert as any)
+        .select('*')
+        .single();
+      newOrg = retry.data;
+      orgError = retry.error;
+    }
 
     if (orgError || !newOrg) {
       throw orgError || new Error('No se pudo crear la organización.');
     }
 
-    // Estampar configuración SaaS inicial (onboarding pendiente + evidencia legal Ley 21.719)
+    // Estampar configuración SaaS inicial (onboarding pendiente + 2FA obligatorio + evidencia legal Ley 21.719)
     await updateOrganizationSaasConfig(newOrg.id, {
       industry_type: 'eventos_banqueteria',
       theme_preset: 'obsidian_gold',
@@ -124,7 +145,7 @@ export async function POST(req: NextRequest) {
       terms_accepted_at: new Date().toISOString(),
       terms_version: termsVersion,
       terms_accepted_by: normalizedEmail,
-    } as any);
+    });
 
     const allowTestAutoConfirm =
       process.env.ALLOW_TEST_AUTO_CONFIRM === '1' && process.env.NODE_ENV !== 'production';

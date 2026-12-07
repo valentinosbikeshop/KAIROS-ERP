@@ -44,9 +44,8 @@ const RedeemInviteSchema = z.object({
 export async function GET(req: NextRequest) {
   try {
     const clientIp = extractClientIp(req.headers);
-    const memAllowed = checkSlidingWindowLimit(`invite_preview:${clientIp}`, 12, 15 * 60_000);
-    const distAllowed = await checkDistributedRateLimit(`invite_preview:${clientIp}`, 15, 15 * 60);
-    if (!memAllowed || !distAllowed) {
+    const allowed = await checkDistributedRateLimit(`invite_preview:${clientIp}`, 15, 15 * 60);
+    if (!allowed) {
       return NextResponse.json(
         { valid: false, error: 'Demasiadas validaciones desde esta red. Intenta más tarde.' },
         { status: 429 }
@@ -90,9 +89,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const clientIp = extractClientIp(req.headers);
-    const ipMemAllowed = checkSlidingWindowLimit(`invite_redeem_ip:${clientIp}`, 5, 15 * 60_000);
-    const ipDistAllowed = await checkDistributedRateLimit(`invite_redeem_ip:${clientIp}`, 8, 15 * 60);
-    if (!ipMemAllowed || !ipDistAllowed) {
+    const ipAllowed = await checkDistributedRateLimit(`invite_redeem_ip:${clientIp}`, 8, 15 * 60);
+    if (!ipAllowed) {
       return NextResponse.json(
         { error: 'Demasiados intentos desde esta red. Intenta más tarde.' },
         { status: 429 }

@@ -131,7 +131,7 @@ export default function OnboardingStudioPage() {
           seedIndustryCatalog: seedCatalog,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || 'No se pudo guardar tu configuración.');
       }
@@ -144,11 +144,9 @@ export default function OnboardingStudioPage() {
     }
   };
 
-  const handleNextToPlans = async () => {
-    const ok = await persistPersonalization();
-    if (ok) {
-      setStep(3);
-    }
+  const handleNextToPlans = () => {
+    setError(null);
+    setStep(3);
   };
 
   const handleCheckout = async (
@@ -164,15 +162,27 @@ export default function OnboardingStudioPage() {
     setCheckoutLoading(tier);
     setError(null);
     try {
+      // 1. Ejecutar checkout mientras onboarding_completed === false (permitido antes del enrolamiento 2FA)
       const res = await fetch('/api/billing/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ tier, selectedModules, simulateSuperAdminPayment, billingCycle }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+
+      if (data?.mfaEnrollmentRequired) {
+        window.location.href = '/security?mfa_required=1';
+        return;
+      }
 
       if (!res.ok) {
         throw new Error(data.error || 'No se pudo procesar la suscripción.');
+      }
+
+      // 2. Guardar personalización de rubro, sembrar catálogo y marcar onboarding_completed = true
+      const persisted = await persistPersonalization();
+      if (!persisted) {
+        return;
       }
 
       if (data.paymentUrl) {

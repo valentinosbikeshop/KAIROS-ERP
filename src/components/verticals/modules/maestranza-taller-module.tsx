@@ -44,6 +44,7 @@ const OT_STAGES: Array<{ id: OtProductionStage; label: string }> = [
 
 export function MaestranzaTallerModule({ state, onChange }: Props) {
   const calc = useMemo(() => {
+    const unidades = Math.max(1, Math.round(state.unidadesFabricar || 1));
     let costoMaterialesFacturaTotal = 0;
     let totalPlanchas = 0;
     let totalPerfiles6m = 0;
@@ -54,13 +55,14 @@ export function MaestranzaTallerModule({ state, onChange }: Props) {
       const factorUtil = Math.max(0.4, 1 - despunte / 100);
       const formatoBase =
         mat.tipo === 'perfil_6m' ? 6 : Math.max(0.5, mat.areaPlanchaM2 || 4.575);
-      const consumo = Math.max(0, mat.consumoNeto || 0);
+      const consumoUnit = Math.max(0, mat.consumoNeto || 0);
+      const consumoTotal = consumoUnit * unidades;
 
       const unidadesRequeridas =
-        consumo > 0 ? Math.ceil(consumo / (formatoBase * factorUtil)) : 0;
+        consumoTotal > 0 ? Math.ceil(consumoTotal / (formatoBase * factorUtil)) : 0;
       const capacidadComprada = unidadesRequeridas * formatoBase;
       const aprovechamientoPct =
-        capacidadComprada > 0 ? Math.min(100, (consumo / capacidadComprada) * 100) : 0;
+        capacidadComprada > 0 ? Math.min(100, (consumoTotal / capacidadComprada) * 100) : 0;
 
       const subtotalFactura = unidadesRequeridas * Math.max(0, mat.costoUnidadFactura || 0);
       costoMaterialesFacturaTotal += subtotalFactura;
@@ -82,23 +84,24 @@ export function MaestranzaTallerModule({ state, onChange }: Props) {
     const consumiblesFactura = Math.round(
       costoMaterialesFacturaTotal * (Math.max(0, state.porcentajeConsumiblesPct || 0) / 100)
     );
+    const superficiePinturaTotal =
+      Math.round(Math.max(0, state.superficiePinturaHornoM2 || 0) * unidades * 10) / 10;
     const pinturaFacturaTotal = Math.round(
-      Math.max(0, state.superficiePinturaHornoM2 || 0) *
-        Math.max(0, state.costoPinturaM2Factura || 0)
+      superficiePinturaTotal * Math.max(0, state.costoPinturaM2Factura || 0)
     );
 
     const hhTallerGrossUnit = honorariosGrossUp(state.tarifaHoraTallerLiquida || 0).bruto;
     const hhTerrenoGrossUnit = honorariosGrossUp(state.tarifaHoraTerrenoLiquida || 0).bruto;
 
-    const hrsTaller = Math.max(0, Math.round(state.horasTallerMaestro || 0));
-    const hrsTerreno = Math.max(0, Math.round(state.horasInstalacionTerreno || 0));
+    const hrsTaller = Math.max(0, Math.round((state.horasTallerMaestro || 0) * unidades));
+    const hrsTerreno = Math.max(0, Math.round((state.horasInstalacionTerreno || 0) * unidades));
 
     const items: CalculatedQuoteLineItem[] = bomRows
       .filter((r) => r.unidadesRequeridas > 0)
       .map((r) => ({
         key: `ma-bom-${r.id}`,
         servicio: `${state.codigoOt}: ${r.material}`,
-        detalle: `${r.unidadesRequeridas} ${r.tipo === 'plancha' ? 'planchas' : 'tiras 6m'} (despunte ${r.despuntePct}% · aprov. ${r.aprovechamientoPct.toFixed(0)}%)`,
+        detalle: `${r.unidadesRequeridas} ${r.tipo === 'plancha' ? 'planchas' : 'tiras 6m'} (${unidades} unid. · despunte ${r.despuntePct}% · aprov. ${r.aprovechamientoPct.toFixed(0)}%)`,
         tipo_evento: r.tipo === 'plancha' ? 'Tableros & Madera' : 'Acero & Perfiles',
         cantidad: r.unidadesRequeridas,
         costoUnit: r.costoUnidadFactura,
@@ -113,8 +116,8 @@ export function MaestranzaTallerModule({ state, onChange }: Props) {
       const totalAcabadosFactura = consumiblesFactura + pinturaFacturaTotal;
       items.push({
         key: 'ma-consumibles-pintura',
-        servicio: `${state.codigoOt}: Pintura Electrostática (${state.superficiePinturaHornoM2} m²) & Consumibles Taller`,
-        detalle: `Incluye ${state.porcentajeConsumiblesPct}% discos/aporte MIG/quincallería + acabado horno`,
+        servicio: `${state.codigoOt}: Pintura Electrostática (${superficiePinturaTotal} m²) & Consumibles Taller`,
+        detalle: `Incluye ${state.porcentajeConsumiblesPct}% discos/aporte MIG/quincallería + acabado horno (${unidades} unid.)`,
         tipo_evento: 'Consumibles Taller',
         cantidad: 1,
         costoUnit: totalAcabadosFactura,
@@ -130,7 +133,7 @@ export function MaestranzaTallerModule({ state, onChange }: Props) {
       items.push({
         key: 'ma-hh-taller',
         servicio: `${state.codigoOt}: Horas Maestro Planta (${hrsTaller} HH fabricación)`,
-        detalle: `Corte, soldadura y armado en banco para ${state.unidadesFabricar} unid. (gross-up SII 15,25%)`,
+        detalle: `Corte, soldadura y armado en banco para ${unidades} unid. (gross-up SII 15,25%)`,
         tipo_evento: 'Horas Maestro',
         cantidad: hrsTaller,
         costoUnit: hhTallerGrossUnit,
@@ -143,7 +146,7 @@ export function MaestranzaTallerModule({ state, onChange }: Props) {
       items.push({
         key: 'ma-hh-terreno',
         servicio: `${state.codigoOt}: Cuadrilla Despacho e Instalación en Terreno (${hrsTerreno} HH)`,
-        detalle: `Montaje y nivelación en planta cliente (${state.notasPlanta.slice(0, 80)})`,
+        detalle: `Montaje y nivelación para ${unidades} unid. (${state.notasPlanta.slice(0, 80)})`,
         tipo_evento: 'Despacho & Instalación',
         cantidad: hrsTerreno,
         costoUnit: hhTerrenoGrossUnit,
@@ -155,11 +158,14 @@ export function MaestranzaTallerModule({ state, onChange }: Props) {
     const utilidadTotalOt = items.reduce((s, i) => s + i.gananciaUnit * i.cantidad, 0);
 
     return {
+      unidades,
       bomRows,
       totalPlanchas,
       totalPerfiles6m,
       aprovechamientoPromedioPct,
       consumiblesFactura,
+      hrsTaller,
+      hrsTerreno,
       hrsTotales: hrsTaller + hrsTerreno,
       utilidadTotalOt,
       items,
@@ -211,7 +217,7 @@ export function MaestranzaTallerModule({ state, onChange }: Props) {
               {calc.hrsTotales} HH
             </div>
             <p className="text-[11px] text-muted-foreground">
-              {state.horasTallerMaestro}h taller + {state.horasInstalacionTerreno}h montaje
+              {calc.hrsTaller}h taller + {calc.hrsTerreno}h montaje · {calc.unidades} unid.
             </p>
           </CardContent>
         </Card>
@@ -413,7 +419,7 @@ export function MaestranzaTallerModule({ state, onChange }: Props) {
                         }))
                       }
                       className="h-8 text-xs font-mono bg-white"
-                      title="Consumo neto m² o ml"
+                      title="Consumo neto m² o ml por unidad"
                     />
                   </div>
                   <div className="lg:col-span-1">
@@ -475,10 +481,11 @@ export function MaestranzaTallerModule({ state, onChange }: Props) {
 
             <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 pt-3 border-t border-slate-200/75">
               <div className="space-y-1">
-                <Label className="text-xs">HH Taller Planta</Label>
+                <Label className="text-xs">HH Taller Planta (/un.)</Label>
                 <ChileanNumberInput
                   value={state.horasTallerMaestro}
                   min={0}
+                  decimals={1}
                   onValueChange={(v) => onChange({ horasTallerMaestro: v ?? 0 })}
                   className="h-8 font-mono text-xs"
                 />
@@ -493,10 +500,11 @@ export function MaestranzaTallerModule({ state, onChange }: Props) {
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs">HH Instalación Terreno</Label>
+                <Label className="text-xs">HH Instalación Terreno (/un.)</Label>
                 <ChileanNumberInput
                   value={state.horasInstalacionTerreno}
                   min={0}
+                  decimals={1}
                   onValueChange={(v) => onChange({ horasInstalacionTerreno: v ?? 0 })}
                   className="h-8 font-mono text-xs"
                 />
@@ -511,7 +519,7 @@ export function MaestranzaTallerModule({ state, onChange }: Props) {
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs">Pintura Horno (m²)</Label>
+                <Label className="text-xs">Pintura Horno (m²/un.)</Label>
                 <ChileanNumberInput
                   value={state.superficiePinturaHornoM2}
                   min={0}

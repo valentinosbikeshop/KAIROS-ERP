@@ -16,6 +16,8 @@ import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { MasterCost, HonorariosRetentionPolicy } from '@/types'
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config'
+import { useUser } from '@/hooks/use-user'
+import { can } from '@/lib/rbac'
 import { useFxRates } from '@/hooks/use-fx-rates'
 import { createClient } from '@/lib/supabase/client'
 import {
@@ -50,7 +52,10 @@ export function CostFormDialog({
   editingCost,
   onSuccess,
 }: CostFormDialogProps) {
-  const { organization, industry } = useWorkspaceConfig()
+  const { profile } = useUser()
+  const { organization, industry, entitlements } = useWorkspaceConfig()
+  const canViewCostsMargins = can(profile, 'view_costs_margins', entitlements)
+  const canEditCatalog = can(profile, 'edit_catalog', entitlements)
   const orgPolicy: HonorariosRetentionPolicy =
     organization?.bank_info?.__saas_config?.honorarios_retention_policy || 'contractor'
   const [retentionPolicy, setRetentionPolicy] = useState<HonorariosRetentionPolicy>(orgPolicy)
@@ -312,17 +317,39 @@ export function CostFormDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!canEditCatalog) {
+      alert('Su rol actual no tiene permisos para editar el catálogo.')
+      return
+    }
     setLoading(true)
 
     const supabase = createClient()
-    const fin = calculateFinancials(costo, ganancia, tipoDocCosto, aplicaIvaVenta, false)
+    const effectiveCosto = canViewCostsMargins
+      ? costo
+      : editingCost
+      ? Math.max(0, Math.round(Number(editingCost.costo) || 0))
+      : 0
+    const restrictedFin = canViewCostsMargins
+      ? null
+      : calculateGananciaFromTotal(
+          effectiveCosto,
+          Math.max(0, Math.round(totalInput ?? 0)),
+          tipoDocCosto,
+          aplicaIvaVenta,
+          false
+        )
+    const effectiveGanancia = restrictedFin ? restrictedFin.ganancia : ganancia
+    const fin =
+      restrictedFin ||
+      calculateFinancials(effectiveCosto, effectiveGanancia, tipoDocCosto, aplicaIvaVenta, false)
 
     const payload = {
+      ...(!editingCost && organization?.id ? { organization_id: organization.id } : {}),
       servicio: servicio.trim(),
       tiempo_detalle: serializedMeta,
       tipo_evento: tipoEvento,
-      costo,
-      ganancia,
+      costo: effectiveCosto,
+      ganancia: effectiveGanancia,
       valor_neto: fin.valorNeto,
       valor_total: fin.valorTotal,
       tipo_doc_costo: tipoDocCosto,
@@ -362,7 +389,9 @@ export function CostFormDialog({
             {editingCost ? 'Editar Servicio o Personal' : 'Nuevo Servicio, Tarifa o Personal'}
           </DialogTitle>
           <DialogDescription>
-            Configura el costo real, dotación de personal si aplica y tratamiento tributario (IVA Crédito y Débito).
+            {canViewCostsMargins
+              ? 'Configura el costo real, dotación de personal si aplica y tratamiento tributario (IVA Crédito y Débito).'
+              : 'Configura el nombre, categoría, detalle operativo y precio de venta al cliente.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -430,11 +459,13 @@ export function CostFormDialog({
                   <Users className="h-3.5 w-3.5 text-indigo-600" />
                   Calculadora de Contratación de Personal
                 </span>
-                <span className="text-[11px] font-medium text-indigo-700">
-                  Total equipo: {formatCLP(costo)}
-                </span>
+                {canViewCostsMargins && (
+                  <span className="text-[11px] font-medium text-indigo-700">
+                    Total equipo: {formatCLP(costo)}
+                  </span>
+                )}
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className={`grid grid-cols-2 ${canViewCostsMargins ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2.5`}>
                 <div className="grid gap-1">
                   <Label htmlFor="staffCount" className="text-[11px]">N° Personas</Label>
                   <ChileanNumberInput
@@ -446,17 +477,19 @@ export function CostFormDialog({
                     className="h-8 text-xs bg-background"
                   />
                 </div>
-                <div className="grid gap-1">
-                  <Label htmlFor="costPerPerson" className="text-[11px]">Costo c/u ($)</Label>
-                  <ChileanNumberInput
-                    id="costPerPerson"
-                    decimals={0}
-                    min={0}
-                    value={costPerPerson}
-                    onValueChange={handleCostPerPersonChange}
-                    className="h-8 text-xs bg-background"
-                  />
-                </div>
+                {canViewCostsMargins && (
+                  <div className="grid gap-1">
+                    <Label htmlFor="costPerPerson" className="text-[11px]">Costo c/u ($)</Label>
+                    <ChileanNumberInput
+                      id="costPerPerson"
+                      decimals={0}
+                      min={0}
+                      value={costPerPerson}
+                      onValueChange={handleCostPerPersonChange}
+                      className="h-8 text-xs bg-background"
+                    />
+                  </div>
+                )}
                 <div className="grid gap-1">
                   <Label htmlFor="staffHours" className="text-[11px]">Jornada / Horas</Label>
                   <Input
@@ -481,7 +514,7 @@ export function CostFormDialog({
                   />
                 </div>
               </div>
-              {staffModality === 'honorarios' && (
+              {canViewCostsMargins && staffModality === 'honorarios' && (
                 <div className="rounded-lg bg-white/80 border border-indigo-100 p-2.5 space-y-2 text-[11px] text-indigo-950">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold flex items-center gap-1.5">
@@ -536,7 +569,8 @@ export function CostFormDialog({
           </div>
 
           {/* 3. Régimen Tributario (IVA Crédito y Débito) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className={`grid grid-cols-1 ${canViewCostsMargins ? 'sm:grid-cols-2' : ''} gap-3`}>
+            {canViewCostsMargins && (
             <div className="rounded-xl border border-border/70 bg-muted/20 p-3 space-y-2">
               <Label className="text-xs font-semibold flex items-center gap-1.5 text-foreground">
                 <Receipt className="h-3.5 w-3.5 text-blue-600" />
@@ -575,6 +609,7 @@ export function CostFormDialog({
                 </button>
               </div>
             </div>
+            )}
 
             <div className="rounded-xl border border-border/70 bg-muted/20 p-3 space-y-2">
               <Label className="text-xs font-semibold flex items-center gap-1.5 text-foreground">
@@ -617,56 +652,79 @@ export function CostFormDialog({
           </div>
 
           {/* 4. Valores Económicos Bidireccionales */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="grid gap-1.5">
-              <Label htmlFor="costo" className="text-xs">Costo Compra ($)</Label>
-              <ChileanNumberInput
-                id="costo"
-                decimals={0}
-                min={0}
-                value={costoInput}
-                onValueChange={handleCostoTotalChange}
-                required
-              />
+          {canViewCostsMargins ? (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid gap-1.5">
+                <Label htmlFor="costo" className="text-xs">Costo Compra ($)</Label>
+                <ChileanNumberInput
+                  id="costo"
+                  decimals={0}
+                  min={0}
+                  value={costoInput}
+                  onValueChange={handleCostoTotalChange}
+                  required
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="ganancia" className="text-xs">Ganancia Neta ($)</Label>
+                <ChileanNumberInput
+                  id="ganancia"
+                  decimals={0}
+                  allowNegative
+                  value={gananciaInput}
+                  onValueChange={handleGananciaChange}
+                  required
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="margen" className="text-xs">Markup s/ Costo (%)</Label>
+                <ChileanNumberInput
+                  id="margen"
+                  decimals={1}
+                  step={0.1}
+                  min={0}
+                  value={margenInput}
+                  onValueChange={handleMarginChange}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="valor_total" className="text-xs">Total Cliente ($)</Label>
+                <ChileanNumberInput
+                  id="valor_total"
+                  decimals={0}
+                  min={0}
+                  value={totalInput}
+                  onValueChange={handleValorTotalChange}
+                />
+                <span className="text-[10px] text-muted-foreground font-mono tabular-nums">
+                  {formatMoney(breakdown.valorTotalVenta, 'UF', currencyRates)} · {formatMoney(breakdown.valorTotalVenta, 'USD', currencyRates)}
+                </span>
+              </div>
             </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="ganancia" className="text-xs">Ganancia Neta ($)</Label>
-              <ChileanNumberInput
-                id="ganancia"
-                decimals={0}
-                allowNegative
-                value={gananciaInput}
-                onValueChange={handleGananciaChange}
-                required
-              />
+          ) : (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+                Por política de permisos de su rol, los campos de costo de compra, ganancia neta y margen interno están ocultos.
+              </div>
+              <div className="grid gap-1.5 max-w-xs">
+                <Label htmlFor="valor_total" className="text-xs">Total Cliente ($)</Label>
+                <ChileanNumberInput
+                  id="valor_total"
+                  decimals={0}
+                  min={0}
+                  value={totalInput}
+                  onValueChange={handleValorTotalChange}
+                  required
+                />
+                <span className="text-[10px] text-muted-foreground font-mono tabular-nums">
+                  {formatMoney(totalInput ?? 0, 'UF', currencyRates)} · {formatMoney(totalInput ?? 0, 'USD', currencyRates)}
+                </span>
+              </div>
             </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="margen" className="text-xs">Markup s/ Costo (%)</Label>
-              <ChileanNumberInput
-                id="margen"
-                decimals={1}
-                step={0.1}
-                min={0}
-                value={margenInput}
-                onValueChange={handleMarginChange}
-              />
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="valor_total" className="text-xs">Total Cliente ($)</Label>
-              <ChileanNumberInput
-                id="valor_total"
-                decimals={0}
-                min={0}
-                value={totalInput}
-                onValueChange={handleValorTotalChange}
-              />
-              <span className="text-[10px] text-muted-foreground font-mono tabular-nums">
-                {formatMoney(breakdown.valorTotalVenta, 'UF', currencyRates)} · {formatMoney(breakdown.valorTotalVenta, 'USD', currencyRates)}
-              </span>
-            </div>
-          </div>
+          )}
 
           {/* 5. Resumen Tributario F29 en vivo */}
+          {canViewCostsMargins && (
           <div className="rounded-xl border border-border/80 bg-slate-50/80 p-3">
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-2">
               Simulación Tributaria SII (F29) por Unidad
@@ -712,6 +770,7 @@ export function CostFormDialog({
               </div>
             </div>
           </div>
+          )}
         </div>
 
         <DialogFooter>

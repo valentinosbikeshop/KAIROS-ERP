@@ -12,6 +12,8 @@ import {
   countProjectsForQuota,
   requiredPlanForModule,
 } from '@/lib/plan-guards';
+import { can } from '@/lib/rbac';
+import { Badge } from '@/components/ui/badge';
 import { FeatureLockCard } from '@/components/billing/feature-gate';
 import { EventCard } from '@/components/events/event-card';
 import { Input } from '@/components/ui/input';
@@ -20,8 +22,9 @@ import { Select } from '@/components/ui/select';
 import { Event } from '@/types';
 
 export default function EventsPage() {
-  const { terms, industry, entitlements, plans, isDuoExempt, isDemo, organization } =
+  const { terms, industry, entitlements, plans, isDuoExempt, isDemo, organization, profile } =
     useWorkspaceConfig();
+  const canCreateOrEditQuotes = isDuoExempt || can(profile, 'create_edit_quotes', entitlements);
   const [events, setEvents] = useState<Event[]>([]);
   const [allEventsForQuota, setAllEventsForQuota] = useState<
     Array<{ id: string; status: string; created_at: string; deleted_at: string | null }>
@@ -102,6 +105,7 @@ export default function EventsPage() {
     e.preventDefault();
     e.stopPropagation();
     setErrorMsg(null);
+    if (!canCreateOrEditQuotes) return;
 
     if (!canDuplicate) {
       setErrorMsg(
@@ -255,6 +259,7 @@ export default function EventsPage() {
   const handleDeleteToTrash = async (id: string, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (!canCreateOrEditQuotes) return;
 
     const targetEvent = events.find((ev) => ev.id === id);
     if (targetEvent?.is_demo_base) {
@@ -317,44 +322,52 @@ export default function EventsPage() {
             Gestión de {terms.projectPlural.toLowerCase()} y planificación financiera
           </p>
         </div>
-        <div className="flex gap-2" data-tour-id="events-new-btn">
-          <Link href="/events/trash">
-            <Button variant="outline" className="text-red-600 border-red-200 hover:bg-red-50">
-              <Trash2 className="mr-2 h-4 w-4" /> Papelera
-            </Button>
-          </Link>
-          {reachedProjectLimit ? (
-            isDemo ? (
-              <Button
-                type="button"
-                onClick={() =>
-                  switchLocalDemoPlan(
-                    (projectGuard.requiredPlan === 'essential' ||
-                    projectGuard.requiredPlan === 'growth' ||
-                    projectGuard.requiredPlan === 'scale'
-                      ? projectGuard.requiredPlan
-                      : 'essential') as DemoPlanTier
-                  )
-                }
-                className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold"
-              >
-                Probar en {requiredUpgradePlanName} ({projectGuard.current}/{projectGuard.limit ?? '∞'})
-              </Button>
-            ) : (
-              <Link href="/billing">
-                <Button className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold">
-                  {entitlements.isExpiredLock
-                    ? 'Reactivar Plan'
-                    : `Ampliar Cupo (${projectGuard.current}/${projectGuard.limit ?? '∞'})`}
+        <div className="flex gap-2 items-center" data-tour-id="events-new-btn">
+          {!canCreateOrEditQuotes ? (
+            <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-200">
+              Modo solo lectura ({profile?.role || 'lectura'})
+            </Badge>
+          ) : (
+            <>
+              <Link href="/events/trash">
+                <Button variant="outline" className="text-red-600 border-red-200 hover:bg-red-50">
+                  <Trash2 className="mr-2 h-4 w-4" /> Papelera
                 </Button>
               </Link>
-            )
-          ) : (
-            <Link href="/events/new">
-              <Button className="tactile-press">
-                <Plus className="mr-2 h-4 w-4" /> {terms.newProjectCta}
-              </Button>
-            </Link>
+              {reachedProjectLimit ? (
+                isDemo ? (
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      switchLocalDemoPlan(
+                        (projectGuard.requiredPlan === 'essential' ||
+                        projectGuard.requiredPlan === 'growth' ||
+                        projectGuard.requiredPlan === 'scale'
+                          ? projectGuard.requiredPlan
+                          : 'essential') as DemoPlanTier
+                      )
+                    }
+                    className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold"
+                  >
+                    Probar en {requiredUpgradePlanName} ({projectGuard.current}/{projectGuard.limit ?? '∞'})
+                  </Button>
+                ) : (
+                  <Link href="/billing">
+                    <Button className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-semibold">
+                      {entitlements.isExpiredLock
+                        ? 'Reactivar Plan'
+                        : `Ampliar Cupo (${projectGuard.current}/${projectGuard.limit ?? '∞'})`}
+                    </Button>
+                  </Link>
+                )
+              ) : (
+                <Link href="/events/new">
+                  <Button className="tactile-press">
+                    <Plus className="mr-2 h-4 w-4" /> {terms.newProjectCta}
+                  </Button>
+                </Link>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -456,10 +469,10 @@ export default function EventsPage() {
             <EventCard
               key={event.id}
               event={event}
-              onDelete={handleDeleteToTrash}
-              onDuplicate={handleDuplicate}
+              onDelete={canCreateOrEditQuotes ? handleDeleteToTrash : undefined}
+              onDuplicate={canCreateOrEditQuotes ? handleDuplicate : undefined}
               duplicating={duplicatingId === event.id}
-              canDuplicate={canDuplicate}
+              canDuplicate={canCreateOrEditQuotes && canDuplicate}
               projectSingular={terms.projectSingular}
               isDemo={isDemo}
             />

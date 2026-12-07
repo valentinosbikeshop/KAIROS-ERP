@@ -23,7 +23,12 @@ function isMissingSchemaColumnError(err: any): boolean {
     msg.includes('hide_figura_branding') ||
     msg.includes('white_label_footer') ||
     msg.includes('secondary_accounts') ||
-    msg.includes('tax_regime')
+    msg.includes('tax_regime') ||
+    msg.includes('tiempo_detalle') ||
+    msg.includes('es_exento') ||
+    msg.includes('is_pass_through') ||
+    msg.includes('es_reembolsable') ||
+    msg.includes('currency')
   );
 }
 
@@ -109,7 +114,7 @@ export async function GET(
       );
     }
 
-    const [orgRes, { data: itemsData }, { plans, addons }] = await Promise.all([
+    const [orgRes, itemsRes, { plans, addons }] = await Promise.all([
       (async () => {
         const primary = await admin
           .from('organizations')
@@ -132,7 +137,7 @@ export async function GET(
       admin
         .from('event_items')
         .select(
-          'id, servicio, detalle, tipo_evento, cantidad, costo, ganancia, valor_neto, iva, valor_total, tipo_doc_costo, iva_incluido, es_insumo, es_exento, es_exento_compra, is_pass_through, es_reembolsable, tiempo_detalle, currency'
+          'id, servicio, detalle, tipo_evento, cantidad, costo, ganancia, valor_neto, iva, valor_total, tipo_doc_costo, iva_incluido, es_insumo, es_exento, es_exento_compra, is_pass_through, es_reembolsable, currency'
         )
         .eq('event_id', event.id!)
         .eq('approved', true)
@@ -140,6 +145,26 @@ export async function GET(
         .order('created_at', { ascending: true }),
       fetchPlansAndAddonsServer(),
     ]);
+
+    let itemsData = itemsRes.data as Partial<EventItem>[] | null;
+    let itemsErr = itemsRes.error;
+    if (itemsErr && isMissingSchemaColumnError(itemsErr)) {
+      const retryItems = await admin
+        .from('event_items')
+        .select(
+          'id, servicio, detalle, tipo_evento, cantidad, costo, ganancia, valor_neto, iva, valor_total, tipo_doc_costo, iva_incluido, es_insumo'
+        )
+        .eq('event_id', event.id!)
+        .eq('approved', true)
+        .is('parent_id', null)
+        .order('created_at', { ascending: true });
+      itemsData = retryItems.data as Partial<EventItem>[] | null;
+      itemsErr = retryItems.error;
+    }
+    if (itemsErr) {
+      console.error('Error querying public quote event_items:', itemsErr);
+      throw itemsErr;
+    }
 
     const rawOrg = orgRes.data as Organization | null;
     const org = hydrateOrganizationSaas(rawOrg);

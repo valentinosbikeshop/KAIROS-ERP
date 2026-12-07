@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import { createRequire } from 'node:module';
-
-const require = createRequire(import.meta.url);
-const pdfParse = require('pdf-parse');
-const XLSX = require('xlsx');
+import { extractText, getDocumentProxy } from 'unpdf';
+import { strFromU8, unzipSync } from 'fflate';
 
 export async function downloadToBuffer(download) {
   const filePath = await download.path();
@@ -75,7 +72,7 @@ function extractDrawnImagesFromPdf(rawLatin1) {
 }
 
 /**
- * Parses a downloaded PDF buffer using pdf-parse AND inspects raw PDF objects
+ * Parses a downloaded PDF buffer using unpdf AND inspects raw PDF objects
  * and page content stream CTM matrices for embedded/drawn images.
  */
 export async function inspectDownloadedPdf(downloadOrBuffer) {
@@ -90,7 +87,22 @@ export async function inspectDownloadedPdf(downloadOrBuffer) {
     'Downloaded file does not start with %PDF- signature'
   );
 
-  const parsed = await pdfParse(buffer);
+  const bytes = new Uint8Array(buffer);
+  const pdf = await getDocumentProxy(bytes);
+  let numPages = 1;
+  let text = '';
+  try {
+    numPages = pdf.numPages || 1;
+    const extracted = await extractText(pdf, { mergePages: true });
+    text = Array.isArray(extracted.text)
+      ? extracted.text.join('\n')
+      : String(extracted.text || '');
+  } finally {
+    if (typeof pdf?.destroy === 'function') {
+      await pdf.destroy().catch(() => {});
+    }
+  }
+
   const rawLatin1 = buffer.toString('latin1');
 
   const imageMatches = [...rawLatin1.matchAll(/\/Subtype\s*\/Image[\s\S]{0,220}?\/Width\s+(\d+)[\s\S]{0,120}?\/Height\s+(\d+)/g)];
@@ -107,8 +119,8 @@ export async function inspectDownloadedPdf(downloadOrBuffer) {
 
   return {
     buffer,
-    numPages: parsed.numpages || 1,
-    text: parsed.text || '',
+    numPages,
+    text,
     hasImageXObject,
     images,
     drawnImages,
@@ -168,8 +180,98 @@ export function assertPdfHasBankDetails(pdfInfo, bankMarkers = []) {
   }
 }
 
+function decodeXmlEntities(text) {
+  return String(text || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    });
+}
+
+function columnLettersToIndex(letters) {
+  let idx = 0;
+  for (let i = 0; i < letters.length; i++) {
+    idx = idx * 26 + (letters.charCodeAt(i) - 64);
+  }
+  return Math.max(0, idx - 1);
+}
+
+function parseSharedStringsXml(xml) {
+  const strings = [];
+  const siRegex = /<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g;
+  let m;
+  while ((m = siRegex.exec(xml)) !== null) {
+    const inner = m[1];
+    const tRegex = /<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g;
+    let combined = '';
+    let tm;
+    while ((tm = tRegex.exec(inner)) !== null) {
+      combined += decodeXmlEntities(tm[1]);
+    }
+    strings.push(combined);
+  }
+  return strings;
+}
+
+function parseWorksheetXmlRows(xml, sharedStrings) {
+  const matrix = [];
+  const rowRegex = /<row\b[^>]*>([\s\S]*?)<\/row>/g;
+  let rm;
+  while ((rm = rowRegex.exec(xml)) !== null) {
+    const rowContent = rm[1];
+    const rowCells = [];
+    const cellRegex = /<c\b([^>]*)>([\s\S]*?)<\/c>/g;
+    let cm;
+    while ((cm = cellRegex.exec(rowContent)) !== null) {
+      const attrs = cm[1];
+      const body = cm[2];
+      const refMatch = attrs.match(/\br="([A-Z]+)\d+"/i);
+      const colIdx = refMatch ? columnLettersToIndex(refMatch[1].toUpperCase()) : rowCells.length;
+      const typeMatch = attrs.match(/\bt="([^"]+)"/);
+      const cellType = typeMatch ? typeMatch[1] : '';
+
+      let value = '';
+      if (cellType === 'inlineStr') {
+        const tMatch = body.match(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/);
+        value = tMatch ? decodeXmlEntities(tMatch[1]) : '';
+      } else {
+        const vMatch = body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/);
+        const rawV = vMatch ? decodeXmlEntities(vMatch[1]) : '';
+        if (cellType === 's') {
+          const idx = Number(rawV);
+          value = Number.isInteger(idx) && idx >= 0 && idx < sharedStrings.length ? sharedStrings[idx] : '';
+        } else if (cellType === 'b') {
+          value = rawV === '1';
+        } else if (cellType === 'str' || cellType === 'e') {
+          value = rawV;
+        } else if (rawV !== '' && !Number.isNaN(Number(rawV))) {
+          value = Number(rawV);
+        } else {
+          value = rawV;
+        }
+      }
+
+      while (rowCells.length <= colIdx) rowCells.push('');
+      rowCells[colIdx] = value;
+    }
+    if (rowCells.some((c) => c !== '')) {
+      matrix.push(rowCells);
+    }
+  }
+  return matrix;
+}
+
 /**
- * Parses a downloaded Excel (.xlsx) file via xlsx and exposes sheet names + AOA rows.
+ * Parses a downloaded Excel (.xlsx) file via fflate OOXML and exposes sheet names + AOA rows.
  */
 export async function inspectDownloadedXlsx(downloadOrBuffer) {
   const buffer = Buffer.isBuffer(downloadOrBuffer)
@@ -177,20 +279,60 @@ export async function inspectDownloadedXlsx(downloadOrBuffer) {
     : await downloadToBuffer(downloadOrBuffer);
 
   assert.ok(buffer.length > 100, `Downloaded XLSX is too small (${buffer.length} bytes)`);
-  const wb = XLSX.read(buffer, { type: 'buffer' });
-  assert.ok(wb.SheetNames.length > 0, 'XLSX workbook contains 0 sheets');
+  const files = unzipSync(new Uint8Array(buffer));
+  const sharedStringsXml = files['xl/sharedStrings.xml']
+    ? strFromU8(files['xl/sharedStrings.xml'])
+    : '';
+  const sharedStrings = sharedStringsXml ? parseSharedStringsXml(sharedStringsXml) : [];
+  const workbookXml = files['xl/workbook.xml'] ? strFromU8(files['xl/workbook.xml']) : '';
+  const relsXml = files['xl/_rels/workbook.xml.rels']
+    ? strFromU8(files['xl/_rels/workbook.xml.rels'])
+    : '';
 
+  const relTargetById = new Map();
+  const relRegex = /<Relationship\b[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"[^>]*\/?>/g;
+  let relM;
+  while ((relM = relRegex.exec(relsXml)) !== null) {
+    const target = relM[2].replace(/^\/+/, '');
+    relTargetById.set(relM[1], target.startsWith('xl/') ? target : `xl/${target}`);
+  }
+
+  const sheetEntries = [];
+  const sheetRegex = /<sheet\b([^>]*)\/?>/g;
+  let sm;
+  while ((sm = sheetRegex.exec(workbookXml)) !== null) {
+    const attrs = sm[1];
+    const nameMatch = attrs.match(/\bname="([^"]+)"/);
+    const rIdMatch = attrs.match(/\br:id="([^"]+)"/);
+    const name = nameMatch ? decodeXmlEntities(nameMatch[1]) : `Hoja ${sheetEntries.length + 1}`;
+    const targetPath = rIdMatch ? relTargetById.get(rIdMatch[1]) : undefined;
+    if (targetPath && files[targetPath]) {
+      sheetEntries.push({ name, path: targetPath });
+    }
+  }
+
+  if (sheetEntries.length === 0) {
+    Object.keys(files)
+      .filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k))
+      .sort()
+      .forEach((p, idx) => sheetEntries.push({ name: `Hoja ${idx + 1}`, path: p }));
+  }
+
+  assert.ok(sheetEntries.length > 0, 'XLSX workbook contains 0 sheets');
+
+  const sheetNames = [];
   const sheets = {};
   const allRows = [];
-  for (const name of wb.SheetNames) {
-    const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '' });
-    sheets[name] = rows;
+  for (const entry of sheetEntries) {
+    const rows = parseWorksheetXmlRows(strFromU8(files[entry.path]), sharedStrings);
+    sheetNames.push(entry.name);
+    sheets[entry.name] = rows;
     allRows.push(...rows);
   }
 
   return {
     buffer,
-    sheetNames: wb.SheetNames,
+    sheetNames,
     sheets,
     allRows,
     flatText: allRows.map((r) => r.join(' | ')).join('\n'),

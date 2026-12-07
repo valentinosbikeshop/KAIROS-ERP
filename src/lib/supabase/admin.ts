@@ -5,6 +5,7 @@ import { DEMO_USER_EMAIL, FIGURA_HQ_ORG_SLUG, SUPER_ADMIN_EMAIL } from '@/lib/co
 import { EMAIL_MFA_COOKIE_NAME, verifyEmailMfaCookie } from '@/lib/mfa-email-token';
 import { DEFAULT_PLANS } from '@/lib/entitlements';
 import { getNextSantiagoMonthStartIso } from '@/lib/santiago-date';
+import type { LogAuditInput } from '@/lib/audit';
 import type {
   Database,
   IndustryType,
@@ -12,6 +13,12 @@ import type {
   Profile,
   SubscriptionTier,
 } from '@/types/database';
+
+if (typeof window !== 'undefined' && typeof process?.versions?.node === 'undefined') {
+  throw new Error(
+    'SECURITY: src/lib/supabase/admin.ts es estrictamente server-only y no puede ejecutarse en el navegador.'
+  );
+}
 
 const VALID_DEMO_INDUSTRIES = new Set<IndustryType>([
   'eventos_banqueteria',
@@ -349,15 +356,23 @@ export async function getAuthenticatedContext(
       organization &&
       !organization.is_demo &&
       Boolean(
-        organization?.require_mfa ??
-          (organization?.bank_info as any)?.__saas_config?.require_mfa
+        organization?.require_mfa !== undefined
+          ? organization.require_mfa
+          : (organization?.bank_info as any)?.__saas_config?.require_mfa
       );
+    const orgOnboardingCompleted =
+      organization?.onboarding_completed !== undefined
+        ? Boolean(organization.onboarding_completed)
+        : Boolean((organization?.bank_info as any)?.__saas_config?.onboarding_completed);
+    const isAllowedBeforeMfaEnrollment =
+      req.nextUrl.pathname.startsWith('/api/onboarding/') ||
+      (req.nextUrl.pathname === '/api/billing/checkout' && !orgOnboardingCompleted);
 
     if (
       orgRequiresMfa &&
       profile?.status === 'active' &&
       !hasVerifiedMfa &&
-      !req.nextUrl.pathname.startsWith('/api/onboarding/')
+      !isAllowedBeforeMfaEnrollment
     ) {
       return null;
     }
@@ -376,3 +391,54 @@ export async function getAuthenticatedContext(
     return null;
   }
 }
+
+const SERVER_AUDIT_WRITER_SYMBOL = Symbol.for('figura.serverAuditWriter');
+
+/**
+ * Inserta un registro de auditoría desde servidor utilizando service_role.
+ * Se registra automáticamente vía Symbol global para que src/lib/audit.ts
+ * jamás importe src/lib/supabase/admin.ts ni lo arrastre al bundle cliente.
+ */
+export async function writeServerAuditLog(
+  payload: LogAuditInput
+): Promise<{ ok: boolean; id?: string }> {
+  if (!payload.organizationId) {
+    return { ok: false };
+  }
+
+  try {
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from('audit_logs')
+      .insert({
+        organization_id: payload.organizationId,
+        actor_id: payload.actor?.id ?? null,
+        actor_email: payload.actor?.email ?? null,
+        actor_role: payload.actor?.role ?? null,
+        action: payload.action,
+        entity_type: payload.entityType,
+        entity_id: payload.entityId ?? null,
+        entity_label: payload.entityLabel ?? null,
+        before_data: payload.before ?? null,
+        after_data: payload.after ?? null,
+        metadata: payload.metadata ?? null,
+        ip_address: payload.ipAddress ?? null,
+      })
+      .select('id')
+      .single();
+
+    if (error) {
+      if (error.code !== '42P01' && error.code !== 'PGRST205') {
+        console.warn('[audit] No se pudo insertar audit_log:', error.message);
+      }
+      return { ok: false };
+    }
+
+    return { ok: true, id: data?.id };
+  } catch (err) {
+    console.warn('[audit] Error registrando auditoría server-side:', err);
+    return { ok: false };
+  }
+}
+
+(globalThis as Record<PropertyKey, unknown>)[SERVER_AUDIT_WRITER_SYMBOL] = writeServerAuditLog;

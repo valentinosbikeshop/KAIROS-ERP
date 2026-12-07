@@ -169,13 +169,6 @@ ${budgetContext}`;
       });
     }
 
-    const lastUserText =
-      [...formattedMessages].reverse().find((m) => m.role === 'user')?.parts[0]?.text || '';
-    const isDeepAudit =
-      /exhaustiv|auditor|f29|iva|rentabilidad|margen|omisi|critica|completo|compar/i.test(
-        lastUserText
-      ) || Boolean(filesText && String(filesText).trim().length > 200);
-
     if (filesText && String(filesText).trim()) {
       const lastUserMsg = [...formattedMessages].reverse().find((m) => m.role === 'user');
       if (lastUserMsg) {
@@ -194,9 +187,8 @@ ${budgetContext}`;
         contents: formattedMessages,
         thinkingLevelOverride: guard.isDemoMode
           ? ThinkingLevel.MINIMAL
-          : isDeepAudit
-          ? ThinkingLevel.MEDIUM
           : ThinkingLevel.LOW,
+        maxOutputTokensOverride: guard.isDemoMode ? undefined : 2048,
       });
 
       await guard.consumeCredit();

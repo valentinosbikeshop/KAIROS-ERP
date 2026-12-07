@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { HonorariosRetentionPolicy, MasterCost } from '@/types';
 import { createClient } from '@/lib/supabase/client';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
+import { useUser } from '@/hooks/use-user';
+import { can } from '@/lib/rbac';
 import { DUO_ORG_SLUG } from '@/lib/constants';
 import { formatCLP, formatPercentage, calculateFinancials } from '@/lib/utils';
 import {
@@ -219,7 +221,10 @@ export function StrategicPricingDialog({
   currentCosts,
   onSuccess,
 }: StrategicPricingDialogProps) {
-  const { organization, industry } = useWorkspaceConfig();
+  const { profile } = useUser();
+  const { organization, industry, entitlements } = useWorkspaceConfig();
+  const canViewCostsMargins = can(profile, 'view_costs_margins', entitlements);
+  const canEditCatalog = can(profile, 'edit_catalog', entitlements);
   const isDuoOrg = organization?.slug === DUO_ORG_SLUG;
   const orgPolicy: HonorariosRetentionPolicy =
     organization?.bank_info?.__saas_config?.honorarios_retention_policy || 'contractor';
@@ -232,14 +237,17 @@ export function StrategicPricingDialog({
   const [searchTerm, setSearchTerm] = useState('');
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !canViewCostsMargins) {
+      setProposals([]);
+      return;
+    }
     setPolicy(orgPolicy);
     setTargetMarginInput(industry.targetMarginPct);
     setCostDeltaPct(0);
     setProposals(
       currentCosts.map((c) => buildProposalRow(c, orgPolicy, industry.targetMarginPct, isDuoOrg))
     );
-  }, [open, currentCosts, orgPolicy, industry.targetMarginPct, isDuoOrg]);
+  }, [open, currentCosts, orgPolicy, industry.targetMarginPct, isDuoOrg, canViewCostsMargins]);
 
   const recalibrateAll = (nextPolicy: HonorariosRetentionPolicy, nextMarginPct: number, deltaPct: number) => {
     const factor = 1 + deltaPct / 100;
@@ -348,6 +356,7 @@ export function StrategicPricingDialog({
   };
 
   const handleSaveDefinitive = async () => {
+    if (!canViewCostsMargins || !canEditCatalog) return;
     const selectedItems = proposals.filter((p) => p.selected);
     if (selectedItems.length === 0) {
       alert('Debe seleccionar al menos un ítem para actualizar.');
@@ -427,6 +436,24 @@ export function StrategicPricingDialog({
   const totalRetencionSii = proposals
     .filter((p) => p.selected && currIsBoleta(p))
     .reduce((acc, curr) => acc + curr.retencionSII, 0);
+
+  if (!canViewCostsMargins) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange} className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Acceso restringido por rol</DialogTitle>
+          <DialogDescription>
+            Su rol actual no tiene permisos para visualizar costos internos ni ejecutar ajustes masivos de tarifas y márgenes.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Cerrar
+          </Button>
+        </DialogFooter>
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog

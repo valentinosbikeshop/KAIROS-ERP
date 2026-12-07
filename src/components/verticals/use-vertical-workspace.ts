@@ -2,16 +2,23 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { useUser } from '@/hooks/use-user';
+import { DEFAULT_ADDONS, DEFAULT_PLANS, resolveOrgEntitlements } from '@/lib/entitlements';
+import { can } from '@/lib/rbac';
 import {
   getDefaultVerticalWorkspaceState,
   getDemoVerticalStorageKey,
   getOrgVerticalStorageKey,
   readHydratedVerticalState,
+  readVerticalWorkspaceRow,
   type VerticalWorkspaceMap,
+  type VerticalWorkspaceTableRow,
 } from '@/lib/vertical-modules';
 import type { IndustryType, Organization } from '@/types/database';
 
 export type WorkspaceSyncStatus = 'idle' | 'saving' | 'saved' | 'local_only';
+
+const DEMO_LOCAL_ORG_ID = 'd0000000-0000-4000-8000-000000000000';
 
 interface UseVerticalWorkspaceOptions<K extends IndustryType> {
   industryType: K;
@@ -24,6 +31,15 @@ export function useVerticalWorkspace<K extends IndustryType>({
   isDemo,
   organization,
 }: UseVerticalWorkspaceOptions<K>) {
+  const { profile } = useUser();
+  const isReadOnly = Boolean(
+    profile &&
+      !can(
+        profile,
+        'create_edit_quotes',
+        organization ? resolveOrgEntitlements(organization, DEFAULT_PLANS, DEFAULT_ADDONS) : undefined
+      )
+  );
   const orgId = organization?.id || null;
   const [state, setState] = useState<VerticalWorkspaceMap[K]>(() =>
     getDefaultVerticalWorkspaceState(industryType)
@@ -33,6 +49,8 @@ export function useVerticalWorkspace<K extends IndustryType>({
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
 
   const isSelfWritingRef = useRef(false);
+  const hasLocalMutationRef = useRef(false);
+  const verticalWorkspaceRowRef = useRef<VerticalWorkspaceTableRow | null>(null);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestStateRef = useRef<VerticalWorkspaceMap[K]>(state);
   latestStateRef.current = state;
@@ -40,11 +58,14 @@ export function useVerticalWorkspace<K extends IndustryType>({
   const scopeKey = `${isDemo ? 'demo' : orgId || 'anon'}:${industryType}`;
 
   const hydrateFromStorageAndOrg = useCallback(
-    (orgOverride?: Organization | null) => {
+    (orgOverride?: Organization | null, rowOverride?: VerticalWorkspaceTableRow | null) => {
       const targetOrg = orgOverride !== undefined ? orgOverride : organization;
+      const targetRow =
+        rowOverride !== undefined ? rowOverride : verticalWorkspaceRowRef.current;
       const hydrated = readHydratedVerticalState(industryType, {
         isDemo,
         organization: targetOrg,
+        verticalWorkspaceRow: targetRow,
       });
       setState(hydrated);
       setHydratedKey(`${isDemo ? 'demo' : targetOrg?.id || 'anon'}:${industryType}`);
@@ -57,8 +78,34 @@ export function useVerticalWorkspace<K extends IndustryType>({
 
   // Hydrate immediately when scope (demo/org/industry) changes
   useEffect(() => {
-    hydrateFromStorageAndOrg();
-  }, [scopeKey, hydrateFromStorageAndOrg]);
+    hasLocalMutationRef.current = false;
+    verticalWorkspaceRowRef.current = null;
+    hydrateFromStorageAndOrg(organization, null);
+  }, [scopeKey, hydrateFromStorageAndOrg, organization]);
+
+  // Hydrate from normalized vertical_workspaces.state_json table when authenticated
+  useEffect(() => {
+    if (isDemo || !orgId || orgId === DEMO_LOCAL_ORG_ID) return;
+    let active = true;
+    const supabase = createClient();
+
+    void readVerticalWorkspaceRow(supabase, orgId, industryType).then((row) => {
+      if (!active || !row) return;
+      verticalWorkspaceRowRef.current = row;
+      if (hasLocalMutationRef.current) {
+        const currentTs = (latestStateRef.current as { updatedAt?: string })?.updatedAt
+          ? Date.parse(String((latestStateRef.current as { updatedAt?: string }).updatedAt))
+          : 0;
+        const rowTs = row.updated_at ? Date.parse(row.updated_at) : 0;
+        if (currentTs >= rowTs) return;
+      }
+      hydrateFromStorageAndOrg(organization, row);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [isDemo, orgId, industryType, organization, hydrateFromStorageAndOrg]);
 
   // Also pick up fresher remote bank_info.__vertical_workspace if organization arrives async
   useEffect(() => {
@@ -78,9 +125,9 @@ export function useVerticalWorkspace<K extends IndustryType>({
 
   const persistRemote = useCallback(
     async (nextState: VerticalWorkspaceMap[K]) => {
-      if (typeof window === 'undefined') return;
+      if (typeof window === 'undefined' || isReadOnly) return;
       const targetOrgId = organization?.id;
-      if (!targetOrgId) {
+      if (!targetOrgId || (isDemo && targetOrgId === DEMO_LOCAL_ORG_ID)) {
         setSyncStatus('local_only');
         return;
       }
@@ -88,50 +135,68 @@ export function useVerticalWorkspace<K extends IndustryType>({
       isSelfWritingRef.current = true;
       try {
         const supabase = createClient();
-        const { data: freshOrg } = await (supabase.from('organizations') as any)
-          .select('bank_info')
-          .eq('id', targetOrgId)
-          .single();
+        const updatedIso =
+          (nextState as { updatedAt?: string }).updatedAt || new Date().toISOString();
 
-        const baseBank = (
-          freshOrg?.bank_info ||
-          organization?.bank_info ||
-          {}
-        ) as Record<string, unknown>;
-        const prevWorkspaces = (
-          baseBank.__vertical_workspace && typeof baseBank.__vertical_workspace === 'object'
-            ? baseBank.__vertical_workspace
-            : {}
-        ) as Record<string, unknown>;
-
-        const mergedBank = {
-          ...baseBank,
-          __vertical_workspace: {
-            ...prevWorkspaces,
-            [industryType]: nextState,
-          },
-        };
-
-        const { error } = await (supabase.from('organizations') as any)
-          .update({ bank_info: mergedBank })
-          .eq('id', targetOrgId);
-
-        // Sincronización dual con tabla normalizada vertical_workspaces (si la migración 20261207 fue aplicada)
+        // 1. Sincronización principal con tabla normalizada vertical_workspaces (columna state_json)
+        let vwSaved = false;
         try {
-          await (supabase.from('vertical_workspaces') as any).upsert(
+          const { error: vwError } = await (supabase.from('vertical_workspaces') as any).upsert(
             {
               organization_id: targetOrgId,
               industry_type: industryType,
-              state: nextState,
-              updated_at: new Date().toISOString(),
+              state_json: nextState,
+              updated_at: updatedIso,
             },
             { onConflict: 'organization_id,industry_type' }
           );
+          vwSaved = !vwError;
+          if (vwSaved) {
+            verticalWorkspaceRowRef.current = {
+              state_json: nextState,
+              updated_at: updatedIso,
+            };
+          }
         } catch {
-          // fallback silencioso a bank_info.__vertical_workspace
+          vwSaved = false;
         }
 
-        setSyncStatus(error ? 'local_only' : 'saved');
+        // 2. Respaldo / compatibilidad en bank_info.__vertical_workspace (si el rol puede actualizar organizations)
+        let orgSaved = false;
+        try {
+          const { data: freshOrg } = await (supabase.from('organizations') as any)
+            .select('bank_info')
+            .eq('id', targetOrgId)
+            .single();
+
+          const baseBank = (
+            freshOrg?.bank_info ||
+            organization?.bank_info ||
+            {}
+          ) as Record<string, unknown>;
+          const prevWorkspaces = (
+            baseBank.__vertical_workspace && typeof baseBank.__vertical_workspace === 'object'
+              ? baseBank.__vertical_workspace
+              : {}
+          ) as Record<string, unknown>;
+
+          const mergedBank = {
+            ...baseBank,
+            __vertical_workspace: {
+              ...prevWorkspaces,
+              [industryType]: nextState,
+            },
+          };
+
+          const { error: orgErr } = await (supabase.from('organizations') as any)
+            .update({ bank_info: mergedBank })
+            .eq('id', targetOrgId);
+          orgSaved = !orgErr;
+        } catch {
+          orgSaved = false;
+        }
+
+        setSyncStatus(vwSaved || orgSaved ? 'saved' : 'local_only');
       } catch {
         setSyncStatus('local_only');
       } finally {
@@ -140,7 +205,7 @@ export function useVerticalWorkspace<K extends IndustryType>({
         }, 120);
       }
     },
-    [industryType, organization?.id, organization?.bank_info]
+    [industryType, isDemo, isReadOnly, organization?.id, organization?.bank_info]
   );
 
   // React immediately to figura:org-updated and figura:local-db-changed
@@ -194,6 +259,8 @@ export function useVerticalWorkspace<K extends IndustryType>({
         | Partial<VerticalWorkspaceMap[K]>
         | ((prev: VerticalWorkspaceMap[K]) => VerticalWorkspaceMap[K])
     ) => {
+      if (isReadOnly) return;
+      hasLocalMutationRef.current = true;
       setState((prev) => {
         const computed =
           typeof updater === 'function'
@@ -218,10 +285,12 @@ export function useVerticalWorkspace<K extends IndustryType>({
         return stamped;
       });
     },
-    [persistRemote, writeLocalImmediately]
+    [isReadOnly, persistRemote, writeLocalImmediately]
   );
 
   const saveNow = useCallback(async () => {
+    if (isReadOnly) return;
+    hasLocalMutationRef.current = true;
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
@@ -235,9 +304,11 @@ export function useVerticalWorkspace<K extends IndustryType>({
     setLastSavedAt((stamped as { updatedAt?: string }).updatedAt || null);
     setSyncStatus('saving');
     await persistRemote(stamped);
-  }, [persistRemote, writeLocalImmediately]);
+  }, [isReadOnly, persistRemote, writeLocalImmediately]);
 
   const resetToDefaults = useCallback(async () => {
+    if (isReadOnly) return;
+    hasLocalMutationRef.current = true;
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;

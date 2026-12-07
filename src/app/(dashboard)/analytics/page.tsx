@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { useUser } from '@/hooks/use-user';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
@@ -32,15 +33,22 @@ import {
 } from '@/lib/finance-core';
 import { canUseAnalytics } from '@/lib/plan-guards';
 import { can } from '@/lib/rbac';
-import { Loader2, Download, TrendingUp, TrendingDown } from 'lucide-react';
+import { Loader2, Download, TrendingUp, TrendingDown, Lock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 export default function AnalyticsPage() {
   const { profile } = useUser();
-  const { organization, entitlements, terms, industry } = useWorkspaceConfig();
+  const { organization, entitlements, terms, industry, loading: workspaceLoading } =
+    useWorkspaceConfig();
   const [selectedYear, setSelectedYear] = useState(() => String(getSantiagoYear()));
   const [selectedMonth, setSelectedMonth] = useState('0');
   const [loading, setLoading] = useState(true);
+
+  const hasAnalyticsPlan = canUseAnalytics(entitlements);
+  const rbacAnalyticsAllowed = can(profile, 'view_costs_margins', entitlements);
+  const analyticsLockedByRole = !workspaceLoading && hasAnalyticsPlan && !rbacAnalyticsAllowed;
+  const analyticsLocked = !workspaceLoading && (!hasAnalyticsPlan || !rbacAnalyticsAllowed);
 
   const [summary, setSummary] = useState<FinancialSummary>({
     totalIngresosBrutos: 0,
@@ -249,9 +257,14 @@ export default function AnalyticsPage() {
 
     setFilteredEventsRaw(validEvents);
     setLoading(false);
-  }, [selectedYear, selectedMonth, orgTaxRegime, honorariosPolicy, industry.categories]);
+  }, [selectedYear, selectedMonth, organization?.id, orgTaxRegime, honorariosPolicy, industry.categories]);
 
   useEffect(() => {
+    if (workspaceLoading) return;
+    if (analyticsLocked) {
+      setLoading(false);
+      return;
+    }
     fetchData();
     const onRefresh = () => fetchData();
     window.addEventListener('figura:local-db-changed', onRefresh);
@@ -260,7 +273,7 @@ export default function AnalyticsPage() {
       window.removeEventListener('figura:local-db-changed', onRefresh);
       window.removeEventListener('figura:org-updated', onRefresh);
     };
-  }, [fetchData, industry.id]);
+  }, [fetchData, industry.id, workspaceLoading, analyticsLocked]);
 
   const years = ['2024', '2025', '2026', '2027'];
   const months = [
@@ -390,9 +403,6 @@ export default function AnalyticsPage() {
     ]);
   };
 
-  const analyticsLocked =
-    !canUseAnalytics(entitlements) || !can(profile, 'view_costs_margins', entitlements);
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -402,7 +412,7 @@ export default function AnalyticsPage() {
             Análisis de rendimiento, estacionalidad y métricas de {terms.projectPlural.toLowerCase()} completados.
           </p>
         </div>
-        {!analyticsLocked && (
+        {!workspaceLoading && !analyticsLocked && (
           <div className="flex gap-2" data-tour-id="analytics-controls">
             <Select
               value={selectedYear}
@@ -425,7 +435,30 @@ export default function AnalyticsPage() {
         )}
       </div>
 
-      {analyticsLocked ? (
+      {workspaceLoading ? (
+        <div className="flex justify-center items-center h-64">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        </div>
+      ) : analyticsLockedByRole ? (
+        <Card className="glass-card border-amber-200/80">
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center gap-2 text-amber-900">
+              <Lock className="h-5 w-5" />
+              Acceso restringido por rol
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm text-muted-foreground">
+            <p>
+              La Analítica P&amp;L, márgenes históricos y exportación contable Excel están restringidos para su rol actual (<strong>{profile?.role || 'usuario'}</strong>). Solicite acceso a un Propietario o Administrador si lo necesita.
+            </p>
+            <Link href="/dashboard">
+              <Button variant="outline" size="sm">
+                Volver al Panel Principal
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
+      ) : analyticsLocked ? (
         <FeatureLockCard
           isExpiredLock={entitlements.isExpiredLock}
           title="Módulo Analítica P&L & Exportación Excel F29"

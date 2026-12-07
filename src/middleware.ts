@@ -48,6 +48,57 @@ function redirectWithCookies(url: URL, source: NextResponse): NextResponse {
   return redirect;
 }
 
+const SAFE_HOST_HEADER_RE =
+  /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*|\[[0-9a-f:]+\])(?::\d{1,5})?$/i;
+
+function collectAllowedMutationOrigins(request: NextRequest): Set<string> {
+  const allowed = new Set<string>();
+  const addOrigin = (raw?: string | null) => {
+    if (!raw) return;
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        allowed.add(parsed.origin);
+      }
+    } catch {
+      // Ignore malformed origin candidates
+    }
+  };
+
+  addOrigin(request.nextUrl?.origin);
+  const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '');
+  addOrigin(configuredSiteUrl);
+
+  const rawForwardedProto = request.headers
+    ?.get?.('x-forwarded-proto')
+    ?.split(',')[0]
+    ?.trim()
+    .toLowerCase();
+  const nextUrlProto =
+    request.nextUrl?.protocol === 'http:' || request.nextUrl?.protocol === 'https:'
+      ? request.nextUrl.protocol
+      : null;
+  const effectiveProto =
+    rawForwardedProto === 'https' || rawForwardedProto === 'http'
+      ? `${rawForwardedProto}:`
+      : nextUrlProto || 'https:';
+
+  const addHostOrigin = (rawHost?: string | null) => {
+    if (!rawHost) return;
+    const host = rawHost.split(',')[0]?.trim();
+    if (!host || !SAFE_HOST_HEADER_RE.test(host)) return;
+    addOrigin(`${effectiveProto}//${host}`);
+    if (nextUrlProto && nextUrlProto !== effectiveProto) {
+      addOrigin(`${nextUrlProto}//${host}`);
+    }
+  };
+
+  addHostOrigin(request.headers?.get?.('host') ?? null);
+  addHostOrigin(request.headers?.get?.('x-forwarded-host') ?? null);
+
+  return allowed;
+}
+
 function isSameOriginMutation(request: NextRequest): boolean {
   const method = (request.method || 'GET').toUpperCase();
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
@@ -68,16 +119,15 @@ function isSameOriginMutation(request: NextRequest): boolean {
     return false;
   }
   const originHeader = request.headers?.get?.('origin') ?? null;
-  if (!originHeader) {
+  const refererHeader = !originHeader ? (request.headers?.get?.('referer') ?? null) : null;
+  const sourceHeader = originHeader || refererHeader;
+  if (!sourceHeader) {
     return true;
   }
-  const expectedOrigin = request.nextUrl.origin;
-  const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, '');
+  const allowedOrigins = collectAllowedMutationOrigins(request);
   try {
-    const parsedOrigin = new URL(originHeader).origin;
-    if (parsedOrigin === expectedOrigin) return true;
-    if (configuredSiteUrl && parsedOrigin === new URL(configuredSiteUrl).origin) return true;
-    return false;
+    const parsedOrigin = new URL(sourceHeader).origin;
+    return allowedOrigins.has(parsedOrigin);
   } catch {
     return false;
   }
@@ -218,7 +268,14 @@ export async function middleware(request: NextRequest) {
               ? apiOrg.require_mfa
               : apiOrg?.bank_info?.__saas_config?.require_mfa
           );
-        if (apiOrgRequiresMfa && !hasVerifiedMfa && pathname !== '/api/onboarding/complete') {
+        const apiOrgOnboardingCompleted =
+          apiOrg?.onboarding_completed !== undefined
+            ? Boolean(apiOrg.onboarding_completed)
+            : Boolean(apiOrg?.bank_info?.__saas_config?.onboarding_completed);
+        const isAllowedBeforeMfaEnrollment =
+          pathname === '/api/onboarding/complete' ||
+          (pathname === '/api/billing/checkout' && !apiOrgOnboardingCompleted);
+        if (apiOrgRequiresMfa && !hasVerifiedMfa && !isAllowedBeforeMfaEnrollment) {
           return NextResponse.json(
             {
               error: 'La política de seguridad de su empresa exige activar 2FA en /security antes de operar.',

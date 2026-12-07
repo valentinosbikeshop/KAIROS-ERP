@@ -6,7 +6,7 @@ import { SUPER_ADMIN_EMAIL } from '@/lib/constants';
 import { resolveOrgEntitlements } from '@/lib/entitlements';
 import { fetchPlansAndAddonsServer, hydrateOrganizationSaas } from '@/lib/saas-storage';
 import { can, hasGranularRbac } from '@/lib/rbac';
-import { buildAuditLogsCsv, logAudit } from '@/lib/audit';
+import { buildAuditLogsCsv } from '@/lib/audit';
 import { getSantiagoDateString, santiagoDayRangeUtc } from '@/lib/santiago-date';
 import type { AuditLog, Organization } from '@/types/database';
 
@@ -184,7 +184,7 @@ export async function GET(req: NextRequest) {
       }
     }
     if (search) {
-      const cleanSearch = search.replace(/[%_,]/g, '');
+      const cleanSearch = search.replace(/[%_,().]/g, '');
       if (cleanSearch) {
         query = query.or(
           `entity_label.ilike.%${cleanSearch}%,actor_email.ilike.%${cleanSearch}%,action.ilike.%${cleanSearch}%`
@@ -282,24 +282,34 @@ export async function POST(req: NextRequest) {
     }
 
     const body = parsed.data;
-    const result = await logAudit({
-      action: body.action,
-      entityType: body.entity_type,
-      entityId: body.entity_id ?? null,
-      entityLabel: body.entity_label ?? null,
-      before: body.before_data ?? null,
-      after: body.after_data ?? null,
-      metadata: body.metadata ?? null,
-      organizationId: ctx.profile.organization_id,
-      actor: {
-        id: ctx.userId,
-        email: ctx.email,
-        role: ctx.profile.role,
-      },
-      ipAddress: extractClientIp(req.headers),
-    });
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from('audit_logs')
+      .insert({
+        organization_id: ctx.profile.organization_id,
+        actor_id: ctx.userId,
+        actor_email: ctx.email,
+        actor_role: ctx.profile.role,
+        action: body.action,
+        entity_type: body.entity_type,
+        entity_id: body.entity_id ?? null,
+        entity_label: body.entity_label ?? null,
+        before_data: body.before_data ?? null,
+        after_data: body.after_data ?? null,
+        metadata: body.metadata ?? null,
+        ip_address: extractClientIp(req.headers),
+      })
+      .select('id')
+      .single();
 
-    return NextResponse.json({ ok: result.ok, id: result.id ?? null }, { status: 201 });
+    if (error && error.code !== '42P01' && error.code !== 'PGRST205') {
+      console.warn('[audit] No se pudo insertar audit_log:', error.message);
+    }
+
+    return NextResponse.json(
+      { ok: !error, id: data?.id ?? null },
+      { status: 201 }
+    );
   } catch (err: any) {
     console.error('Error POST /api/audit:', err);
     return NextResponse.json(

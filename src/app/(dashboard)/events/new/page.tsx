@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Zap, ArrowRight, Loader2, AlertTriangle, ArrowLeft } from 'lucide-react';
+import { Zap, ArrowRight, Loader2, AlertTriangle, ArrowLeft, Lock } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { computeItemFinancials, formatMoney } from '@/lib/finance-core';
 import { getSantiagoDateParts, getSantiagoDateString } from '@/lib/santiago-date';
@@ -13,6 +13,7 @@ import {
   countProjectsForQuota,
   requiredPlanForModule,
 } from '@/lib/plan-guards';
+import { can } from '@/lib/rbac';
 import { EventForm } from '@/components/events/event-form';
 import { FeatureLockCard } from '@/components/billing/feature-gate';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
@@ -23,8 +24,10 @@ import type { IndustryExpressTemplate } from '@/lib/industries';
 
 export default function NewEventPage() {
   const router = useRouter();
-  const { terms, industry, organization, entitlements, plans, isDuoExempt } =
+  const { terms, industry, organization, profile, entitlements, plans, isDuoExempt, loading: workspaceLoading } =
     useWorkspaceConfig();
+  const canCreateOrEditQuotes = isDuoExempt || can(profile, 'create_edit_quotes', entitlements);
+  const isReadOnlyRole = !workspaceLoading && Boolean(profile) && !canCreateOrEditQuotes;
   const [creatingTplId, setCreatingTplId] = useState<string | null>(null);
   const [quotaLoading, setQuotaLoading] = useState(true);
   const [allEvents, setAllEvents] = useState<
@@ -72,6 +75,10 @@ export default function NewEventPage() {
 
   const handleExpressCreate = async (tpl: IndustryExpressTemplate) => {
     setExpressError(null);
+    if (!canCreateOrEditQuotes) {
+      setExpressError('Su rol actual opera en modo solo lectura y no permite crear proyectos o cotizaciones.');
+      return;
+    }
     if (!isDuoExempt && !projectGuard.allowed) {
       setExpressError(
         projectGuard.reason ||
@@ -205,7 +212,19 @@ export default function NewEventPage() {
         </p>
       </div>
 
-      {creationBlocked && (
+      {isReadOnlyRole && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 flex items-center gap-2"
+        >
+          <Lock className="h-4 w-4 shrink-0" />
+          <span>
+            <strong>Modo Solo Lectura ({profile?.role}):</strong> su rol no tiene permisos para crear nuevos {terms.projectPlural.toLowerCase()} ni cotizaciones express.
+          </span>
+        </div>
+      )}
+
+      {creationBlocked && !isReadOnlyRole && (
         <FeatureLockCard
           isExpiredLock={entitlements.isExpiredLock}
           title={
@@ -288,7 +307,7 @@ export default function NewEventPage() {
                   <Button
                     type="button"
                     size="sm"
-                    disabled={Boolean(creatingTplId) || creationBlocked || quotaLoading}
+                    disabled={Boolean(creatingTplId) || creationBlocked || quotaLoading || isReadOnlyRole}
                     onClick={() => handleExpressCreate(tpl)}
                     className="w-full gap-1.5 text-xs font-semibold tactile-press"
                   >
@@ -297,7 +316,11 @@ export default function NewEventPage() {
                     ) : (
                       <Zap className="h-3.5 w-3.5" />
                     )}
-                    {creationBlocked ? 'Cupo Alcanzado' : 'Crear Cotización Express'}
+                    {isReadOnlyRole
+                      ? 'Solo Lectura'
+                      : creationBlocked
+                      ? 'Cupo Alcanzado'
+                      : 'Crear Cotización Express'}
                     <ArrowRight className="h-3.5 w-3.5" />
                   </Button>
                 </div>
@@ -307,7 +330,7 @@ export default function NewEventPage() {
         </Card>
       )}
 
-      <EventForm disabled={creationBlocked} initialQuotaCount={counts} />
+      <EventForm disabled={creationBlocked || isReadOnlyRole} initialQuotaCount={counts} />
     </div>
   );
 }

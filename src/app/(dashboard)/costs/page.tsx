@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useUser } from '@/hooks/use-user'
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config'
@@ -22,12 +22,20 @@ import {
 } from '@/components/ui/dialog'
 import {
   COMPANY_COST_TEMPLATES,
+  CostResourceType,
   CostTemplatePreset,
   RESOURCE_TYPE_LABELS,
   computeCostTaxBreakdown,
   formatCostMetadata,
 } from '@/lib/cost-metadata'
-import { calculateFinancials, formatCLP, formatPercentage } from '@/lib/utils'
+import { validateSpreadsheetMagicBytes } from '@/lib/file-validation'
+import { parseChileanNumberOrZero } from '@/lib/chilean-number'
+import {
+  calculateFinancials,
+  calculateGananciaFromTotal,
+  formatCLP,
+  formatPercentage,
+} from '@/lib/utils'
 import { canCreateCost } from '@/lib/plan-guards'
 import { can } from '@/lib/rbac'
 import { DUO_ORG_SLUG } from '@/lib/constants'
@@ -41,7 +49,37 @@ import {
   BookOpen,
   Check,
   Loader2,
+  Download,
+  Upload,
+  CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react'
+
+function normalizeSpreadsheetHeader(raw: unknown): string {
+  return String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+}
+
+function parseBooleanCell(raw: unknown, defaultValue: boolean): boolean {
+  const txt = normalizeSpreadsheetHeader(raw)
+  if (!txt) return defaultValue
+  if (['no', 'false', '0', 'exento', 'sin_iva'].includes(txt)) return false
+  if (['si', 'yes', 'true', '1', 'afecto', 'con_iva'].includes(txt)) return true
+  return defaultValue
+}
+
+function parseResourceTypeCell(raw: unknown): CostResourceType {
+  const txt = normalizeSpreadsheetHeader(raw)
+  if (txt.includes('personal') || txt.includes('rrhh')) return 'personal'
+  if (txt.includes('insumo') || txt.includes('banquet') || txt.includes('material')) return 'insumo'
+  if (txt.includes('logist') || txt.includes('flete') || txt.includes('traslado')) return 'logistica'
+  return 'servicio'
+}
 
 export default function CostsPage() {
   const { organization, profile, isDemo } = useUser()
@@ -55,6 +93,10 @@ export default function CostsPage() {
   const [strategicDialogOpen, setStrategicDialogOpen] = useState(false)
   const [strategicProposalApplied, setStrategicProposalApplied] = useState(false)
   const [editingCost, setEditingCost] = useState<MasterCost | null>(null)
+  const [exportingExcel, setExportingExcel] = useState(false)
+  const [importingExcel, setImportingExcel] = useState(false)
+  const [excelNotice, setExcelNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const excelInputRef = useRef<HTMLInputElement | null>(null)
 
   const isDuoOrg = organization?.slug === DUO_ORG_SLUG
   const activeTemplates: CostTemplatePreset[] = isDuoOrg
@@ -63,9 +105,11 @@ export default function CostsPage() {
   const retentionPolicy =
     organization?.bank_info?.__saas_config?.honorarios_retention_policy || 'contractor'
   const canEditCatalog = can(profile, 'edit_catalog', entitlements)
-  const hideMargins = !can(profile, 'view_costs_margins', entitlements)
+  const canViewCostsMargins = can(profile, 'view_costs_margins', entitlements)
+  const hideMargins = !canViewCostsMargins
   const canUseMassPricing =
     canEditCatalog &&
+    canViewCostsMargins &&
     !entitlements.isExpiredLock &&
     (isDuoExempt || entitlements.effectiveTier !== 'free')
 
@@ -147,11 +191,13 @@ export default function CostsPage() {
   }
 
   const handleEdit = (cost: MasterCost) => {
+    if (!canEditCatalog) return
     setEditingCost(cost)
     setDialogOpen(true)
   }
 
   const handleDelete = async (id: string) => {
+    if (!canEditCatalog) return
     const target = costs.find((c) => c.id === id)
     if (isDemo && target?.is_demo_base) {
       alert(
@@ -187,6 +233,7 @@ export default function CostsPage() {
     })
 
     return {
+      ...(organization?.id ? { organization_id: organization.id } : {}),
       servicio: tpl.servicio,
       tiempo_detalle: tiempoDetalle,
       tipo_evento: tpl.tipo_evento,
@@ -195,6 +242,241 @@ export default function CostsPage() {
       valor_neto: fin.valorNeto,
       valor_total: fin.valorTotal,
       tipo_doc_costo: tpl.tipo_doc_costo,
+    }
+  }
+
+  const handleExportExcel = async () => {
+    if (costs.length === 0 || exportingExcel) return
+    setExportingExcel(true)
+    setExcelNotice(null)
+    try {
+      const { downloadWorkbookXlsx } = await import('@/lib/spreadsheet-io')
+      const rows = costs.map((cost) => {
+        const b = computeCostTaxBreakdown(cost, retentionPolicy)
+        const marginPct =
+          b.valorNetoVenta > 0 ? Math.round((b.gananciaNeta / b.valorNetoVenta) * 1000) / 10 : 0
+        if (!canViewCostsMargins) {
+          return {
+            Servicio: cost.servicio,
+            Categoría: cost.tipo_evento || 'General',
+            Tipo_Recurso: RESOURCE_TYPE_LABELS[b.meta.resourceType],
+            Detalle: b.meta.cleanDetail || '',
+            Afecto_IVA_Venta: b.meta.aplicaIvaVenta ? 'Sí' : 'No',
+            Valor_Neto_CLP: b.valorNetoVenta,
+            IVA_Debito_CLP: b.ivaDebito,
+            Valor_Total_CLP: b.valorTotalVenta,
+          }
+        }
+        return {
+          Servicio: cost.servicio,
+          Categoría: cost.tipo_evento || 'General',
+          Tipo_Recurso: RESOURCE_TYPE_LABELS[b.meta.resourceType],
+          Detalle: b.meta.cleanDetail || '',
+          Doc_Compra: b.tipoDocCompra === 'boleta' ? 'Boleta' : 'Factura',
+          Afecto_IVA_Venta: b.meta.aplicaIvaVenta ? 'Sí' : 'No',
+          Costo_Compra_CLP: b.costoBruto,
+          Ganancia_Neta_CLP: b.gananciaNeta,
+          Margen_Venta_Pct: marginPct,
+          Valor_Neto_CLP: b.valorNetoVenta,
+          IVA_Debito_CLP: b.ivaDebito,
+          Valor_Total_CLP: b.valorTotalVenta,
+        }
+      })
+
+      await downloadWorkbookXlsx(`FIGURA_Catalogo_Tarifas_${industry.id}.xlsx`, [
+        { name: 'Catalogo_Tarifas', rows },
+      ])
+      setExcelNotice({
+        type: 'success',
+        text: `Catálogo exportado (${rows.length} tarifas).`,
+      })
+    } catch (err: any) {
+      setExcelNotice({
+        type: 'error',
+        text: err?.message || 'No se pudo exportar el catálogo a Excel.',
+      })
+    } finally {
+      setExportingExcel(false)
+    }
+  }
+
+  const handleImportExcelChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+
+    if (!canEditCatalog) {
+      setExcelNotice({ type: 'error', text: 'Su rol actual no tiene permisos para importar tarifas.' })
+      return
+    }
+    if (reachedCostLimit) {
+      setExcelNotice({
+        type: 'error',
+        text:
+          costGuard.reason ||
+          `Alcanzó el límite de ${entitlements.maxCosts} tarifas en su plan actual.`,
+      })
+      return
+    }
+
+    setImportingExcel(true)
+    setExcelNotice(null)
+    try {
+      const fileName = file.name.toLowerCase()
+      const isCsv = fileName.endsWith('.csv') || file.type === 'text/csv'
+      const buffer = await file.arrayBuffer()
+      if (!isCsv) {
+        const validation = validateSpreadsheetMagicBytes(new Uint8Array(buffer), file.name, file.type)
+        if (!validation.valid) {
+          throw new Error(validation.error || 'Archivo Excel inválido o dañado.')
+        }
+      }
+
+      const { parseSpreadsheetArrayBufferToMatrix } = await import('@/lib/spreadsheet-io')
+      const matrix = await parseSpreadsheetArrayBufferToMatrix(buffer, isCsv, { maxRows: 500 })
+      if (!matrix || matrix.length < 2) {
+        throw new Error('La planilla debe incluir una fila de encabezados y al menos una tarifa.')
+      }
+
+      const headers = matrix[0].map(normalizeSpreadsheetHeader)
+      const findCol = (candidates: string[]) =>
+        headers.findIndex((h) => candidates.some((c) => h === c || h.includes(c)))
+
+      const idxServicio = findCol(['servicio', 'nombre', 'recurso', 'item', 'producto'])
+      if (idxServicio < 0) {
+        throw new Error('No se encontró la columna obligatoria "Servicio" en la primera fila.')
+      }
+
+      const idxCategoria = findCol(['categoria', 'tipo_evento', 'rubro'])
+      const idxTipoRecurso = findCol(['tipo_recurso', 'naturaleza'])
+      const idxDetalle = findCol(['detalle', 'tiempo_detalle', 'alcance', 'descripcion'])
+      const idxDoc = findCol(['doc_compra', 'tipo_doc_costo', 'documento'])
+      const idxIvaVenta = findCol(['afecto_iva_venta', 'iva_venta', 'aplica_iva'])
+      const idxCosto = findCol(['costo_compra_clp', 'costo_compra', 'costo'])
+      const idxGanancia = findCol(['ganancia_neta_clp', 'ganancia_neta', 'ganancia'])
+      const idxValorNeto = findCol(['valor_neto_clp', 'valor_neto', 'neto'])
+      const idxValorTotal = findCol(['valor_total_clp', 'valor_total', 'total_cliente', 'precio'])
+
+      const defaultCategory = industry.categories[0] || 'General'
+      const parsedRows: Array<Record<string, unknown>> = []
+
+      for (let r = 1; r < matrix.length; r++) {
+        const row = matrix[r]
+        if (!row) continue
+        const servicioVal = String(row[idxServicio] ?? '').trim()
+        if (!servicioVal) continue
+
+        const categoriaVal =
+          idxCategoria >= 0 && String(row[idxCategoria] ?? '').trim()
+            ? String(row[idxCategoria]).trim()
+            : defaultCategory
+        const resourceType =
+          idxTipoRecurso >= 0 ? parseResourceTypeCell(row[idxTipoRecurso]) : 'servicio'
+        const cleanDetail = idxDetalle >= 0 ? String(row[idxDetalle] ?? '').trim() : ''
+        const docRaw = idxDoc >= 0 ? normalizeSpreadsheetHeader(row[idxDoc]) : ''
+        const tipoDoc: 'factura' | 'boleta' = docRaw.includes('boleta') || docRaw.includes('honor')
+          ? 'boleta'
+          : 'factura'
+        const aplicaIvaVenta = idxIvaVenta >= 0 ? parseBooleanCell(row[idxIvaVenta], true) : true
+
+        const costoRaw =
+          canViewCostsMargins && idxCosto >= 0
+            ? Math.max(0, Math.round(parseChileanNumberOrZero(row[idxCosto] as any)))
+            : 0
+        const gananciaRaw =
+          canViewCostsMargins && idxGanancia >= 0
+            ? Math.round(parseChileanNumberOrZero(row[idxGanancia] as any))
+            : null
+        const valorTotalRaw =
+          idxValorTotal >= 0
+            ? Math.max(0, Math.round(parseChileanNumberOrZero(row[idxValorTotal] as any)))
+            : 0
+        const valorNetoRaw =
+          idxValorNeto >= 0
+            ? Math.max(0, Math.round(parseChileanNumberOrZero(row[idxValorNeto] as any)))
+            : 0
+
+        let resolvedGanancia = 0
+        let fin
+        if (gananciaRaw !== null && canViewCostsMargins) {
+          resolvedGanancia = gananciaRaw
+          fin = calculateFinancials(costoRaw, gananciaRaw, tipoDoc, aplicaIvaVenta, false)
+        } else if (valorTotalRaw > 0) {
+          const res = calculateGananciaFromTotal(costoRaw, valorTotalRaw, tipoDoc, aplicaIvaVenta, false)
+          resolvedGanancia = res.ganancia
+          fin = res
+        } else if (valorNetoRaw > 0) {
+          const totalFromNet = aplicaIvaVenta ? Math.round(valorNetoRaw * 1.19) : valorNetoRaw
+          const res = calculateGananciaFromTotal(costoRaw, totalFromNet, tipoDoc, aplicaIvaVenta, false)
+          resolvedGanancia = res.ganancia
+          fin = res
+        } else {
+          resolvedGanancia = 0
+          fin = calculateFinancials(costoRaw, 0, tipoDoc, aplicaIvaVenta, false)
+        }
+
+        const tiempoDetalle = formatCostMetadata({
+          resourceType,
+          staffCount: 1,
+          staffHours: '6 hrs',
+          staffModality: tipoDoc === 'boleta' ? 'honorarios' : 'factura_subcontrato',
+          aplicaIvaVenta,
+          cleanDetail,
+        })
+
+        parsedRows.push({
+          ...(organization?.id ? { organization_id: organization.id } : {}),
+          servicio: servicioVal.slice(0, 140),
+          tiempo_detalle: tiempoDetalle,
+          tipo_evento: categoriaVal.slice(0, 80),
+          costo: costoRaw,
+          ganancia: resolvedGanancia,
+          valor_neto: fin.valorNeto,
+          valor_total: fin.valorTotal,
+          tipo_doc_costo: tipoDoc,
+        })
+      }
+
+      if (parsedRows.length === 0) {
+        throw new Error('No se encontraron filas válidas con "Servicio" en la planilla.')
+      }
+
+      let rowsToInsert = parsedRows
+      let truncatedMsg = ''
+      if (costGuard.remaining !== null) {
+        if (costGuard.remaining <= 0) {
+          throw new Error(
+            costGuard.reason ||
+              `Alcanzó el límite de ${entitlements.maxCosts} tarifas de su plan actual.`
+          )
+        }
+        if (parsedRows.length > costGuard.remaining) {
+          rowsToInsert = parsedRows.slice(0, costGuard.remaining)
+          truncatedMsg = ` (limitado a ${rowsToInsert.length} por cupo de plan)`
+        }
+      }
+
+      const supabase = createClient()
+      const { error } = await (supabase.from('master_costs') as any).insert(rowsToInsert as never)
+      if (error) throw error
+
+      await fetchCosts()
+      setExcelNotice({
+        type: 'success',
+        text: `Se importaron ${rowsToInsert.length} tarifa(s) al catálogo${truncatedMsg}.`,
+      })
+    } catch (err: any) {
+      setExcelNotice({
+        type: 'error',
+        text:
+          err?.code === '42501'
+            ? isDemo
+              ? 'Límite de tarifas de prueba alcanzado en Sandbox. Use "Restaurar Demo" para liberar espacio.'
+              : 'Su plan o rol actual no permite insertar estas tarifas.'
+            : err?.message || 'Error al importar planilla Excel.',
+      })
+    } finally {
+      setImportingExcel(false)
     }
   }
 
@@ -288,6 +570,38 @@ export default function CostsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2" data-tour-id="costs-actions">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleExportExcel}
+            disabled={loading || costs.length === 0 || exportingExcel}
+            className="gap-2"
+          >
+            {exportingExcel ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4 text-emerald-600" />}
+            Exportar Excel
+          </Button>
+          {canEditCatalog && (
+            <>
+              <input
+                ref={excelInputRef}
+                type="file"
+                accept=".xlsx,.csv"
+                onChange={handleImportExcelChange}
+                className="hidden"
+                data-testid="costs-excel-import-input"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => excelInputRef.current?.click()}
+                disabled={importingExcel || reachedCostLimit || entitlements.isExpiredLock}
+                className="gap-2"
+              >
+                {importingExcel ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4 text-blue-600" />}
+                Importar Excel
+              </Button>
+            </>
+          )}
           {canEditCatalog && (
             <Button variant="outline" onClick={() => setTemplatesOpen(true)} className="gap-2">
               <BookOpen className="h-4 w-4 text-primary" />
@@ -312,6 +626,24 @@ export default function CostsPage() {
           )}
         </div>
       </div>
+
+      {excelNotice && (
+        <div
+          role={excelNotice.type === 'error' ? 'alert' : 'status'}
+          className={`rounded-xl border px-4 py-2.5 text-xs font-medium flex items-center gap-2 ${
+            excelNotice.type === 'error'
+              ? 'border-destructive/30 bg-destructive/10 text-destructive'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+          }`}
+        >
+          {excelNotice.type === 'error' ? (
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+          )}
+          <span>{excelNotice.text}</span>
+        </div>
+      )}
 
       {reachedCostLimit && (
         <FeatureLockCard
@@ -474,9 +806,15 @@ export default function CostsPage() {
 
                   <div className="flex items-center justify-between pt-2 border-t border-border/50 text-xs">
                     <div>
-                      <span className="text-muted-foreground">Costo: </span>
-                      <span className="font-semibold">{formatCLP(tpl.costo)}</span>
-                      <span className="mx-1.5 text-muted-foreground">→</span>
+                      {!hideMargins ? (
+                        <>
+                          <span className="text-muted-foreground">Costo: </span>
+                          <span className="font-semibold">{formatCLP(tpl.costo)}</span>
+                          <span className="mx-1.5 text-muted-foreground">→</span>
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground">Venta: </span>
+                      )}
                       <span className="font-bold text-emerald-700">{formatCLP(fin.valorTotal)}</span>
                     </div>
                     <Button

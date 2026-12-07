@@ -8,6 +8,7 @@ import { disableLocalDemoMode } from '@/lib/supabase/local-demo-client';
 import { FIGURA_HQ_ORG_SLUG } from '@/lib/constants';
 import { formatCLP } from '@/lib/utils';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { Menu, LogOut, User, ShieldCheck, Loader2, HelpCircle, LifeBuoy, Crown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useFiguraTour } from '@/components/guide/FiguraTourProvider';
@@ -28,6 +29,12 @@ interface HeaderProps {
 export function Header({ onToggleSidebar, onSignOut }: HeaderProps) {
   const { profile, authUser, organization, loading, isDemo, isSuperAdmin } = useUser();
   const { isHqMode, dailyFx } = useWorkspaceConfig();
+  const pathname = usePathname() || '';
+  const isGuideSuppressed =
+    isHqMode ||
+    pathname.startsWith('/saas-hq') ||
+    pathname.startsWith('/governance') ||
+    pathname.startsWith('/security');
   const { restartTour } = useFiguraTour();
   const [signingOut, setSigningOut] = useState(false);
   const supabase = createClient();
@@ -107,7 +114,7 @@ export function Header({ onToggleSidebar, onSignOut }: HeaderProps) {
             <span className="hidden sm:inline">Ayuda</span>
           </Button>
         )}
-        {!isDemo && !isHqMode && (
+        {!isDemo && !isGuideSuppressed && (
           <Button
             type="button"
             variant="ghost"

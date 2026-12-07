@@ -60,7 +60,28 @@ export async function POST(req: NextRequest) {
       req.headers.get('x-figura-demo-plan') ||
       undefined;
 
-    const formData = await req.formData();
+    let formData: FormData;
+    try {
+      formData = await req.formData();
+    } catch (formErr: any) {
+      const contentType = (req.headers.get('content-type') || '').toLowerCase();
+      const contentLen = Number(req.headers.get('content-length') || 0);
+      const errMsg = String(formErr?.message || formErr || '').toLowerCase();
+      const isSizeOrTruncated =
+        (Number.isFinite(contentLen) && contentLen > MAX_FILE_SIZE) ||
+        /size|limit|large|413|exceed|too big|max/i.test(errMsg) ||
+        (contentType.includes('multipart/form-data') &&
+          /body|formdata|unexpected end|truncated/i.test(errMsg));
+
+      return NextResponse.json(
+        {
+          error: isSizeOrTruncated
+            ? `El archivo excede el tamaño máximo permitido de ${MAX_FILE_SIZE / 1024 / 1024} MB.`
+            : 'No se pudo procesar el formulario adjunto. Verifica que el envío sea multipart/form-data.',
+        },
+        { status: isSizeOrTruncated ? 413 : 400 }
+      );
+    }
     const file = formData.get('file') as File | null;
 
     if (!file) {

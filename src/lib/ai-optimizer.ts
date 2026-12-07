@@ -54,39 +54,39 @@ export interface AiEngineProfile {
 
 export const AI_ENGINE_PROFILES: Record<AiTaskKey, AiEngineProfile> = {
   ocr: {
-    models: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'],
+    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash'],
     thinkingLevel: ThinkingLevel.MINIMAL,
     mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
     maxOutputTokens: 3072,
     temperature: 0.1,
   },
   draft_edit: {
-    models: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'],
+    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash'],
     thinkingLevel: ThinkingLevel.LOW,
     maxOutputTokens: 1400,
     temperature: 0.15,
   },
   draft_document: {
-    models: ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'],
+    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash'],
     thinkingLevel: ThinkingLevel.LOW,
     maxOutputTokens: 4096,
     temperature: 0.15,
   },
   suggest_costs: {
-    models: ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'],
+    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash'],
     thinkingLevel: ThinkingLevel.LOW,
     maxOutputTokens: 4096,
     temperature: 0.25,
   },
   optimize_margins: {
-    models: ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'],
-    thinkingLevel: ThinkingLevel.MEDIUM,
+    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash'],
+    thinkingLevel: ThinkingLevel.LOW,
     maxOutputTokens: 3072,
   },
   financial_advisor: {
-    models: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'],
+    models: ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'],
     thinkingLevel: ThinkingLevel.LOW,
-    maxOutputTokens: 1200,
+    maxOutputTokens: 2048,
   },
   demo_sandbox: {
     models: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'],
@@ -96,7 +96,7 @@ export const AI_ENGINE_PROFILES: Record<AiTaskKey, AiEngineProfile> = {
     temperature: 0.2,
   },
   support_agent: {
-    models: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'],
+    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash'],
     thinkingLevel: ThinkingLevel.LOW,
     maxOutputTokens: 650,
     temperature: 0.15,
@@ -235,8 +235,62 @@ function isRetryableProviderError(status: number, message: string): boolean {
   );
 }
 
+export const DEFAULT_GEMINI_MODEL_TIMEOUT_MS = 15_000;
+
+function isTimeoutOrAbortError(err: unknown): boolean {
+  if (!err) return false;
+  const name = String((err as any)?.name || '');
+  const msg = String((err as any)?.message || err || '').toLowerCase();
+  return (
+    name === 'AbortError' ||
+    name === 'TimeoutError' ||
+    msg.includes('timeout') ||
+    msg.includes('timed out') ||
+    msg.includes('abort')
+  );
+}
+
+/**
+ * Envuelve cada llamada a Gemini con AbortController + Promise.race para evitar bloqueos >15s por modelo.
+ */
+async function generateContentWithTimeout(
+  ai: GoogleGenAI,
+  params: GenerateContentParameters,
+  timeoutMs = DEFAULT_GEMINI_MODEL_TIMEOUT_MS
+): Promise<GenerateContentResponse> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const timeoutErr = Object.assign(
+        new Error(`Timeout del motor Gemini (${params.model}) tras ${timeoutMs}ms`),
+        { name: 'TimeoutError', status: 504 }
+      );
+      controller.abort(timeoutErr);
+      reject(timeoutErr);
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([
+      ai.models.generateContent({
+        ...params,
+        config: {
+          ...(params.config || {}),
+          abortSignal: controller.signal,
+        },
+      }),
+      timeoutPromise,
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export function isGeminiUnavailableError(err: unknown): boolean {
   if (!process.env.GEMINI_API_KEY?.trim()) return true;
+  if (isTimeoutOrAbortError(err)) return true;
   const status = getHttpStatusFromError(err);
   if ([401, 403, 404, 429, 500, 502, 503, 504].includes(status)) {
     return true;
@@ -296,6 +350,8 @@ export async function executeGeminiWithCascade(params: {
   responseMimeType?: string;
   responseSchema?: unknown;
   thinkingLevelOverride?: ThinkingLevel;
+  maxOutputTokensOverride?: number;
+  timeoutMs?: number;
   routeLabel: string;
   organizationId?: string | null;
   validateResponse?: (text: string) => void;
@@ -308,6 +364,8 @@ export async function executeGeminiWithCascade(params: {
   const ai = new GoogleGenAI({ apiKey });
   const profile = AI_ENGINE_PROFILES[params.task];
   const effectiveThinking = params.thinkingLevelOverride || profile.thinkingLevel;
+  const effectiveMaxOutputTokens = params.maxOutputTokensOverride ?? profile.maxOutputTokens;
+  const modelTimeoutMs = params.timeoutMs ?? DEFAULT_GEMINI_MODEL_TIMEOUT_MS;
 
   let lastError: any = null;
 
@@ -320,7 +378,7 @@ export async function executeGeminiWithCascade(params: {
         : effectiveThinking;
 
     const config: GenerateContentConfig = {
-      maxOutputTokens: profile.maxOutputTokens,
+      maxOutputTokens: effectiveMaxOutputTokens,
       thinkingConfig: {
         thinkingLevel: modelThinking,
         includeThoughts: false,
@@ -335,15 +393,19 @@ export async function executeGeminiWithCascade(params: {
         : {}),
     };
 
-    // Hasta 2 intentos por modelo si hay error transitorio 429/503, luego downgrade al siguiente modelo
+    // Hasta 2 intentos por modelo si hay error transitorio 429/503, pero salto inmediato ante timeout o 404
     const maxAttempts = 2;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
-        const response: GenerateContentResponse = await ai.models.generateContent({
-          model,
-          contents: params.contents,
-          config,
-        });
+        const response: GenerateContentResponse = await generateContentWithTimeout(
+          ai,
+          {
+            model,
+            contents: params.contents,
+            config,
+          },
+          modelTimeoutMs
+        );
 
         let text = response?.text?.trim() || '';
         if (params.responseMimeType === 'application/json' && text.startsWith('```')) {
@@ -391,8 +453,8 @@ export async function executeGeminiWithCascade(params: {
           throw err;
         }
 
-        // Si el modelo no existe (404), saltar de inmediato al siguiente modelo de la cascada
-        if (status === 404) {
+        // Si el modelo no existe (404) o se colgó por timeout, saltar de inmediato al siguiente modelo
+        if (status === 404 || isTimeoutOrAbortError(err)) {
           break;
         }
 
@@ -426,6 +488,7 @@ export async function executeGeminiToolTurn(params: {
   tools: Tool[];
   maxOutputTokensOverride?: number;
   thinkingLevelOverride?: ThinkingLevel;
+  timeoutMs?: number;
   routeLabel: string;
   organizationId?: string | null;
 }): Promise<GeminiToolTurnResult> {
@@ -442,6 +505,7 @@ export async function executeGeminiToolTurn(params: {
     128,
     Math.min(params.maxOutputTokensOverride ?? profile.maxOutputTokens, 650)
   );
+  const modelTimeoutMs = params.timeoutMs ?? DEFAULT_GEMINI_MODEL_TIMEOUT_MS;
 
   let lastError: any = null;
 
@@ -468,11 +532,15 @@ export async function executeGeminiToolTurn(params: {
     const maxAttempts = 2;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
-        const response: GenerateContentResponse = await ai.models.generateContent({
-          model,
-          contents: params.contents,
-          config,
-        });
+        const response: GenerateContentResponse = await generateContentWithTimeout(
+          ai,
+          {
+            model,
+            contents: params.contents,
+            config,
+          },
+          modelTimeoutMs
+        );
 
         const functionCalls = Array.isArray(response?.functionCalls)
           ? response.functionCalls
@@ -516,7 +584,7 @@ export async function executeGeminiToolTurn(params: {
         if ([400, 401, 403].includes(status)) {
           throw err;
         }
-        if (status === 404) {
+        if (status === 404 || isTimeoutOrAbortError(err)) {
           break;
         }
         if (attempt === 0 && isRetryableProviderError(status, msg)) {

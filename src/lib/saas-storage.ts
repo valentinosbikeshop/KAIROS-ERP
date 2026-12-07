@@ -329,25 +329,60 @@ export function hydrateOrganizationSaas(org: Organization | null): Organization 
   };
 }
 
-/**
- * Actualiza campos SaaS en organizations con fallback automático a bank_info.__saas_config
- * cuando las columnas SQL nuevas aún no existen en el esquema remoto.
- */
-export async function updateOrganizationSaasConfig(
-  organizationId: string,
-  patch: Partial<OrganizationSaasConfig>
-): Promise<Organization | null> {
-  const admin = createAdminClient();
-  const { data: currentOrgRaw } = await admin
-    .from('organizations')
-    .select('*')
-    .eq('id', organizationId)
-    .single();
+export type OrganizationSaasConfigWithLegal = OrganizationSaasConfig & {
+  terms_accepted_at?: string;
+  terms_version?: string;
+  terms_accepted_by?: string;
+};
 
-  if (!currentOrgRaw) return null;
-  const currentOrg = hydrateOrganizationSaas(currentOrgRaw as Organization)!;
+const NATIVE_ORGANIZATION_SAAS_COLUMNS = new Set<string>([
+  'industry_type',
+  'theme_preset',
+  'operation_mode',
+  'custom_terminology',
+  'onboarding_completed',
+  'is_exempt',
+  'subscription_tier',
+  'subscription_status',
+  'selected_modules',
+  'current_period_start',
+  'current_period_end',
+  'khipu_subscription_id',
+  'subscription_annual_anchor_at',
+  'subscription_uf_baseline',
+  'subscription_locked_price_clp',
+  'ai_calls_used',
+  'ai_calls_reset_at',
+  'honorarios_retention_policy',
+  'tax_regime',
+  'min_margin_pct',
+  'uf_rate_clp',
+  'usd_rate_clp',
+  'white_label_footer',
+  'hide_figura_branding',
+  'require_mfa',
+  'secondary_accounts',
+  'billing_doc_type',
+  'billing_rut',
+  'billing_legal_name',
+  'billing_giro',
+  'billing_address',
+  'billing_comuna',
+  'billing_email',
+]);
 
-  const mergedSaas: OrganizationSaasConfig = {
+export function mergeSaasConfig(
+  currentOrg: Organization,
+  patch: Partial<OrganizationSaasConfigWithLegal>
+): OrganizationSaasConfigWithLegal {
+  const prevFallback = currentOrg.bank_info?.__saas_config as
+    | OrganizationSaasConfigWithLegal
+    | undefined;
+  const termsAcceptedAt = patch.terms_accepted_at ?? prevFallback?.terms_accepted_at;
+  const termsVersion = patch.terms_version ?? prevFallback?.terms_version;
+  const termsAcceptedBy = patch.terms_accepted_by ?? prevFallback?.terms_accepted_by;
+
+  return {
     industry_type: patch.industry_type ?? currentOrg.industry_type ?? 'eventos_banqueteria',
     theme_preset: patch.theme_preset ?? currentOrg.theme_preset ?? 'obsidian_gold',
     operation_mode: patch.operation_mode ?? currentOrg.operation_mode ?? 'project',
@@ -389,12 +424,12 @@ export async function updateOrganizationSaasConfig(
     honorarios_retention_policy:
       patch.honorarios_retention_policy ??
       currentOrg.honorarios_retention_policy ??
-      currentOrg.bank_info?.__saas_config?.honorarios_retention_policy ??
+      prevFallback?.honorarios_retention_policy ??
       'contractor',
     tax_regime:
       patch.tax_regime ??
       currentOrg.tax_regime ??
-      currentOrg.bank_info?.__saas_config?.tax_regime ??
+      prevFallback?.tax_regime ??
       'afecto_iva',
     min_margin_pct: patch.min_margin_pct ?? currentOrg.min_margin_pct ?? 15,
     uf_rate_clp: patch.uf_rate_clp ?? currentOrg.uf_rate_clp ?? DEFAULT_UF_RATE_CLP,
@@ -410,7 +445,7 @@ export async function updateOrganizationSaasConfig(
     require_mfa:
       patch.require_mfa !== undefined
         ? Boolean(patch.require_mfa)
-        : Boolean(currentOrg.require_mfa ?? false),
+        : Boolean(currentOrg.require_mfa ?? prevFallback?.require_mfa ?? false),
     secondary_accounts:
       patch.secondary_accounts !== undefined
         ? patch.secondary_accounts
@@ -502,30 +537,61 @@ export async function updateOrganizationSaasConfig(
     pending_payments:
       patch.pending_payments !== undefined
         ? patch.pending_payments
-        : currentOrg.bank_info?.__saas_config?.pending_payments,
+        : prevFallback?.pending_payments,
+    ...(termsAcceptedAt !== undefined ? { terms_accepted_at: termsAcceptedAt } : {}),
+    ...(termsVersion !== undefined ? { terms_version: termsVersion } : {}),
+    ...(termsAcceptedBy !== undefined ? { terms_accepted_by: termsAcceptedBy } : {}),
   };
+}
+
+export function buildNativeOrganizationPatch(
+  patch: Partial<OrganizationSaasConfigWithLegal>
+): Record<string, unknown> {
+  const nativePatch: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(patch)) {
+    if (value !== undefined && NATIVE_ORGANIZATION_SAAS_COLUMNS.has(key)) {
+      nativePatch[key] = value;
+    }
+  }
+  if (patch.tax_profile) {
+    nativePatch.billing_doc_type = patch.tax_profile.billing_doc_type;
+    nativePatch.billing_rut = patch.tax_profile.billing_rut ?? null;
+    nativePatch.billing_legal_name = patch.tax_profile.billing_legal_name ?? null;
+    nativePatch.billing_giro = patch.tax_profile.billing_giro ?? null;
+    nativePatch.billing_address = patch.tax_profile.billing_address ?? null;
+    nativePatch.billing_comuna = patch.tax_profile.billing_comuna ?? null;
+    nativePatch.billing_email = patch.tax_profile.billing_email ?? null;
+  }
+  return nativePatch;
+}
+
+/**
+ * Actualiza campos SaaS en organizations con fallback automático a bank_info.__saas_config
+ * cuando las columnas SQL nuevas aún no existen en el esquema remoto.
+ * Nunca incluye columnas JSONB-only (terms_*, pending_payments, tax_profile) en el UPDATE nativo.
+ */
+export async function updateOrganizationSaasConfig(
+  organizationId: string,
+  patch: Partial<OrganizationSaasConfigWithLegal>
+): Promise<Organization | null> {
+  const admin = createAdminClient();
+  const { data: currentOrgRaw } = await admin
+    .from('organizations')
+    .select('*')
+    .eq('id', organizationId)
+    .single();
+
+  if (!currentOrgRaw) return null;
+  const currentOrg = hydrateOrganizationSaas(currentOrgRaw as Organization)!;
+  const mergedSaas = mergeSaasConfig(currentOrg, patch);
 
   const nextBankInfo: OrganizationBankInfo = {
     ...(currentOrg.bank_info || {}),
     __saas_config: mergedSaas,
   };
 
-  // Intento 1: actualizar columnas nativas + espejo en bank_info
-  const { pending_payments: _pp, tax_profile: taxProfilePatch, ...restPatch } = patch;
-  const nativePatch = {
-    ...restPatch,
-    ...(taxProfilePatch
-      ? {
-          billing_doc_type: taxProfilePatch.billing_doc_type,
-          billing_rut: taxProfilePatch.billing_rut ?? null,
-          billing_legal_name: taxProfilePatch.billing_legal_name ?? null,
-          billing_giro: taxProfilePatch.billing_giro ?? null,
-          billing_address: taxProfilePatch.billing_address ?? null,
-          billing_comuna: taxProfilePatch.billing_comuna ?? null,
-          billing_email: taxProfilePatch.billing_email ?? null,
-        }
-      : {}),
-  };
+  // Intento 1: actualizar columnas SQL nativas (filtradas por allowlist) + espejo en bank_info
+  const nativePatch = buildNativeOrganizationPatch(patch);
   const { data: updatedNative, error: nativeError } = await admin
     .from('organizations')
     .update({
@@ -538,6 +604,23 @@ export async function updateOrganizationSaasConfig(
 
   if (!nativeError && updatedNative) {
     return hydrateOrganizationSaas(updatedNative as Organization);
+  }
+
+  // Intento 1b (esquema parcial): preservar require_mfa en SQL si fue enviado
+  if (nativePatch.require_mfa !== undefined) {
+    const { data: updatedMfaFallback, error: mfaFallbackError } = await admin
+      .from('organizations')
+      .update({
+        require_mfa: nativePatch.require_mfa,
+        bank_info: nextBankInfo,
+      } as any)
+      .eq('id', organizationId)
+      .select('*')
+      .single();
+
+    if (!mfaFallbackError && updatedMfaFallback) {
+      return hydrateOrganizationSaas(updatedMfaFallback as Organization);
+    }
   }
 
   // Intento 2 (si faltan columnas SQL aún): persistir limpiamente en bank_info.__saas_config

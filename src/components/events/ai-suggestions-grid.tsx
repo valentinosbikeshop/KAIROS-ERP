@@ -610,15 +610,21 @@ export function AiSuggestionsGrid({
     }
   };
 
+  const effectiveOrgId =
+    organization?.id || editableSuggestionsRef.current.find((s) => s.organization_id)?.organization_id;
+  const isExemptByRegime =
+    activeTaxRegime === 'sociedad_profesionales' ||
+    activeTaxRegime === 'exportacion_turismo';
+  const resolveIvaIncluido = (candidate?: boolean) =>
+    isExemptByRegime ? false : candidate !== false;
+
   const handleAddViatico = async (zone: ViaticoZoneConfig) => {
     setViaticoMenuOpen(false);
-    const isExemptByRegime =
-      activeTaxRegime === 'sociedad_profesionales' ||
-      activeTaxRegime === 'exportacion_turismo';
     const appliesIva = !isExemptByRegime;
     const financials = calculateFinancials(zone.costo, zone.ganancia, 'factura', appliesIva, false);
 
     const newItem = {
+      ...(effectiveOrgId ? { organization_id: effectiveOrgId } : {}),
       event_id: eventId,
       servicio: zone.title,
       detalle: zone.detail,
@@ -1338,16 +1344,18 @@ export function AiSuggestionsGrid({
 
     let gananciaCalculada = 0;
     let financials;
+    const parentIvaIncluido = resolveIvaIncluido();
     if (unitPrice && unitPrice > 0) {
-      const fin = calculateGananciaFromTotal(realUnitCost, unitPrice, 'factura', true, false);
+      const fin = calculateGananciaFromTotal(realUnitCost, unitPrice, 'factura', parentIvaIncluido, false);
       gananciaCalculada = fin.ganancia;
       financials = fin;
     } else {
-      financials = calculateFinancials(realUnitCost, 0, 'factura', true, false);
+      financials = calculateFinancials(realUnitCost, 0, 'factura', parentIvaIncluido, false);
       gananciaCalculada = 0;
     }
 
     const parentItem = {
+      ...(effectiveOrgId ? { organization_id: effectiveOrgId } : {}),
       event_id: eventId,
       servicio: name.trim(),
       detalle: `Consolidado (${validQty} un)`,
@@ -1360,7 +1368,7 @@ export function AiSuggestionsGrid({
       valor_total: financials.valorTotal,
       margen: financials.margen,
       tipo_doc_costo: 'factura',
-      iva_incluido: true,
+      iva_incluido: parentIvaIncluido,
       es_insumo: false,
       approved: false,
       parent_id: null
@@ -1387,6 +1395,7 @@ export function AiSuggestionsGrid({
           // A. Partial: Create a child item with the assigned portion referencing the original purchase
           const originalBase = originalItem.cantidad_original || originalItem.cantidad;
           const partialChild = {
+            ...(effectiveOrgId ? { organization_id: effectiveOrgId } : {}),
             event_id: eventId,
             servicio: originalItem.servicio,
             detalle: `Porción asignada (${assigned} de ${originalBase} un)`,
@@ -1506,9 +1515,15 @@ export function AiSuggestionsGrid({
 
             const parentUnitCost = Math.round(totalCost / parentQty);
             const parentUnitGanancia = Math.round(totalGanancia / parentQty);
-            const fin = calculateFinancials(parentUnitCost, parentUnitGanancia, 'factura', true, false);
+            const parentDocType: 'factura' | 'boleta' =
+              selectedForConsolidation.every((it) => it.tipo_doc_costo === 'boleta')
+                ? 'boleta'
+                : 'factura';
+            const parentIvaIncluido = resolveIvaIncluido(action.iva_incluido);
+            const fin = calculateFinancials(parentUnitCost, parentUnitGanancia, parentDocType, parentIvaIncluido, false);
 
             const parentItem = {
+              ...(effectiveOrgId ? { organization_id: effectiveOrgId } : {}),
               event_id: eventId,
               servicio: action.parentName || 'Consolidado',
               detalle: action.parentDetail || 'Consolidado de ítems',
@@ -1520,8 +1535,8 @@ export function AiSuggestionsGrid({
               iva: fin.ivaDebito,
               valor_total: fin.valorTotal,
               margen: fin.margen,
-              tipo_doc_costo: 'factura',
-              iva_incluido: true,
+              tipo_doc_costo: parentDocType,
+              iva_incluido: parentIvaIncluido,
               es_insumo: false,
               approved: false,
               parent_id: null
@@ -1795,31 +1810,61 @@ export function AiSuggestionsGrid({
           const isConsolidated = action.asConsolidated ?? (action.type === 'ADD_FROM_INVOICE' || !!action.parentName);
 
           if (isConsolidated) {
+            const parentQty =
+              action.parentQuantity && action.parentQuantity > 0
+                ? Math.max(1, Math.round(parseNumber(action.parentQuantity) || 1))
+                : 1;
             let totalCost = 0;
+            let totalGanancia = 0;
             const validNewItems = newItemsArray.map((ni: any) => {
               const c = parseNumber(ni.costo) || 0;
               const q = parseNumber(ni.cantidad) || 1;
-              totalCost += (c * q);
+              const rawGain = parseNumber(ni.ganancia);
+              const itemGain = rawGain > 0 ? rawGain : Math.round(c * 0.2);
+              totalCost += c * q;
+              totalGanancia += itemGain * q;
               return ni;
             });
 
-            const parentQty = 1;
-            const parentFin = calculateFinancials(totalCost, 0, 'factura', true, false);
+            const explicitParentGain = parseNumber(action.parentGanancia ?? action.ganancia);
+            const resolvedTotalGanancia =
+              explicitParentGain > 0
+                ? explicitParentGain
+                : totalGanancia > 0
+                ? totalGanancia
+                : Math.round(totalCost * 0.2);
+            const parentUnitCost = Math.round(totalCost / parentQty);
+            const parentUnitGanancia = Math.round(resolvedTotalGanancia / parentQty);
+            const allBoleta =
+              validNewItems.length > 0 &&
+              validNewItems.every(
+                (ni: any) => String(ni.tipo_doc_costo || '').toLowerCase() === 'boleta'
+              );
+            const parentDocType: 'factura' | 'boleta' = allBoleta ? 'boleta' : 'factura';
+            const parentIvaIncluido = resolveIvaIncluido(action.iva_incluido);
+            const parentFin = calculateFinancials(
+              parentUnitCost,
+              parentUnitGanancia,
+              parentDocType,
+              parentIvaIncluido,
+              false
+            );
 
             const parentItem = {
+              ...(effectiveOrgId ? { organization_id: effectiveOrgId } : {}),
               event_id: eventId,
               servicio: action.parentName || 'Grupo Agregado',
               detalle: action.parentDetail || 'Consolidado generado por IA',
               tipo_evento: 'Consolidado',
               cantidad: parentQty,
-              costo: totalCost,
-              ganancia: 0,
+              costo: parentUnitCost,
+              ganancia: parentUnitGanancia,
               valor_neto: parentFin.valorNeto,
               iva: parentFin.ivaDebito,
               valor_total: parentFin.valorTotal,
               margen: parentFin.margen,
-              tipo_doc_costo: 'factura',
-              iva_incluido: true,
+              tipo_doc_costo: parentDocType,
+              iva_incluido: parentIvaIncluido,
               es_insumo: false,
               approved: false,
               parent_id: null
@@ -1834,13 +1879,14 @@ export function AiSuggestionsGrid({
             affectedIds.push(insertedParent.id);
 
             const itemsToInsert = validNewItems.map((ni: any) => {
-              const c = Number(ni.costo) || 0;
+              const c = parseNumber(ni.costo) || 0;
               const rawDoc = String(ni.tipo_doc_costo || 'factura').toLowerCase();
               const td = ['factura', 'boleta'].includes(rawDoc) ? rawDoc as 'factura' | 'boleta' : 'factura';
-              
-              const fin = calculateFinancials(c, 0, td, true, true);
+              const childIvaIncluido = resolveIvaIncluido(ni.iva_incluido);
+              const fin = calculateFinancials(c, 0, td, childIvaIncluido, true);
 
               return {
+                ...(effectiveOrgId ? { organization_id: effectiveOrgId } : {}),
                 event_id: eventId,
                 servicio: ni.servicio || 'Insumo',
                 detalle: ni.detalle || '',
@@ -1853,7 +1899,7 @@ export function AiSuggestionsGrid({
                 valor_total: fin.valorTotal,
                 margen: fin.margen,
                 tipo_doc_costo: td,
-                iva_incluido: true,
+                iva_incluido: childIvaIncluido,
                 es_insumo: true,
                 approved: false,
                 parent_id: insertedParent.id
@@ -1876,13 +1922,15 @@ export function AiSuggestionsGrid({
             // Ítems sueltos independientes
             const itemsToInsert = newItemsArray.map((ni: any) => {
               const costo = parseNumber(ni.costo) || 0;
-              const ganancia = parseNumber(ni.ganancia) || Math.round(costo * 0.2);
+              const esInsumo = String(ni.es_insumo ?? 'false').toLowerCase() === 'true' || ni.es_insumo === true;
+              const ganancia = esInsumo ? 0 : (parseNumber(ni.ganancia) || Math.round(costo * 0.2));
               const rawDoc = String(ni.tipo_doc_costo || 'factura').toLowerCase();
               const tipoDoc = ['factura', 'boleta'].includes(rawDoc) ? rawDoc as 'factura' | 'boleta' : 'factura';
-              const esInsumo = String(ni.es_insumo ?? 'false').toLowerCase() === 'true' || ni.es_insumo === true;
-              const fin = calculateFinancials(costo, ganancia, tipoDoc, true, esInsumo);
+              const itemIvaIncluido = resolveIvaIncluido(ni.iva_incluido);
+              const fin = calculateFinancials(costo, ganancia, tipoDoc, itemIvaIncluido, esInsumo);
 
               return {
+                ...(effectiveOrgId ? { organization_id: effectiveOrgId } : {}),
                 event_id: eventId,
                 servicio: ni.servicio || 'Insumo generado',
                 detalle: ni.detalle || '',
@@ -1895,7 +1943,7 @@ export function AiSuggestionsGrid({
                 valor_total: fin.valorTotal,
                 margen: fin.margen,
                 tipo_doc_costo: tipoDoc,
-                iva_incluido: true,
+                iva_incluido: itemIvaIncluido,
                 es_insumo: esInsumo,
                 approved: false,
                 parent_id: null

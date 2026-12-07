@@ -578,18 +578,18 @@ export function getDefaultVerticalWorkspaceState<K extends IndustryType>(
       codigoOt: 'OT-2026-084',
       etapaActual: 'armado',
       unidadesFabricar: 12,
-      horasTallerMaestro: 38,
-      horasInstalacionTerreno: 12,
+      horasTallerMaestro: 3.2,
+      horasInstalacionTerreno: 1,
       tarifaHoraTallerLiquida: 12500,
       tarifaHoraTerrenoLiquida: 14500,
-      superficiePinturaHornoM2: 26,
+      superficiePinturaHornoM2: 2.2,
       costoPinturaM2Factura: 11900,
       porcentajeConsumiblesPct: 8,
       margenObjetivoPct: 35,
       materiales: [
-        { id: 'bm-1', material: 'Plancha Melamina Roble/Grafito 18mm (1,83×2,50m)', tipo: 'plancha', areaPlanchaM2: 4.575, consumoNeto: 46, despuntePct: 14, costoUnidadFactura: 39900 },
-        { id: 'bm-2', material: 'Perfil Acero Estructural 40×40×2mm (Tira 6m)', tipo: 'perfil_6m', areaPlanchaM2: 6, consumoNeto: 94, despuntePct: 10, costoUnidadFactura: 21500 },
-        { id: 'bm-3', material: 'Plancha Acero Laminado 1,5mm Bandejas (1,00×3,00m)', tipo: 'plancha', areaPlanchaM2: 3.0, consumoNeto: 9.5, despuntePct: 15, costoUnidadFactura: 44500 },
+        { id: 'bm-1', material: 'Plancha Melamina Roble/Grafito 18mm (1,83×2,50m)', tipo: 'plancha', areaPlanchaM2: 4.575, consumoNeto: 3.8, despuntePct: 14, costoUnidadFactura: 39900 },
+        { id: 'bm-2', material: 'Perfil Acero Estructural 40×40×2mm (Tira 6m)', tipo: 'perfil_6m', areaPlanchaM2: 6, consumoNeto: 7.8, despuntePct: 10, costoUnidadFactura: 21500 },
+        { id: 'bm-3', material: 'Plancha Acero Laminado 1,5mm Bandejas (1,00×3,00m)', tipo: 'plancha', areaPlanchaM2: 3.0, consumoNeto: 0.8, despuntePct: 15, costoUnidadFactura: 44500 },
       ],
       notasPlanta: 'Soldadura MIG pulida invisible en uniones frontales; despacho paletizado con film alveolar.',
     },
@@ -688,15 +688,83 @@ export function extractOrgVerticalState<K extends IndustryType>(
   return candidate as Partial<VerticalWorkspaceMap[K]>;
 }
 
+export interface VerticalWorkspaceTableRow {
+  state_json?: unknown;
+  updated_at?: string | null;
+}
+
+export async function readVerticalWorkspaceRow<K extends IndustryType>(
+  supabase: any,
+  organizationId: string,
+  industryType: K
+): Promise<{ state_json: Partial<VerticalWorkspaceMap[K]> | null; updated_at: string | null } | null> {
+  if (!supabase || !organizationId) return null;
+  try {
+    const { data, error } = await supabase
+      .from('vertical_workspaces')
+      .select('state_json, updated_at')
+      .eq('organization_id', organizationId)
+      .eq('industry_type', industryType)
+      .maybeSingle();
+
+    if (error || !data || !data.state_json || typeof data.state_json !== 'object') {
+      return null;
+    }
+
+    return {
+      state_json: data.state_json as Partial<VerticalWorkspaceMap[K]>,
+      updated_at: typeof data.updated_at === 'string' ? data.updated_at : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function extractTableVerticalState<K extends IndustryType>(
+  row: VerticalWorkspaceTableRow | null | undefined
+): Partial<VerticalWorkspaceMap[K]> | null {
+  if (!row || !row.state_json || typeof row.state_json !== 'object') return null;
+  const raw = row.state_json as Record<string, unknown>;
+  if (!raw.updatedAt && row.updated_at) {
+    return {
+      ...(raw as Partial<VerticalWorkspaceMap[K]>),
+      updatedAt: row.updated_at,
+    } as Partial<VerticalWorkspaceMap[K]>;
+  }
+  return raw as Partial<VerticalWorkspaceMap[K]>;
+}
+
+function pickFresherVerticalState<K extends IndustryType>(
+  primary: Partial<VerticalWorkspaceMap[K]> | null,
+  fallback: Partial<VerticalWorkspaceMap[K]> | null
+): Partial<VerticalWorkspaceMap[K]> | null {
+  if (primary && fallback) {
+    const primaryTs = (primary as { updatedAt?: string }).updatedAt
+      ? Date.parse(String((primary as { updatedAt?: string }).updatedAt))
+      : 0;
+    const fallbackTs = (fallback as { updatedAt?: string }).updatedAt
+      ? Date.parse(String((fallback as { updatedAt?: string }).updatedAt))
+      : 0;
+    return fallbackTs > primaryTs ? fallback : primary;
+  }
+  return primary || fallback;
+}
+
 export function readHydratedVerticalState<K extends IndustryType>(
   industryType: K,
-  options: { isDemo: boolean; organization?: Organization | null }
+  options: {
+    isDemo: boolean;
+    organization?: Organization | null;
+    verticalWorkspaceRow?: VerticalWorkspaceTableRow | null;
+  }
 ): VerticalWorkspaceMap[K] {
-  const { isDemo, organization } = options;
+  const { isDemo, organization, verticalWorkspaceRow } = options;
+  const fromTable = extractTableVerticalState<K>(verticalWorkspaceRow);
   const fromOrg = extractOrgVerticalState(organization, industryType);
+  const fromRemote = pickFresherVerticalState(fromTable, fromOrg);
 
   if (typeof window === 'undefined') {
-    return mergeWithDefaultVerticalState(industryType, fromOrg);
+    return mergeWithDefaultVerticalState(industryType, fromRemote);
   }
 
   try {
@@ -705,7 +773,7 @@ export function readHydratedVerticalState<K extends IndustryType>(
       if (rawLocal) {
         return mergeWithDefaultVerticalState(industryType, JSON.parse(rawLocal));
       }
-      return mergeWithDefaultVerticalState(industryType, fromOrg);
+      return mergeWithDefaultVerticalState(industryType, fromRemote);
     }
 
     const orgId = organization?.id;
@@ -713,20 +781,20 @@ export function readHydratedVerticalState<K extends IndustryType>(
       ? localStorage.getItem(getOrgVerticalStorageKey(orgId, industryType))
       : null;
 
-    if (rawOrgLocal && fromOrg) {
+    if (rawOrgLocal && fromRemote) {
       const parsedLocal = JSON.parse(rawOrgLocal) as { updatedAt?: string };
       const localTs = parsedLocal?.updatedAt ? Date.parse(parsedLocal.updatedAt) : 0;
-      const orgTs = (fromOrg as { updatedAt?: string })?.updatedAt
-        ? Date.parse(String((fromOrg as { updatedAt?: string }).updatedAt))
+      const remoteTs = (fromRemote as { updatedAt?: string })?.updatedAt
+        ? Date.parse(String((fromRemote as { updatedAt?: string }).updatedAt))
         : 0;
       return mergeWithDefaultVerticalState(
         industryType,
-        localTs > orgTs ? parsedLocal : fromOrg
+        localTs > remoteTs ? parsedLocal : fromRemote
       );
     }
 
-    if (fromOrg) {
-      return mergeWithDefaultVerticalState(industryType, fromOrg);
+    if (fromRemote) {
+      return mergeWithDefaultVerticalState(industryType, fromRemote);
     }
 
     if (rawOrgLocal) {
@@ -736,5 +804,5 @@ export function readHydratedVerticalState<K extends IndustryType>(
     // Fallback to defaults if JSON parsing fails
   }
 
-  return mergeWithDefaultVerticalState(industryType, fromOrg);
+  return mergeWithDefaultVerticalState(industryType, fromRemote);
 }
