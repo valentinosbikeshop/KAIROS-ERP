@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { hardNavigate } from '@/lib/hard-navigation';
 import {
   Shield,
   Loader2,
@@ -640,7 +641,7 @@ function GovernancePageInner() {
         setActionLoadingId(null);
         return;
       }
-      window.location.href = '/dashboard?workspace=1';
+      hardNavigate('/dashboard?workspace=1');
     } catch {
       setFeedback({ type: 'error', message: 'Error de conexión al cambiar de entorno.' });
       setActionLoadingId(null);

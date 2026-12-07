@@ -1,7 +1,6 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
   AlertTriangle,
@@ -13,7 +12,6 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
-  Crown,
   ExternalLink,
   FileCheck2,
   FileSpreadsheet,

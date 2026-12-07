@@ -29,7 +29,6 @@ import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import { useUser } from '@/hooks/use-user';
 import {
   GENERIC_VIATICO_ZONES,
-  getBaseQuantityConfig,
   type ViaticoZoneConfig,
 } from '@/components/events/project-helpers';
 import type { QuoteCurrency, TaxRegime } from '@/types/database';
@@ -99,7 +98,6 @@ export function AiSuggestionsGrid({
     !entitlements.isExpiredLock &&
     (isDuoExempt || can(profile, 'create_edit_quotes', entitlements));
   const activeTaxRegime: TaxRegime = taxRegime || organization?.tax_regime || 'afecto_iva';
-  const baseQtyCfg = getBaseQuantityConfig(industry.id);
   const showForeign = currency !== 'CLP' && exchangeRate > 1;
   const fxRates =
     currency === 'UF' ? { uf: exchangeRate } : currency === 'USD' ? { usd: exchangeRate } : undefined;
@@ -898,55 +896,6 @@ export function AiSuggestionsGrid({
     }
   };
 
-    const handleDuplicate = async (id: string) => {
-    try {
-      const itemToDuplicate = editableSuggestions.find(s => s.id === id);
-      if (!itemToDuplicate) return;
-
-      const isParent = itemToDuplicate.tipo_evento === 'Consolidado';
-      
-      const { id: _, created_at: __, ...itemData } = itemToDuplicate as any;
-      itemData.servicio = `${itemData.servicio} (Copia)`;
-      
-      const { data: newParentData, error: parentError } = await (supabase
-        .from('event_items') as any)
-        .insert(itemData)
-        .select()
-        .single();
-        
-      if (parentError) throw parentError;
-      
-      const createdParent = newParentData as EventItem;
-      let newItems: EventItem[] = [createdParent];
-
-      if (isParent) {
-        const childrenToDuplicate = editableSuggestions.filter(s => s.parent_id === id);
-        if (childrenToDuplicate.length > 0) {
-          const childrenData = childrenToDuplicate.map(child => {
-            const { id: _childId, created_at: _childCreatedAt, ...childData } = child as any;
-            childData.parent_id = createdParent.id;
-            return childData;
-          });
-          
-          const { data: newChildrenData, error: childrenError } = await (supabase
-            .from('event_items') as any)
-            .insert(childrenData)
-            .select();
-            
-          if (childrenError) throw childrenError;
-          newItems = [...newItems, ...(newChildrenData as EventItem[])];
-        }
-      }
-      
-      setEditableSuggestions(prev => [...prev, ...newItems]);
-      if (onDraftChanged) onDraftChanged();
-      
-    } catch (e) {
-      console.error('Error duplicando:', e);
-      alert('Error al duplicar el ítem.');
-    }
-  };
-
   const handleDropItem = async (draggedId: string, targetParentId: string) => {
     if (draggedId === targetParentId) return;
     
@@ -1251,74 +1200,6 @@ export function AiSuggestionsGrid({
     }
   };
 
-  const handleSplitItem = async (item: EventItem) => {
-    if (!item.cantidad || item.cantidad <= 1) return;
-    const promptVal = window.prompt(
-      `¿Cuántas unidades deseas separar de "${item.servicio}" (disponibles: ${item.cantidad})?\nSe creará una nueva fila en borrador con la misma factura vinculada.`,
-      Math.floor(item.cantidad / 2).toString()
-    );
-    if (!promptVal) return;
-    const splitQty = Math.round(parseChileanNumberOrZero(promptVal));
-    if (isNaN(splitQty) || splitQty < 1 || splitQty >= item.cantidad) {
-      alert(`La cantidad a separar debe ser entre 1 y ${item.cantidad - 1}.`);
-      return;
-    }
-
-    const remainingQty = item.cantidad - splitQty;
-    const originalBase = item.cantidad_original || item.cantidad;
-    const itemIvaIncluido = item.iva_incluido ?? true;
-    const splitFin = calculateFinancials(item.costo, item.ganancia, item.tipo_doc_costo || 'factura', itemIvaIncluido, item.es_insumo ?? true);
-
-    try {
-      // 1. Create separated row
-      const newSplitItem = {
-        event_id: eventId,
-        servicio: item.servicio,
-        detalle: `Separado de compra (${splitQty} de ${originalBase} un)`,
-        tipo_evento: item.tipo_evento,
-        cantidad: splitQty,
-        costo: item.costo,
-        ganancia: item.ganancia,
-        valor_neto: splitFin.valorNeto,
-        iva: splitFin.ivaDebito,
-        valor_total: splitFin.valorTotal,
-        margen: splitFin.margen,
-        tipo_doc_costo: item.tipo_doc_costo || 'factura',
-        factura_url: item.factura_url,
-        iva_incluido: itemIvaIncluido,
-        es_insumo: item.es_insumo ?? true,
-        approved: false,
-        parent_id: item.parent_id || null,
-        source_item_id: item.id,
-        cantidad_original: originalBase,
-      };
-
-      const { error: insertErr } = await (supabase.from('event_items') as any).insert(newSplitItem);
-      if (insertErr && (insertErr.message?.includes('source_item_id') || insertErr.code === 'PGRST204')) {
-        const { source_item_id: _, cantidad_original: __, ...fallbackItem } = newSplitItem;
-        await (supabase.from('event_items') as any).insert(fallbackItem);
-      }
-
-      // 2. Update original row
-      const updateData: any = {
-        cantidad: remainingQty,
-        cantidad_original: originalBase,
-        detalle: item.detalle ? `${item.detalle} (${remainingQty} restantes)` : `Compra original (${remainingQty} restantes de ${originalBase})`,
-      };
-
-      const { error: updateErr } = await (supabase.from('event_items') as any).update(updateData).eq('id', item.id);
-      if (updateErr && (updateErr.message?.includes('cantidad_original') || updateErr.code === 'PGRST204')) {
-        delete updateData.cantidad_original;
-        await (supabase.from('event_items') as any).update(updateData).eq('id', item.id);
-      }
-
-      if (onDraftChanged) onDraftChanged();
-    } catch (err: any) {
-      console.error('Error splitting item in draft:', err);
-      alert('Error al separar el insumo: ' + err.message);
-    }
-  };
-
   const handlePerformConsolidate = async ({
     name,
     quantity,
@@ -1574,7 +1455,6 @@ export function AiSuggestionsGrid({
         else if (action.type === 'UNCONSOLIDATE') {
           // Desarmar grupo padre completo
           if (action.parentId) {
-            const parent = newSuggestions.find(s => s.id === action.parentId);
             const children = newSuggestions.filter(s => s.parent_id === action.parentId);
             
             for (const child of children) {
@@ -2053,7 +1933,6 @@ export function AiSuggestionsGrid({
   const provisionIvaSII = projectFin.ivaNetoF29;
   const remanenteIvaFavor = projectFin.remanenteIvaF29;
 
-  const cashTrasMermas = cashInmediato - montoMermas;
   const gananciaNetaLimpia = projectFin.utilidadNeta - montoMermas;
   const margenFinal =
     projectFin.facturacionNeta > 0

@@ -20,6 +20,7 @@ import { Badge } from '@/components/ui/badge';
 import { FiguraLogo } from '@/components/ui/figura-logo';
 import { Building2, KeyRound, Sparkles, ArrowLeft, ShieldCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { hardNavigate } from '@/lib/hard-navigation';
 
 type RegisterMode = 'owner' | 'invite';
 
@@ -215,7 +216,7 @@ export function RegisterForm() {
         }
 
         setSuccessMessage('Empresa creada. Preparando tu estudio de personalización...');
-        window.location.assign('/onboarding');
+        hardNavigate('/onboarding');
         return;
       }
 
@@ -269,7 +270,7 @@ export function RegisterForm() {
       }
 
       setSuccessMessage('Acceso activado correctamente. Ingresando al entorno...');
-      window.location.assign('/dashboard');
+      hardNavigate('/dashboard');
     } catch (err: any) {
       setError(err.message || 'Error al registrarse');
     } finally {

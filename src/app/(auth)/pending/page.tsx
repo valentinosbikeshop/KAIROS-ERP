@@ -13,6 +13,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { FiguraLogo } from '@/components/ui/figura-logo';
 import { createClient } from '@/lib/supabase/client';
+import { hardNavigate } from '@/lib/hard-navigation';
 
 export default function PendingPage() {
   const [signingOut, setSigningOut] = useState(false);
@@ -22,7 +23,7 @@ export default function PendingPage() {
     try {
       const supabase = createClient();
       await supabase.auth.signOut();
-      window.location.href = '/login';
+      hardNavigate('/login');
     } finally {
       setSigningOut(false);
     }

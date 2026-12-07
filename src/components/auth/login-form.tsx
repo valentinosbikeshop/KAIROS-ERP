@@ -16,7 +16,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
-import { Loader2, KeyRound, ArrowLeft, Mail, Smartphone } from 'lucide-react';
+import { KeyRound, ArrowLeft, Mail } from 'lucide-react';
+import { hardNavigate } from '@/lib/hard-navigation';
 import { FiguraLogo } from '@/components/ui/figura-logo';
 
 export function LoginForm() {
@@ -82,7 +83,7 @@ export function LoginForm() {
         email.trim().toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()
           ? '/saas-hq'
           : '/dashboard';
-      window.location.assign(destination);
+      hardNavigate(destination);
       return;
     } catch (err: any) {
       setError(err.message || 'Error al iniciar sesión');
@@ -154,7 +155,7 @@ export function LoginForm() {
         email.trim().toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()
           ? '/saas-hq'
           : '/dashboard';
-      window.location.assign(destination);
+      hardNavigate(destination);
       return;
     } catch (err: any) {
       setError(err.message || 'Error al validar código 2FA');
@@ -241,7 +242,24 @@ export function LoginForm() {
                     <span className="text-slate-600">(este código no se envía por correo)</span>.
                   </span>
                 </div>
-              ) : null}
+              ) : (
+                <div className="p-3.5 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-800 flex items-start gap-2.5">
+                  <Mail className="h-4 w-4 text-[#8C6F42] shrink-0 mt-0.5" />
+                  <span className="leading-relaxed">
+                    Código de verificación enviado por correo a{' '}
+                    <strong>{maskedMfaEmail || email}</strong>.{' '}
+                    {emailOtpSent ? (
+                      <span className="text-slate-600">
+                        Ingresa los 6 dígitos recibidos (válido por 10 minutos; revisa spam si no aparece).
+                      </span>
+                    ) : (
+                      <span className="text-slate-600">
+                        Ingresa el código de 6 dígitos enviado a tu bandeja de entrada.
+                      </span>
+                    )}
+                  </span>
+                </div>
+              )}
 
               <div className="space-y-2">
                 <Label htmlFor="mfaCode">

@@ -30,10 +30,8 @@ function buildDeterministicAdvisorFallback(params: {
       it.servicio !== 'GASTO_REAL'
   );
 
-  let costoBruto = 0;
   let costoNeto = 0;
   let ventaNeta = 0;
-  let ventaBruta = 0;
   let ivaDebito = 0;
   let ivaCredito = 0;
   let honorariosTotal = 0;
@@ -49,17 +47,14 @@ function buildDeterministicAdvisorFallback(params: {
     const cNeto = isBoleta || isExento ? c : Math.round(c / 1.19);
     const cred = c - cNeto;
 
-    costoBruto += c;
     costoNeto += cNeto;
     ivaCredito += cred;
     if (isBoleta) honorariosTotal += c;
 
     if (!it.es_insumo) {
       const vn = Math.max(0, Number(it.valor_neto) || 0) * qty;
-      const vt = Math.max(0, Number(it.valor_total) || 0) * qty;
       const iva = Math.max(0, Number(it.iva) || 0) * qty;
       ventaNeta += vn;
-      ventaBruta += vt;
       ivaDebito += iva;
 
       const mPct = vn > 0 ? ((vn - cNeto) / vn) * 100 : 0;

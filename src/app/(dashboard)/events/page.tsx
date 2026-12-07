@@ -24,6 +24,7 @@ import { Event } from '@/types';
 export default function EventsPage() {
   const { terms, industry, entitlements, plans, isDuoExempt, isDemo, organization, profile } =
     useWorkspaceConfig();
+  const organizationId = organization?.id;
   const canCreateOrEditQuotes = isDuoExempt || can(profile, 'create_edit_quotes', entitlements);
   const [events, setEvents] = useState<Event[]>([]);
   const [allEventsForQuota, setAllEventsForQuota] = useState<
@@ -48,9 +49,9 @@ export default function EventsPage() {
       .from('events')
       .select('id, status, created_at, deleted_at');
 
-    if (organization?.id) {
-      listQuery = listQuery.eq('organization_id', organization.id);
-      quotaQuery = quotaQuery.eq('organization_id', organization.id);
+    if (organizationId) {
+      listQuery = listQuery.eq('organization_id', organizationId);
+      quotaQuery = quotaQuery.eq('organization_id', organizationId);
     }
 
     const [{ data, error }, { data: quotaRows }] = await Promise.all([
@@ -70,7 +71,7 @@ export default function EventsPage() {
       );
     }
     setLoading(false);
-  }, []);
+  }, [organizationId]);
 
   useEffect(() => {
     fetchEvents();

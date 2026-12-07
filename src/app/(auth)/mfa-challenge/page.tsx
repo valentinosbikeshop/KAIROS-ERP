@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { hardNavigate } from '@/lib/hard-navigation';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -73,7 +74,7 @@ export default function MfaChallengePage() {
         const isSuper =
           (userData?.user?.email || '').toLowerCase() ===
           (process.env.NEXT_PUBLIC_SUPER_ADMIN_EMAIL || 'valentinosbikeshop@gmail.com').toLowerCase();
-        window.location.href = isSuper ? '/saas-hq' : '/dashboard';
+        hardNavigate(isSuper ? '/saas-hq' : '/dashboard');
         return;
       }
 
@@ -82,7 +83,7 @@ export default function MfaChallengePage() {
 
       const totpFactor = factorsData?.totp?.find((f) => f.status === 'verified');
       if (!totpFactor) {
-        window.location.href = '/dashboard';
+        hardNavigate('/dashboard');
         return;
       }
 
@@ -99,7 +100,7 @@ export default function MfaChallengePage() {
       const isSuper =
         (userData?.user?.email || '').toLowerCase() ===
         (process.env.NEXT_PUBLIC_SUPER_ADMIN_EMAIL || 'valentinosbikeshop@gmail.com').toLowerCase();
-      window.location.href = isSuper ? '/saas-hq' : '/dashboard';
+      hardNavigate(isSuper ? '/saas-hq' : '/dashboard');
     } catch (err: any) {
       setError(err.message || 'No se pudo validar el código 2FA.');
       setLoading(false);
@@ -109,7 +110,7 @@ export default function MfaChallengePage() {
   const handleSignOut = async () => {
     await fetch('/api/auth/mfa-email/verify', { method: 'DELETE' }).catch(() => {});
     await supabase.auth.signOut();
-    window.location.href = '/login';
+    hardNavigate('/login');
   };
 
   const busy = loading || sendingEmail;

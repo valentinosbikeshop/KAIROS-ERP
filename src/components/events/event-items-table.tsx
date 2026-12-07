@@ -14,8 +14,7 @@ import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ChileanNumberInput } from '@/components/ui/chilean-number-input';
-import { parseChileanNumberOrZero } from '@/lib/chilean-number';
-import { Trash2, Loader2, FileUp, ExternalLink, ChevronDown, ChevronRight, Combine, Split, GitFork, X, Sparkles, GripVertical, Undo2, Banknote, Receipt, TrendingUp } from 'lucide-react';
+import { Trash2, Loader2, FileUp, ExternalLink, ChevronDown, ChevronRight, Combine, GitFork, X, GripVertical, Undo2, Banknote, Receipt, TrendingUp } from 'lucide-react';
 import { useDragAutoScroll } from '@/hooks/use-drag-auto-scroll';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import { useUser } from '@/hooks/use-user';
@@ -561,74 +560,6 @@ export function EventItemsTable({
     } catch (err: any) {
       console.error('Error distributing item:', err);
       alert('Error al derivar el insumo: ' + err.message);
-    }
-  };
-
-  const handleSplitItem = async (item: EventItem) => {
-    if (!item.cantidad || item.cantidad <= 1) return;
-    const promptVal = window.prompt(
-      `¿Cuántas unidades deseas separar de "${item.servicio}" (disponibles: ${item.cantidad})?\nSe creará una nueva fila con la misma factura vinculada.`,
-      Math.floor(item.cantidad / 2).toString()
-    );
-    if (!promptVal) return;
-    const splitQty = Math.round(parseChileanNumberOrZero(promptVal));
-    if (isNaN(splitQty) || splitQty < 1 || splitQty >= item.cantidad) {
-      alert(`La cantidad a separar debe ser entre 1 y ${item.cantidad - 1}.`);
-      return;
-    }
-
-    const remainingQty = item.cantidad - splitQty;
-    const originalBase = item.cantidad_original || item.cantidad;
-    const itemIvaIncluido = item.iva_incluido ?? true;
-    const splitFin = calculateFinancials(item.costo, item.ganancia, item.tipo_doc_costo || 'factura', itemIvaIncluido, item.es_insumo ?? true);
-
-    try {
-      // 1. Create separated row
-      const newSplitItem = {
-        event_id: eventId,
-        servicio: item.servicio,
-        detalle: `Separado de compra (${splitQty} de ${originalBase} un)`,
-        tipo_evento: item.tipo_evento,
-        cantidad: splitQty,
-        costo: item.costo,
-        ganancia: item.ganancia,
-        valor_neto: splitFin.valorNeto,
-        iva: splitFin.ivaDebito,
-        valor_total: splitFin.valorTotal,
-        margen: splitFin.margen,
-        tipo_doc_costo: item.tipo_doc_costo || 'factura',
-        factura_url: item.factura_url,
-        iva_incluido: itemIvaIncluido,
-        es_insumo: item.es_insumo ?? true,
-        approved: true,
-        parent_id: item.parent_id || null,
-        source_item_id: item.id,
-        cantidad_original: originalBase,
-      };
-
-      const { error: insertErr } = await (supabase.from('event_items') as any).insert(newSplitItem);
-      if (insertErr && (insertErr.message?.includes('source_item_id') || insertErr.code === 'PGRST204')) {
-        const { source_item_id: _, cantidad_original: __, ...fallbackItem } = newSplitItem;
-        await (supabase.from('event_items') as any).insert(fallbackItem);
-      }
-
-      // 2. Update original row
-      const updateData: any = {
-        cantidad: remainingQty,
-        cantidad_original: originalBase,
-        detalle: item.detalle ? `${item.detalle} (${remainingQty} restantes)` : `Compra original (${remainingQty} restantes de ${originalBase})`,
-      };
-
-      const { error: updateErr } = await (supabase.from('event_items') as any).update(updateData).eq('id', item.id);
-      if (updateErr && (updateErr.message?.includes('cantidad_original') || updateErr.code === 'PGRST204')) {
-        delete updateData.cantidad_original;
-        await (supabase.from('event_items') as any).update(updateData).eq('id', item.id);
-      }
-
-      if (onItemDeleted) onItemDeleted();
-    } catch (err: any) {
-      console.error('Error splitting item:', err);
-      alert('Error al separar el insumo: ' + err.message);
     }
   };
 

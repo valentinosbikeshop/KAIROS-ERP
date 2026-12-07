@@ -322,7 +322,7 @@ export function useVerticalWorkspace<K extends IndustryType>({
     setLastSavedAt((fresh as { updatedAt?: string }).updatedAt || null);
     setSyncStatus('saving');
     await persistRemote(fresh);
-  }, [industryType, persistRemote, writeLocalImmediately]);
+  }, [industryType, isReadOnly, persistRemote, writeLocalImmediately]);
 
   return {
     state,

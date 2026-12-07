@@ -1,9 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import confetti from 'canvas-confetti';
 import Link from 'next/link';
 import {
   ChevronLeft,
@@ -204,14 +203,6 @@ export function FiguraGuideBot() {
   const [cardHeight, setCardHeight] = useState(240);
   const [pillCollapsed, setPillCollapsed] = useState(false);
 
-  const fireConfetti = useMemo(
-    () =>
-      typeof window !== 'undefined'
-        ? confetti.create(undefined, { resize: true, useWorker: false })
-        : null,
-    []
-  );
-
   useEffect(() => {
     if (!isActive) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -242,19 +233,25 @@ export function FiguraGuideBot() {
   }, [isActive, isCelebrating, currentStepIndex]);
 
   useEffect(() => {
-    if (!isCelebrating || shouldReduceMotion || !fireConfetti) return;
-    try {
-      fireConfetti({
-        particleCount: 55,
-        spread: 65,
-        origin: { y: 0.65 },
-        colors: ['#D8C39E', '#4FA88B', '#5E89E8', '#EDE0C8'],
-        disableForReducedMotion: true,
-      });
-    } catch {
-      // Ignore confetti errors
-    }
-  }, [isCelebrating, shouldReduceMotion, fireConfetti]);
+    if (!isCelebrating || shouldReduceMotion || typeof window === 'undefined') return;
+    let cancelled = false;
+    void import('canvas-confetti')
+      .then(({ default: confetti }) => {
+        if (cancelled) return;
+        const fireConfetti = confetti.create(undefined, { resize: true, useWorker: false });
+        fireConfetti({
+          particleCount: 55,
+          spread: 65,
+          origin: { y: 0.65 },
+          colors: ['#D8C39E', '#4FA88B', '#5E89E8', '#EDE0C8'],
+          disableForReducedMotion: true,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isCelebrating, shouldReduceMotion]);
 
   const mood: MascotMood = useMemo(() => {
     if (isCelebrating) return 'celebrating';
