@@ -32,6 +32,7 @@ import { canCreateProject, countProjectsForQuota } from '@/lib/plan-guards';
 import { createClient } from '@/lib/supabase/client';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import { formatCLP } from '@/lib/utils';
+import { hardNavigate } from '@/lib/hard-navigation';
 import {
   LOCAL_DEMO_CONSENT_KEY,
   disableLocalDemoMode,
@@ -52,7 +53,7 @@ export function isEventDetailRoute(pathname: string | null | undefined): boolean
 }
 
 export function DemoBanner({
-  onSignOut,
+  onSignOut: _onSignOut,
 }: {
   isSuperAdmin?: boolean;
   onSignOut?: () => Promise<void> | void;
@@ -187,13 +188,13 @@ export function DemoBanner({
     setResetMessage('Datos de demostración restaurados al estado inicial.');
     setTimeout(() => {
       setConfirmOpen(false);
-      window.location.href = '/dashboard';
+      hardNavigate('/dashboard');
     }, 450);
   };
 
   const handleExitDemo = async () => {
     disableLocalDemoMode();
-    window.location.href = '/';
+    hardNavigate('/');
   };
 
   const demoPlans = planCatalog.filter((p) => (p.id as string) !== 'custom');

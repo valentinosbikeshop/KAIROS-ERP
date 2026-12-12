@@ -90,6 +90,7 @@ export default function DashboardPage() {
   })
   const [loading, setLoading] = useState(true)
 
+  const organizationId = organization?.id
   const taxRegime = organization?.bank_info?.__saas_config?.tax_regime
   const honorariosPolicy =
     organization?.bank_info?.__saas_config?.honorarios_retention_policy || 'contractor'
@@ -103,8 +104,8 @@ export default function DashboardPage() {
         .from('events')
         .select('id, name, status, event_date, month, year, tax_regime, has_retail_sales, event_items(*)')
         .is('deleted_at', null)
-      if (organization?.id) {
-        query = query.eq('organization_id', organization.id)
+      if (organizationId) {
+        query = query.eq('organization_id', organizationId)
       }
       const { data: eventsData, error: eventsError } = await query
 
@@ -187,7 +188,7 @@ export default function DashboardPage() {
     } finally {
       setLoading(false)
     }
-  }, [isAdmin, isDemo, taxRegime, honorariosPolicy])
+  }, [isAdmin, isDemo, organizationId, taxRegime, honorariosPolicy])
 
   useEffect(() => {
     fetchData()

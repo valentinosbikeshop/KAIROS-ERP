@@ -27,6 +27,7 @@ import { createClient } from '@/lib/supabase/client';
 import { disableLocalDemoMode } from '@/lib/supabase/local-demo-client';
 import { canCreateProject, countProjectsForQuota } from '@/lib/plan-guards';
 import { FIGURA_HQ_ORG_SLUG } from '@/lib/constants';
+import { hardNavigate } from '@/lib/hard-navigation';
 import { Loader2, Eye, ArrowLeft } from 'lucide-react';
 
 export default function DashboardLayout({
@@ -106,7 +107,7 @@ export default function DashboardLayout({
   const handleSignOut = async () => {
     if (isDemo) {
       disableLocalDemoMode();
-      window.location.href = '/';
+      hardNavigate('/');
       return;
     }
     try {
@@ -128,7 +129,7 @@ export default function DashboardLayout({
         });
       }
     } finally {
-      window.location.href = '/login';
+      hardNavigate('/login');
     }
   };
 
@@ -141,7 +142,7 @@ export default function DashboardLayout({
         body: JSON.stringify({ returnHome: true }),
       });
       if (res.ok) {
-        window.location.href = '/saas-hq';
+        hardNavigate('/saas-hq');
       } else {
         setReturningHome(false);
       }

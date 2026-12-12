@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { hardNavigate } from '@/lib/hard-navigation';
 import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import { ROLE_METADATA } from '@/lib/rbac';
 import { formatSantiagoLocaleDateTime } from '@/lib/santiago-date';
@@ -88,7 +89,7 @@ export default function SecurityPage() {
       const { error } = await supabase.auth.signOut({ scope });
       if (error) throw error;
       if (scope === 'global') {
-        window.location.href = '/login';
+        hardNavigate('/login');
         return;
       }
       setFeedback({

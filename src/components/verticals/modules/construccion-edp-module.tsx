@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { netFromGross } from '@/lib/finance-core';
+import { DEFAULT_UF_RATE_CLP } from '@/lib/constants';
 import { formatCLP, formatCurrencyAmount } from '@/lib/utils';
 import type {
   CalculatedQuoteLineItem,
@@ -34,7 +35,7 @@ interface Props {
 }
 
 export function ConstruccionEdpModule({ state, ufRateClp, onChange }: Props) {
-  const safeUf = ufRateClp > 1000 ? ufRateClp : 38500;
+  const safeUf = ufRateClp > 1000 ? ufRateClp : DEFAULT_UF_RATE_CLP;
 
   const calc = useMemo(() => {
     let contratoTotalNeto = 0;
@@ -137,6 +138,8 @@ export function ConstruccionEdpModule({ state, ufRateClp, onChange }: Props) {
     return {
       rows,
       contratoTotalNeto,
+      avanceAcumuladoAnteriorNeto,
+      avanceAcumuladoActualNeto,
       edpBrutoPeriodoNeto,
       amortizacionAnticipo,
       retencionGarantiaPeriodo,
@@ -455,9 +458,22 @@ export function ConstruccionEdpModule({ state, ufRateClp, onChange }: Props) {
               </div>
 
               <div className="space-y-1.5 font-mono tabular-nums">
+                <div className="flex justify-between text-muted-foreground">
+                  <span className="font-sans">Avance Acumulado Anterior:</span>
+                  <span>{formatCLP(calc.avanceAcumuladoAnteriorNeto)}</span>
+                </div>
                 <div className="flex justify-between">
-                  <span className="font-sans text-muted-foreground">Subtotal Avance Período + Extras:</span>
+                  <span className="font-sans text-muted-foreground">(+) Avance Presente EDP + Extras:</span>
                   <span className="font-semibold">{formatCLP(calc.edpBrutoPeriodoNeto)}</span>
+                </div>
+                <div className="flex justify-between border-t border-slate-200/80 pt-1 text-slate-800">
+                  <span className="font-sans font-medium">(=) Avance Acumulado a la Fecha:</span>
+                  <span className="font-semibold">
+                    {formatCLP(
+                      calc.avanceAcumuladoActualNeto +
+                        Math.max(0, state.obrasExtraordinariasNeto || 0)
+                    )}
+                  </span>
                 </div>
                 <div className="flex justify-between text-rose-700">
                   <span className="font-sans">(-) Amortización Anticipo ({state.anticipoPactadoPct}%):</span>
@@ -468,7 +484,7 @@ export function ConstruccionEdpModule({ state, ufRateClp, onChange }: Props) {
                   <span>-{formatCLP(calc.retencionGarantiaPeriodo)}</span>
                 </div>
                 <div className="flex justify-between border-t border-slate-300 pt-1.5 text-sm font-bold text-[#0D8A72]">
-                  <span className="font-sans">Certificado Neto EDP #{state.numeroEdp}:</span>
+                  <span className="font-sans">(=) Certificado Neto EDP #{state.numeroEdp}:</span>
                   <span>
                     {formatCLP(calc.netoAFacturarEdp)} ({formatCurrencyAmount(calc.netoAFacturarEdp, 'UF', safeUf)})
                   </span>

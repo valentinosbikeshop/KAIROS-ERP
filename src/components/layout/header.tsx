@@ -6,6 +6,7 @@ import { useWorkspaceConfig } from '@/hooks/use-workspace-config';
 import { createClient } from '@/lib/supabase/client';
 import { disableLocalDemoMode } from '@/lib/supabase/local-demo-client';
 import { FIGURA_HQ_ORG_SLUG } from '@/lib/constants';
+import { hardNavigate } from '@/lib/hard-navigation';
 import { formatCLP } from '@/lib/utils';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -45,7 +46,7 @@ export function Header({ onToggleSidebar, onSignOut }: HeaderProps) {
     try {
       if (isDemo && !isSuperAdmin) {
         disableLocalDemoMode();
-        window.location.href = '/';
+        hardNavigate('/');
         return;
       }
       if (onSignOut) {
@@ -61,7 +62,7 @@ export function Header({ onToggleSidebar, onSignOut }: HeaderProps) {
       }
       await fetch('/api/auth/mfa-email/verify', { method: 'DELETE' }).catch(() => {});
       await supabase.auth.signOut();
-      window.location.href = '/login';
+      hardNavigate('/login');
     } finally {
       setSigningOut(false);
     }

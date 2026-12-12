@@ -5,7 +5,6 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   AlertTriangle,
-  ArrowDownRight,
   ArrowUpRight,
   CalendarDays,
   Download,

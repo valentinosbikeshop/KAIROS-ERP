@@ -24,7 +24,6 @@ import {
 } from '@/components/events/project-helpers';
 import {
   formatCLP,
-  formatCurrencyAmount,
   formatDateCL,
   formatPercentageCL,
   formatRutCL,

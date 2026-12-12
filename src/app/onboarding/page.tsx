@@ -25,6 +25,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { FiguraLogo } from '@/components/ui/figura-logo';
 import { cn, formatCLP } from '@/lib/utils';
+import { hardNavigate } from '@/lib/hard-navigation';
 import type { BillingCycle } from '@/lib/entitlements';
 import type {
   IndustryType,
@@ -156,7 +157,7 @@ export default function OnboardingStudioPage() {
     billingCycle: BillingCycle = 'monthly'
   ) => {
     if (isPreviewMode) {
-      window.location.href = '/governance';
+      hardNavigate('/governance');
       return;
     }
     setCheckoutLoading(tier);
@@ -171,7 +172,7 @@ export default function OnboardingStudioPage() {
       const data = await res.json().catch(() => ({}));
 
       if (data?.mfaEnrollmentRequired) {
-        window.location.href = '/security?mfa_required=1';
+        hardNavigate('/security?mfa_required=1');
         return;
       }
 
@@ -186,11 +187,11 @@ export default function OnboardingStudioPage() {
       }
 
       if (data.paymentUrl) {
-        window.location.href = data.paymentUrl;
+        hardNavigate(data.paymentUrl);
         return;
       }
 
-      window.location.href = '/dashboard';
+      hardNavigate('/dashboard');
     } catch (err: any) {
       setError(err.message || 'Error al activar el plan');
     } finally {
