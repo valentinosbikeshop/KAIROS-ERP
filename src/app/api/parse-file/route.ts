@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { extractPdfTextSafe } from '@/lib/pdf-extract';
 import { parseSpreadsheetBufferToText } from '@/lib/spreadsheet-io';
 import { getAuthenticatedContext } from '@/lib/supabase/admin';
-import { validateSpreadsheetMagicBytes } from '@/lib/file-validation';
+import { validateImageMagicBytes, validateSpreadsheetMagicBytes } from '@/lib/file-validation';
 import {
-  checkSlidingWindowLimit,
+  checkDistributedRateLimit,
   executeGeminiWithCascade,
   extractClientIp,
   guardAiEndpoint,
@@ -130,8 +130,8 @@ export async function POST(req: NextRequest) {
       });
     };
 
-    const enforceLocalParseRateLimit = (): NextResponse | null => {
-      const allowed = checkSlidingWindowLimit(`parse_local:${clientIp}`, 120, 60 * 60 * 1000);
+    const enforceLocalParseRateLimit = async (): Promise<NextResponse | null> => {
+      const allowed = await checkDistributedRateLimit(`parse_local:${clientIp}`, 120, 3600);
       if (!allowed) {
         return NextResponse.json(
           { error: 'Demasiados archivos procesados por hora. Intenta nuevamente más tarde.' },
@@ -229,7 +229,7 @@ export async function POST(req: NextRequest) {
 
       // Extracción local determinística cuando el PDF contiene capa de texto (>= 60 chars útiles)
       if (text.replace(/\s+/g, '').length >= 60) {
-        const localLimitRes = enforceLocalParseRateLimit();
+        const localLimitRes = await enforceLocalParseRateLimit();
         if (localLimitRes) return localLimitRes;
         return formatParsedResponse(text);
       }
@@ -283,18 +283,29 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
-      const localLimitRes = enforceLocalParseRateLimit();
+      const localLimitRes = await enforceLocalParseRateLimit();
       if (localLimitRes) return localLimitRes;
       return formatParsedResponse(text);
     } else if (fileType === 'text/plain' || fileName.endsWith('.txt')) {
       text = buffer.toString('utf8');
-      const localLimitRes = enforceLocalParseRateLimit();
+      const localLimitRes = await enforceLocalParseRateLimit();
       if (localLimitRes) return localLimitRes;
       return formatParsedResponse(text);
     } else if (
       fileType.startsWith('image/') ||
       ['.jpg', '.jpeg', '.png', '.webp', '.heic'].some((ext) => fileName.endsWith(ext))
     ) {
+      const imageValidation = validateImageMagicBytes(buffer, rawName, fileType);
+      if (!imageValidation.valid) {
+        return NextResponse.json(
+          {
+            error:
+              imageValidation.error ||
+              'La imagen adjunta está dañada o no tiene un formato de imagen válido.',
+          },
+          { status: 400 }
+        );
+      }
       ocrGuard = await guardAiEndpoint(ctx, clientIp, { demoPlanTier });
       if (!ocrGuard.allowed && ocrGuard.response) {
         return ocrGuard.response;
@@ -302,7 +313,7 @@ export async function POST(req: NextRequest) {
       const sizeKb = Math.max(1, Math.round(file.size / 1024));
       const localFallback = `Imagen adjunta (${rawName}, ${sizeKb} KB). OCR multimodal en modo respaldo local sin facturación Gemini activa.`;
       text = await runMultimodalOcrWithFallback(
-        fileType || 'image/jpeg',
+        imageValidation.detectedMime || fileType || 'image/jpeg',
         localFallback,
         ocrGuard.isDemoMode,
         Boolean(ocrGuard.forceDeterministicDemo)

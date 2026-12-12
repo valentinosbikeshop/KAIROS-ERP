@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 
 const KHIPU_BASE_URL = 'https://payment-api.khipu.com/v3';
+export const KHIPU_WEBHOOK_MAX_BYTES = 65_536;
 
 export interface CreateKhipuPaymentInput {
   amountClp: number;
@@ -84,6 +85,7 @@ export async function getKhipuPaymentStatus(paymentId: string): Promise<{
   currency?: string;
   transaction_id?: string;
   conciliation_date?: string;
+  receiver_id?: string | number;
 }> {
   const apiKey = process.env.KHIPU_API_KEY?.trim();
   if (!apiKey) {
@@ -104,7 +106,27 @@ export async function getKhipuPaymentStatus(paymentId: string): Promise<{
     throw new Error(`Error consultando pago Khipu (${res.status}): ${errText}`);
   }
 
-  return await res.json();
+  const raw = (await res.json()) as Record<string, unknown>;
+  const hasAmount =
+    raw.amount !== undefined &&
+    raw.amount !== null &&
+    raw.amount !== '' &&
+    String(raw.amount).trim() !== '';
+  const normalizedAmount = hasAmount ? Number(raw.amount) : undefined;
+
+  return {
+    payment_id: String(raw.payment_id ?? paymentId),
+    status: raw.status as 'pending' | 'verifying' | 'done',
+    ...(normalizedAmount !== undefined ? { amount: normalizedAmount } : {}),
+    ...(typeof raw.currency === 'string' ? { currency: raw.currency } : {}),
+    ...(typeof raw.transaction_id === 'string' ? { transaction_id: raw.transaction_id } : {}),
+    ...(typeof raw.conciliation_date === 'string'
+      ? { conciliation_date: raw.conciliation_date }
+      : {}),
+    ...(typeof raw.receiver_id === 'string' || typeof raw.receiver_id === 'number'
+      ? { receiver_id: raw.receiver_id }
+      : {}),
+  };
 }
 
 /**

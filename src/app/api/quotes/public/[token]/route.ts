@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { checkSlidingWindowLimit, extractClientIp } from '@/lib/ai-optimizer';
+import { checkDistributedRateLimit, extractClientIp } from '@/lib/ai-optimizer';
 import { resolveOrgEntitlements } from '@/lib/entitlements';
 import { computeItemFinancials } from '@/lib/finance-core';
 import { canRenderOrgLogo } from '@/lib/pdf-logo';
@@ -47,7 +47,7 @@ export async function GET(
     }
 
     const clientIp = extractClientIp(_req.headers);
-    const allowed = checkSlidingWindowLimit(`quote_pub:${clientIp}:${token}`, 25, 60_000);
+    const allowed = await checkDistributedRateLimit(`quote_pub:${clientIp}:${token}`, 25, 60);
     if (!allowed) {
       return NextResponse.json(
         { error: 'Demasiadas consultas en pocos segundos. Intenta nuevamente.' },
@@ -352,20 +352,34 @@ export async function POST(
     }
 
     const clientIp = extractClientIp(req.headers);
-    const allowed = checkSlidingWindowLimit(`quote_view:${clientIp}:${token}`, 10, 60_000);
+    const allowed = await checkDistributedRateLimit(`quote_view:${clientIp}:${token}`, 10, 60);
     if (!allowed) {
       return NextResponse.json({ ok: true, throttled: true });
     }
 
     const admin = createAdminClient();
+    if (typeof (admin as any).rpc === 'function') {
+      try {
+        const { data: rpcViews, error: rpcErr } = await (admin as any).rpc(
+          'increment_public_quote_view_rpc',
+          { p_quote_token: token }
+        );
+        if (!rpcErr && typeof rpcViews === 'number') {
+          return NextResponse.json({ ok: true, viewsCount: rpcViews });
+        }
+      } catch {
+        // Fallback al camino SELECT+UPDATE si la RPC aún no está migrada
+      }
+    }
+
     const { data: ev } = await admin
       .from('events')
-      .select('id, quote_metadata')
+      .select('id, quote_status, quote_metadata')
       .eq('quote_token', token)
       .is('deleted_at', null)
       .maybeSingle();
 
-    if (ev && (ev as any).id) {
+    if (ev && (ev as any).id && (ev as any).quote_status !== 'draft') {
       const prevMeta =
         (ev as any).quote_metadata && typeof (ev as any).quote_metadata === 'object'
           ? { ...((ev as any).quote_metadata as Record<string, unknown>) }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { reconcileOrganizationKhipuPayment } from '@/lib/billing-reconcile';
 import { getAuthenticatedContext } from '@/lib/supabase/admin';
+import { checkDistributedRateLimit, extractClientIp } from '@/lib/ai-optimizer';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -28,6 +29,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: 'Solo administración o finanzas pueden verificar pagos.' },
         { status: 403 }
+      );
+    }
+
+    const clientIp = req.headers ? extractClientIp(req.headers) : 'local';
+    const rlOk = await checkDistributedRateLimit(
+      `billing_verify:${ctx.profile.organization_id}:${clientIp}`,
+      20,
+      300
+    );
+    if (!rlOk) {
+      return NextResponse.json(
+        { error: 'Demasiadas verificaciones seguidas. Intente nuevamente en unos minutos.' },
+        { status: 429 }
       );
     }
 

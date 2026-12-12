@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getKhipuPaymentStatus, isKhipuConfigured, verifyKhipuWebhookSignature } from '@/lib/khipu';
+import {
+  KHIPU_WEBHOOK_MAX_BYTES,
+  getKhipuPaymentStatus,
+  isKhipuConfigured,
+  verifyKhipuWebhookSignature,
+} from '@/lib/khipu';
 import { calculateCheckoutAmountClp, type BillingCycle } from '@/lib/entitlements';
 import {
   claimAndActivateBillingPayment,
@@ -18,7 +23,16 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(req: NextRequest) {
   try {
+    const contentLengthHeader = req.headers.get('content-length');
+    if (contentLengthHeader && Number(contentLengthHeader) > KHIPU_WEBHOOK_MAX_BYTES) {
+      return NextResponse.json({ error: 'Payload demasiado extenso.' }, { status: 413 });
+    }
+
     const rawBody = await req.text();
+    if (Buffer.byteLength(rawBody, 'utf8') > KHIPU_WEBHOOK_MAX_BYTES) {
+      return NextResponse.json({ error: 'Payload demasiado extenso.' }, { status: 413 });
+    }
+
     const signatureHeader = req.headers.get('x-khipu-signature');
 
     if (!verifyKhipuWebhookSignature(rawBody, signatureHeader)) {
@@ -85,7 +99,11 @@ export async function POST(req: NextRequest) {
     const isFailed = FAILED_EVENT_TYPES.has(eventType) || FAILED_EVENT_TYPES.has(normalizedStatus);
     const isSuccess =
       !isFailed &&
-      (SUCCESS_EVENT_TYPES.has(eventType) || normalizedStatus === 'done' || normalizedStatus === 'conciliated');
+      (SUCCESS_EVENT_TYPES.has(eventType) ||
+        normalizedStatus === 'done' ||
+        normalizedStatus === 'conciliated' ||
+        Boolean(event.conciliation_date || event.data?.conciliation_date) ||
+        (!eventType && !normalizedStatus && Boolean(paymentId)));
 
     if (isSuccess) {
       if (webhookCurrency && String(webhookCurrency).toUpperCase() !== 'CLP') {
@@ -134,10 +152,17 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ error: 'Moneda inválida en Khipu API' }, { status: 400 });
         }
         if (
-          typeof khipuStatus.amount === 'number' &&
-          Math.round(khipuStatus.amount) !== Math.round(expectedAmountClp)
+          khipuStatus.amount !== undefined &&
+          khipuStatus.amount !== null &&
+          String(khipuStatus.amount).trim() !== ''
         ) {
-          return NextResponse.json({ error: 'Monto en Khipu API no coincide' }, { status: 400 });
+          const apiAmount = Number(khipuStatus.amount);
+          if (
+            !Number.isFinite(apiAmount) ||
+            Math.round(apiAmount) !== Math.round(expectedAmountClp)
+          ) {
+            return NextResponse.json({ error: 'Monto en Khipu API no coincide' }, { status: 400 });
+          }
         }
         if (
           khipuStatus.transaction_id &&

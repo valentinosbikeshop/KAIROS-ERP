@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getAuthenticatedContext } from '@/lib/supabase/admin';
+import { checkDistributedRateLimit, extractClientIp } from '@/lib/ai-optimizer';
 import {
   calculateAnnualUfRenewalClp,
   calculateCheckoutAmountClp,
@@ -69,6 +70,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: 'Solo el administrador de la empresa puede gestionar la suscripción.' },
         { status: 403 }
+      );
+    }
+
+    const clientIp = req.headers ? extractClientIp(req.headers) : 'local';
+    const rlOk = await checkDistributedRateLimit(
+      `billing_checkout:${ctx.organization.id}:${clientIp}`,
+      12,
+      600
+    );
+    if (!rlOk) {
+      return NextResponse.json(
+        { error: 'Demasiados intentos de pago en pocos minutos. Intente nuevamente en unos instantes.' },
+        { status: 429 }
       );
     }
 

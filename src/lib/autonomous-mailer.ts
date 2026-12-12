@@ -51,7 +51,18 @@ function safeSiteUrl(rawUrl: string): string {
   } catch {
     // fallback
   }
-  return 'https://app.figura.cl';
+  const envUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '');
+  if (envUrl) {
+    try {
+      const parsed = new URL(envUrl);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.origin;
+      }
+    } catch {
+      // ignore invalid env URL
+    }
+  }
+  return 'https://figura.cl';
 }
 
 function normalizeRecipientEmail(email: string): string {
@@ -62,10 +73,18 @@ function isSuperAdminRecipient(email: string): boolean {
   return normalizeRecipientEmail(email) === SUPER_ADMIN_EMAIL.trim().toLowerCase();
 }
 
-function resolveFromAddress(): string {
+function resolveFromAddress(displayNameOverride?: string | null): string {
   const raw =
     process.env.SAAS_ALERT_FROM_EMAIL?.trim() ||
     'FIGURA <no-responder@notificaciones.figura.cl>';
+  if (displayNameOverride && displayNameOverride.trim()) {
+    const angleMatch = raw.match(/<([^>]+)>/);
+    const emailAddr = stripHeaderCrlf(angleMatch ? angleMatch[1] : raw, 160);
+    const safeName = stripHeaderCrlf(displayNameOverride.replace(/["<>]/g, ''), 80);
+    if (safeName && emailAddr.includes('@')) {
+      return `${safeName} <${emailAddr}>`;
+    }
+  }
   return stripHeaderCrlf(raw, 200);
 }
 
@@ -104,6 +123,7 @@ export interface SendEmailInput {
   jobType: string;
   summary: string;
   replyTo?: string;
+  fromDisplayName?: string;
   idempotencyKey?: string;
   entityRefId?: string;
   attachments?: EmailAttachmentInput[];
@@ -288,7 +308,7 @@ export async function sendAutonomousAlertEmail(
   const normalizedTo = normalizeRecipientEmail(input.to);
   const cleanSubject = stripHeaderCrlf(input.subject, 200);
   const cleanReplyTo = resolveReplyToAddress(input.replyTo);
-  const from = resolveFromAddress();
+  const from = resolveFromAddress(input.fromDisplayName);
   const plainText = (input.text && input.text.trim()) || htmlToPlainText(input.html);
   const idempotencyKey = stripHeaderCrlf(
     input.idempotencyKey || buildDeterministicIdempotencyKey(input.jobType, normalizedTo, cleanSubject),
@@ -857,4 +877,273 @@ export async function processEmailOutboxRetries(
   }
 
   return stats;
+}
+
+export interface QuoteDecisionNotificationParams {
+  decision: 'accepted' | 'rejected';
+  eventId: string;
+  eventName: string;
+  organizationName: string;
+  organizationContactEmail?: string | null;
+  clientName: string;
+  clientRut: string;
+  clientEmail: string;
+  notes?: string | null;
+  totalFormatted?: string | null;
+  quoteUrl?: string | null;
+  hideFiguraBranding?: boolean;
+  whiteLabelFooter?: string | null;
+}
+
+export interface QuoteDecisionNotificationResult {
+  orgAlert: SendEmailResult | null;
+  clientReceipt: SendEmailResult | null;
+}
+
+function isValidEmailFormat(value: string | null | undefined): boolean {
+  if (!value) return false;
+  const cleaned = stripHeaderCrlf(value, 254).trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned);
+}
+
+function resolveSafeQuoteUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl || !rawUrl.trim()) return null;
+  const trimmed = rawUrl.trim();
+  try {
+    const parsed = trimmed.startsWith('/')
+      ? new URL(trimmed, safeSiteUrl(''))
+      : new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.href;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Despacha notificaciones transaccionales ante aceptación o rechazo de una cotización pública (/q/[token]):
+ *  1) Alerta instantánea B2B al correo de contacto de la organización emisora.
+ *  2) Cuando decision === 'accepted', comprobante formal de firma digital al cliente final,
+ *     respetando estrictamente Marca Blanca (hideFiguraBranding + whiteLabelFooter).
+ * Nunca lanza excepciones no controladas hacia el endpoint llamante.
+ */
+export async function sendQuoteDecisionNotifications(
+  params: QuoteDecisionNotificationParams
+): Promise<QuoteDecisionNotificationResult> {
+  const result: QuoteDecisionNotificationResult = {
+    orgAlert: null,
+    clientReceipt: null,
+  };
+
+  try {
+    const cleanEventId = stripHeaderCrlf(params.eventId, 120) || 'evento';
+    const cleanEventName = stripHeaderCrlf(params.eventName, 160) || 'Cotización';
+    const cleanOrgName = stripHeaderCrlf(params.organizationName, 120) || 'Empresa';
+    const cleanClientName = stripHeaderCrlf(params.clientName, 120) || 'Cliente';
+    const cleanClientRut = stripHeaderCrlf(params.clientRut, 30) || 'No informado';
+    const cleanClientEmail = normalizeRecipientEmail(params.clientEmail || '');
+    const cleanOrgEmail = params.organizationContactEmail
+      ? normalizeRecipientEmail(params.organizationContactEmail)
+      : '';
+    const cleanNotes = params.notes ? stripHeaderCrlf(params.notes, 800) : '';
+    const cleanTotal = params.totalFormatted ? stripHeaderCrlf(params.totalFormatted, 60) : '';
+    const cleanWhiteLabelFooter = params.whiteLabelFooter
+      ? stripHeaderCrlf(params.whiteLabelFooter, 320)
+      : '';
+    const safeQuoteHref = resolveSafeQuoteUrl(params.quoteUrl);
+    const hideBranding = Boolean(params.hideFiguraBranding);
+    const isAccepted = params.decision === 'accepted';
+    const decisionDigest = crypto
+      .createHash('sha256')
+      .update(`${params.decision}|${cleanEventId}|${cleanClientRut}|${cleanClientEmail}|${cleanNotes}`)
+      .digest('hex')
+      .slice(0, 12);
+
+    // 1) Alerta B2B instantánea a la organización emisora
+    if (isValidEmailFormat(cleanOrgEmail)) {
+      try {
+        const statusTitle = isAccepted
+          ? 'Cotización Aceptada con Firma Digital'
+          : 'Ajustes Solicitados / Cotización Rechazada';
+        const badgeBg = isAccepted ? '#059669' : '#d97706';
+        const orgHeaderBrand = hideBranding
+          ? `${escapeHtml(cleanOrgName)} · Portal Comercial`
+          : 'FIGURA · Alerta Comercial de Cotización';
+        const orgSubject = hideBranding
+          ? `${cleanOrgName} · ${isAccepted ? 'Cotización aceptada' : 'Ajustes solicitados'}: ${cleanEventName}`
+          : `FIGURA · ${isAccepted ? 'Cotización aceptada' : 'Ajustes solicitados'}: ${cleanEventName}`;
+
+        const orgHtml = `
+          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a;">
+            <div style="background: #0b0e15; color: #ede0c8; padding: 20px 24px; border-radius: 12px 12px 0 0;">
+              <p style="margin:0; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: #d8c39e;">${orgHeaderBrand}</p>
+              <h2 style="margin: 6px 0 0; font-size: 19px; font-weight: 600;">${escapeHtml(statusTitle)}</h2>
+            </div>
+            <div style="border: 1px solid #e2e8f0; border-top: 0; padding: 24px; border-radius: 0 0 12px 12px; background: #ffffff;">
+              <p style="margin: 0 0 14px; font-size: 14px; line-height: 1.55;">
+                <span style="display:inline-block; background:${badgeBg}; color:#ffffff; padding:3px 10px; border-radius:999px; font-size:11px; font-weight:600;">
+                  ${isAccepted ? 'ACEPTADA' : 'AJUSTES / RECHAZADA'}
+                </span>
+              </p>
+              <p style="font-size: 14px; line-height: 1.55; margin-top: 0;">
+                El cliente registró una respuesta oficial en el portal de la cotización <strong>${escapeHtml(cleanEventName)}</strong> para <strong>${escapeHtml(cleanOrgName)}</strong>:
+              </p>
+              <table style="width:100%; border-collapse: collapse; margin: 16px 0; font-size: 13px;">
+                <tr><td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #475569;">Proyecto / Cotización</td><td style="text-align:right; font-weight:600;">${escapeHtml(cleanEventName)}</td></tr>
+                <tr><td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #475569;">Firmante</td><td style="text-align:right; font-weight:600;">${escapeHtml(cleanClientName)}</td></tr>
+                <tr><td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #475569;">RUT Verificado</td><td style="text-align:right; font-weight:600;">${escapeHtml(cleanClientRut)}</td></tr>
+                <tr><td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #475569;">Correo Cliente</td><td style="text-align:right; font-weight:600;">${escapeHtml(cleanClientEmail)}</td></tr>
+                ${cleanTotal ? `<tr><td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #475569;">Monto Propuesta</td><td style="text-align:right; font-weight:700;">${escapeHtml(cleanTotal)}</td></tr>` : ''}
+              </table>
+              ${
+                cleanNotes
+                  ? `<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px; margin:14px 0; font-size:13px; color:#334155;"><strong>Observaciones del cliente:</strong><br/>${escapeHtml(cleanNotes)}</div>`
+                  : ''
+              }
+              ${
+                safeQuoteHref
+                  ? `<p style="margin: 18px 0 0;"><a href="${escapeHtml(safeQuoteHref)}" style="background: #0b0e15; color: #ede0c8; padding: 10px 18px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 13px;">Ver Portal de Cotización</a></p>`
+                  : ''
+              }
+            </div>
+          </div>
+        `;
+
+        const orgText = [
+          `${hideBranding ? cleanOrgName : 'FIGURA'} · ${statusTitle}`,
+          '',
+          `Proyecto: ${cleanEventName}`,
+          `Organización: ${cleanOrgName}`,
+          `Decisión: ${isAccepted ? 'Aceptada' : 'Rechazada / Ajustes solicitados'}`,
+          `Firmante: ${cleanClientName}`,
+          `RUT: ${cleanClientRut}`,
+          `Correo Cliente: ${cleanClientEmail}`,
+          ...(cleanTotal ? [`Monto: ${cleanTotal}`] : []),
+          ...(cleanNotes ? [`Observaciones: ${cleanNotes}`] : []),
+          ...(safeQuoteHref ? ['', `Enlace: ${safeQuoteHref}`] : []),
+        ].join('\n');
+
+        result.orgAlert = await sendAutonomousAlertEmail({
+          to: cleanOrgEmail,
+          subject: orgSubject,
+          html: orgHtml,
+          text: orgText,
+          jobType: `quote_decision_org_${params.decision}`,
+          summary: `Alerta B2B (${params.decision}) para "${cleanEventName}" enviada a ${cleanOrgEmail}.`,
+          replyTo: isValidEmailFormat(cleanClientEmail) ? cleanClientEmail : undefined,
+          fromDisplayName: hideBranding ? cleanOrgName : undefined,
+          idempotencyKey: `quote-org-${params.decision}-${cleanEventId}-${decisionDigest}`,
+          entityRefId: `quote:${cleanEventId}:${params.decision}:org`,
+          queueOnFailure: true,
+        });
+      } catch (orgMailErr: any) {
+        console.warn('[mailer] Error despachando alerta B2B de cotización:', orgMailErr);
+        result.orgAlert = { status: 'error', detail: orgMailErr?.message || 'Error enviando alerta B2B' };
+      }
+    }
+
+    // 2) Comprobante formal de aceptación digital al cliente final (estrictamente White-Label si corresponde)
+    if (isAccepted && isValidEmailFormat(cleanClientEmail)) {
+      try {
+        const clientSubject = hideBranding
+          ? `Comprobante de aceptación digital · ${cleanEventName} (${cleanOrgName})`
+          : `Confirmación de aceptación · ${cleanEventName} (${cleanOrgName})`;
+        const clientEyebrow = hideBranding
+          ? `${escapeHtml(cleanOrgName)} · Confirmación Digital`
+          : `${escapeHtml(cleanOrgName)} · Portal FIGURA`;
+        const clientFooterHtml = hideBranding
+          ? escapeHtml(
+              cleanWhiteLabelFooter ||
+                `${cleanOrgName} · Comprobante oficial de aceptación digital.`
+            )
+          : `Comprobante emitido por ${escapeHtml(cleanOrgName)} a través de FIGURA ERP.`;
+        const clientFooterText = hideBranding
+          ? cleanWhiteLabelFooter ||
+            `${cleanOrgName} · Comprobante oficial de aceptación digital.`
+          : `Comprobante emitido por ${cleanOrgName} a través de FIGURA ERP.`;
+
+        const includeQuoteLinkForClient = Boolean(
+          safeQuoteHref && (!hideBranding || !safeQuoteHref.toLowerCase().includes('figura'))
+        );
+
+        const clientHtml = `
+          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a;">
+            <div style="background: #0b0e15; color: #ede0c8; padding: 20px 24px; border-radius: 12px 12px 0 0;">
+              <p style="margin:0; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: #d8c39e;">${clientEyebrow}</p>
+              <h2 style="margin: 6px 0 0; font-size: 19px; font-weight: 600;">Comprobante de Aceptación Digital</h2>
+            </div>
+            <div style="border: 1px solid #e2e8f0; border-top: 0; padding: 24px; border-radius: 0 0 12px 12px; background: #ffffff;">
+              <p style="font-size: 14px; line-height: 1.6; margin-top: 0;">
+                Estimado/a <strong>${escapeHtml(cleanClientName)}</strong>,<br/><br/>
+                Confirmamos que su aceptación digital para la propuesta <strong>${escapeHtml(cleanEventName)}</strong> emitida por <strong>${escapeHtml(cleanOrgName)}</strong> ha quedado registrada exitosamente.
+              </p>
+              <table style="width:100%; border-collapse: collapse; margin: 16px 0; font-size: 13px;">
+                <tr><td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #475569;">Emisor</td><td style="text-align:right; font-weight:600;">${escapeHtml(cleanOrgName)}</td></tr>
+                <tr><td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #475569;">Propuesta</td><td style="text-align:right; font-weight:600;">${escapeHtml(cleanEventName)}</td></tr>
+                <tr><td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #475569;">Titular de firma</td><td style="text-align:right; font-weight:600;">${escapeHtml(cleanClientName)}</td></tr>
+                <tr><td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #475569;">RUT registrado</td><td style="text-align:right; font-weight:600;">${escapeHtml(cleanClientRut)}</td></tr>
+                ${cleanTotal ? `<tr><td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #475569;">Monto acordado</td><td style="text-align:right; font-weight:700;">${escapeHtml(cleanTotal)}</td></tr>` : ''}
+              </table>
+              ${
+                cleanNotes
+                  ? `<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px; margin:14px 0; font-size:13px; color:#334155;"><strong>Observaciones registradas:</strong><br/>${escapeHtml(cleanNotes)}</div>`
+                  : ''
+              }
+              ${
+                includeQuoteLinkForClient && safeQuoteHref
+                  ? `<p style="margin: 18px 0;"><a href="${escapeHtml(safeQuoteHref)}" style="background: #0b0e15; color: #ede0c8; padding: 10px 18px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 13px;">Consultar Propuesta Aceptada</a></p>`
+                  : ''
+              }
+              <p style="font-size: 12px; color: #64748b; margin: 18px 0 0; border-top: 1px solid #f1f5f9; padding-top: 12px;">
+                ${clientFooterHtml}
+              </p>
+            </div>
+          </div>
+        `;
+
+        const clientText = [
+          `${cleanOrgName} · Comprobante de Aceptación Digital`,
+          '',
+          `Estimado/a ${cleanClientName},`,
+          `Confirmamos que su aceptación digital para la propuesta "${cleanEventName}" emitida por ${cleanOrgName} ha quedado registrada exitosamente.`,
+          '',
+          `- Emisor: ${cleanOrgName}`,
+          `- Propuesta: ${cleanEventName}`,
+          `- Titular de firma: ${cleanClientName}`,
+          `- RUT registrado: ${cleanClientRut}`,
+          ...(cleanTotal ? [`- Monto acordado: ${cleanTotal}`] : []),
+          ...(cleanNotes ? [`- Observaciones: ${cleanNotes}`] : []),
+          ...(includeQuoteLinkForClient && safeQuoteHref ? ['', `Enlace de consulta: ${safeQuoteHref}`] : []),
+          '',
+          clientFooterText,
+        ].join('\n');
+
+        result.clientReceipt = await sendAutonomousAlertEmail({
+          to: cleanClientEmail,
+          subject: clientSubject,
+          html: clientHtml,
+          text: clientText,
+          jobType: 'quote_decision_client_receipt',
+          summary: `Comprobante de aceptación digital para "${cleanEventName}" enviado a ${cleanClientEmail}.`,
+          replyTo: isValidEmailFormat(cleanOrgEmail) ? cleanOrgEmail : undefined,
+          fromDisplayName: hideBranding ? cleanOrgName : undefined,
+          idempotencyKey: `quote-client-accepted-${cleanEventId}-${decisionDigest}`,
+          entityRefId: `quote:${cleanEventId}:accepted:client`,
+          queueOnFailure: true,
+        });
+      } catch (clientMailErr: any) {
+        console.warn('[mailer] Error despachando comprobante al cliente:', clientMailErr);
+        result.clientReceipt = {
+          status: 'error',
+          detail: clientMailErr?.message || 'Error enviando comprobante al cliente',
+        };
+      }
+    }
+  } catch (outerErr: any) {
+    console.warn('[mailer] Error inesperado en sendQuoteDecisionNotifications:', outerErr);
+  }
+
+  return result;
 }

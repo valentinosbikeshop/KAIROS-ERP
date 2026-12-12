@@ -2,6 +2,8 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient, getAuthenticatedContext } from '@/lib/supabase/admin';
+import { extractClientIp } from '@/lib/ai-optimizer';
+import { logAudit } from '@/lib/audit';
 import { resolveOrgEntitlements } from '@/lib/entitlements';
 import { computeProjectFinancials } from '@/lib/finance-core';
 import { canUseModule } from '@/lib/plan-guards';
@@ -180,6 +182,26 @@ export async function POST(req: NextRequest) {
       throw updateErr;
     }
 
+    void logAudit({
+      action: 'quote_sent',
+      entityType: 'quote',
+      entityId: event.id,
+      entityLabel: event.name || event.id,
+      after: {
+        quote_status: nextQuoteStatus,
+        quote_sent_at: sentAt,
+        quote_expires_at: expiresAt,
+        rotated_token: Boolean(rotateToken),
+      },
+      organizationId: org.id,
+      actor: {
+        id: ctx.userId,
+        email: ctx.email,
+        role: ctx.profile.role,
+      },
+      ipAddress: req.headers ? extractClientIp(req.headers) : 'local',
+    });
+
     return NextResponse.json({
       token,
       url: `/q/${token}`,
@@ -202,6 +224,12 @@ export async function DELETE(req: NextRequest) {
     if (!ctx?.profile || ctx.profile.status !== 'active' || !ctx.organization) {
       return NextResponse.json({ error: 'No autenticado o sin empresa activa.' }, { status: 401 });
     }
+    if (ctx.organization.is_active === false) {
+      return NextResponse.json({ error: 'Cuenta o empresa inactiva.' }, { status: 403 });
+    }
+    if (ctx.organization.is_demo) {
+      return NextResponse.json({ ok: true, revoked: true });
+    }
     const eventId = req.nextUrl.searchParams.get('eventId');
     if (!eventId) {
       return NextResponse.json({ error: 'Falta eventId.' }, { status: 400 });
@@ -213,12 +241,64 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Sin permisos para revocar enlaces.' }, { status: 403 });
     }
     const admin = createAdminClient();
+    const { data: existingEventData, error: findErr } = await admin
+      .from('events')
+      .select('id, name, quote_status')
+      .eq('id', eventId)
+      .eq('organization_id', org.id)
+      .is('deleted_at', null)
+      .maybeSingle();
+    if (findErr) throw findErr;
+    if (!existingEventData) {
+      return NextResponse.json({ error: 'Proyecto no encontrado en tu empresa.' }, { status: 404 });
+    }
+    const existingEvent = existingEventData as Pick<Event, 'id' | 'name' | 'quote_status'>;
+    const wasAccepted = existingEvent.quote_status === 'accepted';
+    if (wasAccepted) {
+      const canReopenAccepted =
+        Boolean(ctx.profile.is_super_admin) ||
+        ctx.profile.role === 'owner' ||
+        ctx.profile.role === 'admin';
+      const explicitReopen = req.nextUrl.searchParams.get('reopenAccepted') === '1';
+      if (!canReopenAccepted || !explicitReopen) {
+        return NextResponse.json(
+          {
+            error:
+              'Esta cotización ya cuenta con firma digital aceptada. Solo un Propietario o Administrador puede reabrirla explícitamente.',
+            lockedAcceptedQuote: true,
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     const { error } = await admin
       .from('events')
       .update({ quote_token: null, quote_status: 'draft' } as any)
-      .eq('id', eventId)
+      .eq('id', existingEvent.id)
       .eq('organization_id', org.id);
     if (error) throw error;
+
+    void logAudit({
+      action: 'update',
+      entityType: 'quote',
+      entityId: existingEvent.id,
+      entityLabel: existingEvent.name || existingEvent.id,
+      before: { quote_status: existingEvent.quote_status },
+      after: { quote_status: 'draft', quote_token: null },
+      metadata: {
+        revoked: true,
+        reopened_accepted_quote: wasAccepted,
+      },
+      organizationId: org.id,
+      actor: {
+        id: ctx.userId,
+        email: ctx.email,
+        role: ctx.profile.role,
+      },
+      ipAddress: req.headers ? extractClientIp(req.headers) : 'local',
+    });
+
     return NextResponse.json({ ok: true, revoked: true });
   } catch (err: any) {
     console.error('Error DELETE /api/quotes/share:', err);

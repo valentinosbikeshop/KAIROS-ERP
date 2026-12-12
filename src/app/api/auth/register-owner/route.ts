@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { DEMO_USER_EMAIL, SUPER_ADMIN_EMAIL } from '@/lib/constants';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { checkSlidingWindowLimit, extractClientIp } from '@/lib/ai-optimizer';
+import { checkDistributedRateLimit, extractClientIp } from '@/lib/ai-optimizer';
 import { getNextSantiagoMonthStartIso } from '@/lib/santiago-date';
 import { updateOrganizationSaasConfig } from '@/lib/saas-storage';
 import { generateLockedOrgInviteSentinel } from '@/lib/invitations';
@@ -37,7 +37,7 @@ function slugify(input: string) {
 export async function POST(req: NextRequest) {
   try {
     const clientIp = extractClientIp(req.headers);
-    const allowed = checkSlidingWindowLimit(`register_owner:${clientIp}`, 5, 60 * 60_000);
+    const allowed = await checkDistributedRateLimit(`register_owner:${clientIp}`, 5, 3600);
     if (!allowed) {
       return NextResponse.json(
         { error: 'Demasiados intentos de registro desde esta red. Intenta más tarde.' },

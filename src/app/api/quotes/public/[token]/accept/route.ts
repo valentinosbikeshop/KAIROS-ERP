@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { checkSlidingWindowLimit, extractClientIp } from '@/lib/ai-optimizer';
+import { checkDistributedRateLimit, extractClientIp } from '@/lib/ai-optimizer';
 import { logAudit } from '@/lib/audit';
+import { sendQuoteDecisionNotifications } from '@/lib/autonomous-mailer';
+import { resolveOrgEntitlements } from '@/lib/entitlements';
+import { brandingCapabilities } from '@/lib/plan-guards';
+import { fetchPlansAndAddonsServer, hydrateOrganizationSaas } from '@/lib/saas-storage';
 import { formatRutCL, validateRutCL } from '@/lib/utils';
-import type { Event } from '@/types/database';
+import type { Event, Organization } from '@/types/database';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -15,7 +19,9 @@ const AcceptQuoteSchema = z.object({
   rut: z.string().trim().min(7, 'Ingresa tu RUT chileno.').max(20),
   email: z.string().trim().email('Ingresa un correo electrónico válido.').max(150),
   notes: z.string().trim().max(1000).optional().nullable(),
-  acceptedTerms: z.boolean().optional(),
+  acceptedTerms: z.literal(true, {
+    error: 'Debes confirmar los términos y política de privacidad para registrar tu firma.',
+  }),
 });
 
 export async function POST(
@@ -28,8 +34,9 @@ export async function POST(
       return NextResponse.json({ error: 'Token inválido.' }, { status: 400 });
     }
 
-    const clientIp = extractClientIp(req.headers);
-    if (!checkSlidingWindowLimit(`quote_accept:${clientIp}:${token}`, 5, 10 * 60_000)) {
+    const clientIp = req.headers ? extractClientIp(req.headers) : 'local';
+    const allowed = await checkDistributedRateLimit(`quote_accept:${clientIp}:${token}`, 5, 600);
+    if (!allowed) {
       return NextResponse.json(
         { error: 'Demasiados intentos en pocos minutos. Espera un momento e inténtalo nuevamente.' },
         { status: 429 }
@@ -45,13 +52,7 @@ export async function POST(
       );
     }
 
-    const { decision, name, rut, email, notes, acceptedTerms } = parsed.data;
-    if (acceptedTerms === false) {
-      return NextResponse.json(
-        { error: 'Debes confirmar los términos de privacidad para registrar tu firma.' },
-        { status: 400 }
-      );
-    }
+    const { decision, name, rut, email, notes } = parsed.data;
 
     if (!validateRutCL(rut)) {
       return NextResponse.json(
@@ -154,6 +155,76 @@ export async function POST(
       ipAddress: clientIp,
     });
 
+    if (existing.organization_id) {
+      const orgId = existing.organization_id;
+      try {
+        const [orgRes, { plans, addons }] = await Promise.all([
+          (async () => {
+            const primary = await admin
+              .from('organizations')
+              .select(
+                'id, name, slug, legal_name, contact_email, bank_info, is_demo, is_exempt, subscription_tier, subscription_status, selected_modules, current_period_end, hide_figura_branding, white_label_footer'
+              )
+              .eq('id', orgId)
+              .maybeSingle();
+            if (
+              primary.error &&
+              (primary.error.code === 'PGRST204' ||
+                primary.error.code === '42703' ||
+                String(primary.error.message || '').includes('hide_figura_branding') ||
+                String(primary.error.message || '').includes('white_label_footer'))
+            ) {
+              return admin
+                .from('organizations')
+                .select(
+                  'id, name, slug, legal_name, contact_email, bank_info, is_demo, is_exempt, subscription_tier, subscription_status, selected_modules, current_period_end'
+                )
+                .eq('id', orgId)
+                .maybeSingle();
+            }
+            return primary;
+          })(),
+          fetchPlansAndAddonsServer(),
+        ]);
+
+        const org = hydrateOrganizationSaas((orgRes.data as Organization | null) ?? null);
+        if (org) {
+          const entitlements = resolveOrgEntitlements(org, plans, addons);
+          const caps = brandingCapabilities(entitlements);
+          const hideFiguraBranding = Boolean(
+            caps.whiteLabel && Boolean(org.hide_figura_branding ?? true)
+          );
+          const whiteLabelFooter = caps.customLegalFooter ? org.white_label_footer || null : null;
+          const snapshotTotalRaw = Number((existing.quote_metadata as any)?.snapshot_total_clp);
+          const totalFormatted =
+            Number.isFinite(snapshotTotalRaw) && snapshotTotalRaw > 0
+              ? `$${Math.round(snapshotTotalRaw).toLocaleString('es-CL')} CLP`
+              : null;
+          const siteOrigin =
+            process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '') || 'https://figura.cl';
+          const quoteUrl = `${siteOrigin}/q/${encodeURIComponent(token)}`;
+
+          await sendQuoteDecisionNotifications({
+            decision,
+            eventId: existing.id,
+            eventName: existing.name || existing.id,
+            organizationName: org.name,
+            organizationContactEmail: org.contact_email || null,
+            clientName: name,
+            clientRut: formattedRut,
+            clientEmail: email,
+            notes: notes || null,
+            totalFormatted,
+            quoteUrl,
+            hideFiguraBranding,
+            whiteLabelFooter,
+          });
+        }
+      } catch (notifyErr) {
+        console.warn('[quotes/accept] Error enviando notificaciones de decisión:', notifyErr);
+      }
+    }
+
     return NextResponse.json({
       ok: true,
       quote_status: decision,
@@ -165,7 +236,7 @@ export async function POST(
   } catch (err: any) {
     console.error('Error POST /api/quotes/public/[token]/accept:', err);
     return NextResponse.json(
-      { error: err?.message || 'Error al registrar aceptación digital.' },
+      { error: 'Error interno al registrar aceptación digital.' },
       { status: 500 }
     );
   }
