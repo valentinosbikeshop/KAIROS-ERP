@@ -288,7 +288,7 @@ export const DEFAULT_SAAS_VENDORS: SaasRecurringVendor[] = [
 const GEMINI_MODEL_RATES_USD_PER_1M: Record<string, { input: number; output: number }> = {
   'gemini-3.5-flash-lite': { input: 0.075, output: 0.3 },
   'gemini-3.1-flash-lite': { input: 0.075, output: 0.3 },
-  'gemini-3.8-flash': { input: 0.15, output: 0.6 },
+  'gemini-4-argon': { input: 0.3, output: 1.2 },
   'gemini-4-hydrogen': { input: 1.25, output: 5.0 },
 };
 
