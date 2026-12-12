@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import type { NextRequest } from 'next/server';
 import { createAdminClient, ensureFiguraHqOrganization, getAuthenticatedContext } from '@/lib/supabase/admin';
 import { DEFAULT_USD_RATE_CLP, FIGURA_HQ_ORG_SLUG, SUPER_ADMIN_EMAIL } from '@/lib/constants';
-import { sanitizeAccountingText } from '@/lib/inbound-invoice-processor';
+import { sanitizeAccountingText } from '@/lib/accounting-text';
 import {
   DEFAULT_SAAS_VENDORS,
   computeSaasExpenseTax,

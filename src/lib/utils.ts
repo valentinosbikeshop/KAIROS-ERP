@@ -2,6 +2,7 @@ import { type ClassValue, clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import {
   formatChileanNumber,
+  formatMoney,
   formatPercentageCL,
   parseChileanNumber,
   parseChileanNumberOrZero,
@@ -9,8 +10,7 @@ import {
 import {
   DEFAULT_UF_RATE_CLP,
   DEFAULT_USD_RATE_CLP,
-  formatMoney,
-} from '@/lib/finance-core';
+} from '@/lib/constants';
 import { getSantiagoDateParts } from '@/lib/santiago-date';
 
 export {

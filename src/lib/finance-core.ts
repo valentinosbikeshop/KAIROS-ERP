@@ -16,11 +16,12 @@ import type {
 
 export { CHILE_HONORARIOS_RETENTION_2026, CHILE_IVA_RATE, DEFAULT_UF_RATE_CLP, DEFAULT_USD_RATE_CLP };
 export type { HonorariosRetentionPolicy, PurchaseDocType, QuoteCurrency, TaxRegime };
-
-export interface CurrencyRates {
-  uf?: number | null;
-  usd?: number | null;
-}
+export {
+  convertCurrency,
+  convertToClp,
+  formatMoney,
+  type CurrencyRates,
+} from '@/lib/chilean-number';
 
 export interface FinanceItemLike {
   id?: string | null;
@@ -612,84 +613,6 @@ export function computeF29Projection(params: {
     ppmEstimado,
     totalF29Estimado: ivaAPagar + retencionHonorarios + ppmEstimado,
   };
-}
-
-function resolveEffectiveRate(currency: QuoteCurrency, rates?: CurrencyRates | number): number {
-  if (typeof rates === 'number') {
-    if (currency === 'UF') return Number.isFinite(rates) && rates > 1 ? rates : DEFAULT_UF_RATE_CLP;
-    if (currency === 'USD') return Number.isFinite(rates) && rates > 1 ? rates : DEFAULT_USD_RATE_CLP;
-    return 1;
-  }
-  if (currency === 'UF') {
-    return rates?.uf && Number.isFinite(rates.uf) && rates.uf > 1 ? rates.uf : DEFAULT_UF_RATE_CLP;
-  }
-  if (currency === 'USD') {
-    return rates?.usd && Number.isFinite(rates.usd) && rates.usd > 1 ? rates.usd : DEFAULT_USD_RATE_CLP;
-  }
-  return 1;
-}
-
-/**
- * Convierte un monto en CLP hacia 'CLP', 'UF' o 'USD' con tasas configuradas o por defecto.
- */
-export function convertCurrency(
-  montoClp: number,
-  targetCurrency: QuoteCurrency,
-  rates?: CurrencyRates | number
-): number {
-  const raw = Number(montoClp);
-  const clp = Number.isFinite(raw) && raw !== 0 ? raw : 0;
-  if (targetCurrency === 'CLP') return Math.round(clp);
-  const rate = resolveEffectiveRate(targetCurrency, rates);
-  return clp / rate;
-}
-
-/**
- * Convierte un monto en 'CLP', 'UF' o 'USD' hacia pesos chilenos (CLP).
- */
-export function convertToClp(
-  monto: number,
-  sourceCurrency: QuoteCurrency,
-  rates?: CurrencyRates | number
-): number {
-  const raw = Number(monto);
-  const val = Number.isFinite(raw) && raw !== 0 ? raw : 0;
-  if (sourceCurrency === 'CLP') return Math.round(val);
-  const rate = resolveEffectiveRate(sourceCurrency, rates);
-  return Math.round(val * rate);
-}
-
-/**
- * Formatea un monto CLP en la moneda objetivo ('CLP' | 'UF' | 'USD') usando tasas seguras.
- * Nunca divide UF/USD por 1 cuando `rates` no fue informado.
- */
-export function formatMoney(
-  amountClp: number,
-  currency: QuoteCurrency = 'CLP',
-  rates?: CurrencyRates | number
-): string {
-  const raw = Number(amountClp);
-  const safeClp = Number.isFinite(raw) && raw !== 0 ? raw : 0;
-  if (currency === 'UF') {
-    const uf = convertCurrency(safeClp, 'UF', rates);
-    return `UF ${uf.toLocaleString('es-CL', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })}`;
-  }
-  if (currency === 'USD') {
-    const usd = convertCurrency(safeClp, 'USD', rates);
-    return `US$ ${usd.toLocaleString('es-CL', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })}`;
-  }
-  return new Intl.NumberFormat('es-CL', {
-    style: 'currency',
-    currency: 'CLP',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(Math.round(safeClp));
 }
 
 export interface PortfolioEventLike {

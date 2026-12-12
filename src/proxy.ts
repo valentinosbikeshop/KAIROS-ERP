@@ -51,23 +51,40 @@ function redirectWithCookies(url: URL, source: NextResponse): NextResponse {
 const SAFE_HOST_HEADER_RE =
   /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*|\[[0-9a-f:]+\])(?::\d{1,5})?$/i;
 
+function parseHttpOriginParts(
+  raw?: string | null
+): { origin: string; host: string; hostname: string } | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return {
+        origin: parsed.origin,
+        host: parsed.host.toLowerCase(),
+        hostname: parsed.hostname.toLowerCase(),
+      };
+    }
+  } catch {
+    // Ignore malformed origin candidates
+  }
+  return null;
+}
+
 function collectAllowedMutationOrigins(request: NextRequest): Set<string> {
   const allowed = new Set<string>();
   const addOrigin = (raw?: string | null) => {
-    if (!raw) return;
-    try {
-      const parsed = new URL(raw);
-      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-        allowed.add(parsed.origin);
-      }
-    } catch {
-      // Ignore malformed origin candidates
+    const parsed = parseHttpOriginParts(raw);
+    if (parsed) {
+      allowed.add(parsed.origin);
     }
   };
 
   addOrigin(request.nextUrl?.origin);
   const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '');
-  addOrigin(configuredSiteUrl);
+  const configuredSite = parseHttpOriginParts(configuredSiteUrl);
+  if (configuredSite) {
+    allowed.add(configuredSite.origin);
+  }
 
   const rawForwardedProto = request.headers
     ?.get?.('x-forwarded-proto')
@@ -94,12 +111,48 @@ function collectAllowedMutationOrigins(request: NextRequest): Set<string> {
   };
 
   addHostOrigin(request.headers?.get?.('host') ?? null);
-  addHostOrigin(request.headers?.get?.('x-forwarded-host') ?? null);
+
+  const rawForwardedHost = request.headers?.get?.('x-forwarded-host') ?? null;
+  if (rawForwardedHost) {
+    if (process.env.NODE_ENV === 'production') {
+      const candidateHost = rawForwardedHost.split(',')[0]?.trim();
+      if (candidateHost && SAFE_HOST_HEADER_RE.test(candidateHost)) {
+        const parsedForwarded = parseHttpOriginParts(`${effectiveProto}//${candidateHost}`);
+        if (parsedForwarded) {
+          const matchesConfiguredSite =
+            configuredSite !== null && parsedForwarded.host === configuredSite.host;
+          const isVercelPreviewHost =
+            parsedForwarded.hostname.endsWith('.vercel.app') &&
+            parsedForwarded.hostname.length > '.vercel.app'.length;
+          if (matchesConfiguredSite || isVercelPreviewHost) {
+            addHostOrigin(rawForwardedHost);
+          }
+        }
+      }
+    } else {
+      addHostOrigin(rawForwardedHost);
+    }
+  }
 
   return allowed;
 }
 
-function isSameOriginMutation(request: NextRequest): boolean {
+function hasBrowserSessionCookie(request: NextRequest): boolean {
+  if (typeof request.cookies?.getAll === 'function') {
+    return request.cookies
+      .getAll()
+      .some((c) => c.name.startsWith('sb-') || c.name === EMAIL_MFA_COOKIE_NAME);
+  }
+  const rawCookie = request.headers?.get?.('cookie') ?? '';
+  if (!rawCookie) return false;
+  return rawCookie.split(';').some((part) => {
+    const eqIdx = part.indexOf('=');
+    const name = (eqIdx >= 0 ? part.slice(0, eqIdx) : part).trim();
+    return name.startsWith('sb-') || name === EMAIL_MFA_COOKIE_NAME;
+  });
+}
+
+export function isSameOriginMutation(request: NextRequest): boolean {
   const method = (request.method || 'GET').toUpperCase();
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
     return true;
@@ -114,7 +167,7 @@ function isSameOriginMutation(request: NextRequest): boolean {
   ) {
     return true;
   }
-  const secFetchSite = request.headers?.get?.('sec-fetch-site') ?? null;
+  const secFetchSite = request.headers?.get?.('sec-fetch-site')?.trim().toLowerCase() ?? null;
   if (secFetchSite === 'cross-site') {
     return false;
   }
@@ -122,6 +175,14 @@ function isSameOriginMutation(request: NextRequest): boolean {
   const refererHeader = !originHeader ? (request.headers?.get?.('referer') ?? null) : null;
   const sourceHeader = originHeader || refererHeader;
   if (!sourceHeader) {
+    if (
+      process.env.NODE_ENV === 'production' &&
+      hasBrowserSessionCookie(request) &&
+      secFetchSite !== 'same-origin' &&
+      !request.headers?.get?.('authorization')?.trim()
+    ) {
+      return false;
+    }
     return true;
   }
   const allowedOrigins = collectAllowedMutationOrigins(request);
@@ -133,7 +194,7 @@ function isSameOriginMutation(request: NextRequest): boolean {
   }
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   try {
@@ -461,7 +522,7 @@ export async function middleware(request: NextRequest) {
 
     return supabaseResponse;
   } catch (error) {
-    console.error('Middleware error:', error);
+    console.error('Proxy error:', error);
     if (isPublicPagePath(pathname)) {
       return NextResponse.next();
     }
@@ -471,6 +532,8 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL('/login', request.url));
   }
 }
+
+export { proxy as middleware };
 
 export const config = {
   matcher: [

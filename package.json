@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint src",
+    "lint": "eslint src --max-warnings=0",
     "test:unit": "node --test tests/unit/*.test.mjs",
     "test:e2e": "node scripts/adversarial-playwright-audit.mjs"
   },

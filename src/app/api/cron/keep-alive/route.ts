@@ -56,9 +56,9 @@ export async function GET(req: Request) {
 
     const supabase = createClient(supabaseUrl, supabaseKey);
 
-    // Consulta ligera a la base de datos para registrar actividad y prevenir la pausa automática
+    // Consulta ligera a la base de datos pública para registrar actividad y prevenir la pausa automática
     const { data, error } = await supabase
-      .from('master_costs')
+      .from('subscription_plans')
       .select('id')
       .limit(1);
 
@@ -166,7 +166,8 @@ export async function GET(req: Request) {
           .neq('subscription_tier', 'free')
           .eq('subscription_status', 'active');
 
-        const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://app.figura.cl';
+        const siteUrl =
+          process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '') || 'https://figura.cl';
         for (const rawOrg of activePaidOrgs || []) {
           const org = hydrateOrganizationSaas(rawOrg as any);
           if (!org || org.subscription_status !== 'active' || org.subscription_tier === 'free') continue;

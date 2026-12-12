@@ -54,49 +54,49 @@ export interface AiEngineProfile {
 
 export const AI_ENGINE_PROFILES: Record<AiTaskKey, AiEngineProfile> = {
   ocr: {
-    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash'],
+    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.1-flash-lite'],
     thinkingLevel: ThinkingLevel.MINIMAL,
     mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
     maxOutputTokens: 3072,
     temperature: 0.1,
   },
   draft_edit: {
-    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash'],
+    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.1-flash-lite'],
     thinkingLevel: ThinkingLevel.LOW,
     maxOutputTokens: 1400,
     temperature: 0.15,
   },
   draft_document: {
-    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash'],
+    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.1-flash-lite'],
     thinkingLevel: ThinkingLevel.LOW,
     maxOutputTokens: 4096,
     temperature: 0.15,
   },
   suggest_costs: {
-    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash'],
+    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.1-flash-lite'],
     thinkingLevel: ThinkingLevel.LOW,
     maxOutputTokens: 4096,
     temperature: 0.25,
   },
   optimize_margins: {
-    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash'],
+    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.1-flash-lite'],
     thinkingLevel: ThinkingLevel.LOW,
     maxOutputTokens: 3072,
   },
   financial_advisor: {
-    models: ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'],
+    models: ['gemini-4-hydrogen', 'gemini-4-argon', 'gemini-3.5-flash-lite'],
     thinkingLevel: ThinkingLevel.LOW,
     maxOutputTokens: 2048,
   },
   demo_sandbox: {
-    models: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'],
+    models: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-4-hydrogen'],
     thinkingLevel: ThinkingLevel.MINIMAL,
     mediaResolution: MediaResolution.MEDIA_RESOLUTION_MEDIUM,
     maxOutputTokens: 1000,
     temperature: 0.2,
   },
   support_agent: {
-    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash'],
+    models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.1-flash-lite'],
     thinkingLevel: ThinkingLevel.LOW,
     maxOutputTokens: 650,
     temperature: 0.15,
