@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient, getAuthenticatedContext } from '@/lib/supabase/admin';
 import { checkSlidingWindowLimit, extractClientIp } from '@/lib/ai-optimizer';
-import { FIGURA_HQ_ORG_SLUG, SUPER_ADMIN_EMAIL } from '@/lib/constants';
+import { FIGURA_HQ_ORG_SLUG, resolveCanonicalSiteUrl, SUPER_ADMIN_EMAIL } from '@/lib/constants';
 import { isDuoProducciones, resolveOrgEntitlements } from '@/lib/entitlements';
 import { fetchPlansAndAddonsServer, hydrateOrganizationSaas } from '@/lib/saas-storage';
 import { hasGranularRbac } from '@/lib/rbac';
@@ -264,12 +264,10 @@ export async function POST(req: NextRequest) {
       createdByEmail: ctx.email,
     });
 
-    const requestOrigin = req.nextUrl.origin;
-    const baseSiteUrl = (
-      process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
-      requestOrigin ||
-      'https://app.figura.cl'
-    ).replace(/\/$/, '');
+    const requestOrigin = req.nextUrl.origin?.replace(/\/$/, '');
+    const baseSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim()
+      ? resolveCanonicalSiteUrl()
+      : requestOrigin || resolveCanonicalSiteUrl();
     const inviteUrl = `${baseSiteUrl}/register?invite=${encodeURIComponent(rawToken)}`;
 
     let emailDeliveryStatus: 'sent' | 'simulated' | 'suppressed' | 'skipped' | 'error' = 'skipped';

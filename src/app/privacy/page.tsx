@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { Database, Lock, ShieldCheck, UserCheck } from 'lucide-react';
-import { PublicSiteShell } from '@/components/marketing/public-site-shell';
+import {
+  LegalDocumentView,
+  type LegalHighlight,
+  type LegalSection,
+} from '@/components/legal/legal-document-view';
 import { LEGAL_ENTITY_CONFIG } from '@/lib/constants';
 
 export const metadata: Metadata = {
@@ -10,7 +12,31 @@ export const metadata: Metadata = {
     'Tratamiento de datos personales y empresariales en FIGURA ERP conforme a la Ley N° 19.628 y principios de la Ley N° 21.719 de Chile.',
 };
 
-const SECTIONS = [
+const HIGHLIGHTS: LegalHighlight[] = [
+  {
+    icon: 'database',
+    tone: 'slate',
+    title: 'Aislamiento RLS',
+    description:
+      'Segregación estricta por empresa mediante Row-Level Security en base de datos.',
+  },
+  {
+    icon: 'lock',
+    tone: 'champagne',
+    title: 'Sin claves bancarias',
+    description:
+      'Pagos vía Khipu y datos bancarios en cotizaciones solo bajo activación explícita.',
+  },
+  {
+    icon: 'user-check',
+    tone: 'emerald',
+    title: 'Derechos ARCO+',
+    description:
+      'Acceso, rectificación, eliminación y portabilidad Excel/PDF garantizados.',
+  },
+];
+
+const SECTIONS: LegalSection[] = [
   {
     id: 'marco-legal',
     title: '1. Marco Normativo Aplicable en Chile',
@@ -40,14 +66,14 @@ const SECTIONS = [
     title: '4. Aislamiento Multi-Tenant, Seguridad y Proveedores Tecnológicos',
     content: [
       'Cada empresa opera lógicamente aislada mediante políticas de seguridad a nivel de fila (Row-Level Security, RLS) en PostgreSQL asociadas a su organization_id, cifrado en tránsito TLS/HTTPS, controles de acceso por rol (RBAC) y autenticación de doble factor (2FA TOTP) para perfiles administrativos.',
-      'Para entregar el servicio en la nube, FIGURA se apoya en proveedores de infraestructura y procesamiento tecnológico esenciales: Supabase (base de datos y almacenamiento de archivos), Vercel (cómputo y distribución web), Google Gemini API (procesamiento OCR y asistencia IA bajo solicitud) y Khipu (procesamiento certificado de pagos bancarios en Chile).',
+      'En cumplimiento del principio de transparencia y responsabilidad proactiva de la Ley N° 21.719, para entregar el servicio en la nube FIGURA se apoya únicamente en subencargados de infraestructura y procesamiento tecnológico esenciales: Supabase (base de datos y almacenamiento privado de archivos), Vercel (cómputo y distribución web), Google Gemini API (procesamiento OCR y asistencia IA bajo solicitud), Khipu (procesamiento certificado de pagos bancarios en Chile), Resend (despacho transaccional seguro de notificaciones, alertas e invitaciones con protección anti-spam SPF/DKIM/DMARC) y proveedores certificados de facturación electrónica SII (cuando se habilite la emisión comercial de DTE por suscripciones SaaS).',
     ],
   },
   {
     id: 'demo-cookies',
     title: '5. Entorno Demo Sandbox, Cookies y Almacenamiento Local',
     content: [
-      'FIGURA utiliza exclusivamente cookies técnicas necesarias de sesión/preferencia y almacenamiento local del navegador (localStorage para el modo /demo y preferencias visuales del sitio público, además de cookies técnicas como figura_local_demo_mode y figura_demo_plan).',
+      'FIGURA utiliza exclusivamente cookies técnicas necesarias de sesión/preferencia y almacenamiento local del navegador (localStorage para el modo /demo y preferencias visuales del sitio público, además de cookies técnicas como figura_local_demo_mode, figura_demo_plan y figura_cookie_consent_v1).',
       'No utilizamos cookies de rastreo publicitario ni vendemos perfiles de navegación a redes de anuncios de terceros.',
     ],
   },
@@ -63,92 +89,25 @@ const SECTIONS = [
 
 export default function PrivacyPage() {
   return (
-    <PublicSiteShell>
-      <div className="max-w-4xl mx-auto px-4 sm:px-8 py-10 sm:py-14 space-y-6">
-        <section className="glass-luxury rounded-3xl p-6 sm:p-8 space-y-4">
-          <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#467366]">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>
-              Ley N° 19.628 & Ley N° 21.719 · {LEGAL_ENTITY_CONFIG.legalName} ({LEGAL_ENTITY_CONFIG.rut})
-            </span>
-          </div>
-          <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-slate-950">
-            Política de Privacidad{' '}
-            <span className="editorial-italic text-[#7A5F36]">y Protección de Datos</span>
-          </h1>
-          <p className="text-sm leading-relaxed text-slate-700">
-            Transparencia total sobre cómo <strong>FIGURA ERP</strong> resguarda, aísla y procesa la información financiera, comercial y documental de su empresa bajo estándares chilenos de privacidad y seguridad multi-tenant.
-          </p>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-            <div className="rounded-2xl border border-slate-200/80 bg-white/75 p-3.5 text-xs space-y-1">
-              <div className="flex items-center gap-1.5 font-semibold text-slate-900">
-                <Database className="h-3.5 w-3.5 text-[#4A607A]" />
-                Aislamiento RLS
-              </div>
-              <p className="text-slate-600 leading-snug">
-                Segregación estricta por empresa mediante Row-Level Security en base de datos.
-              </p>
-            </div>
-            <div className="rounded-2xl border border-slate-200/80 bg-white/75 p-3.5 text-xs space-y-1">
-              <div className="flex items-center gap-1.5 font-semibold text-slate-900">
-                <Lock className="h-3.5 w-3.5 text-[#7A5F36]" />
-                Sin claves bancarias
-              </div>
-              <p className="text-slate-600 leading-snug">
-                Pagos vía Khipu y datos bancarios en cotizaciones solo bajo activación explícita.
-              </p>
-            </div>
-            <div className="rounded-2xl border border-slate-200/80 bg-white/75 p-3.5 text-xs space-y-1">
-              <div className="flex items-center gap-1.5 font-semibold text-slate-900">
-                <UserCheck className="h-3.5 w-3.5 text-[#467366]" />
-                Derechos ARCO+
-              </div>
-              <p className="text-slate-600 leading-snug">
-                Acceso, rectificación, eliminación y portabilidad Excel/PDF garantizados.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2 pt-2">
-            {SECTIONS.map((sec) => (
-              <a
-                key={sec.id}
-                href={`#${sec.id}`}
-                className="text-[11px] font-medium px-2.5 py-1 rounded-full border border-slate-200/90 bg-white/70 text-slate-700 hover:bg-white hover:text-slate-950 transition-colors"
-              >
-                {sec.title}
-              </a>
-            ))}
-          </div>
-        </section>
-
-        <div className="space-y-4">
-          {SECTIONS.map((section) => (
-            <section
-              key={section.id}
-              id={section.id}
-              className="glass-card rounded-3xl p-6 sm:p-8 space-y-3 scroll-mt-24"
-            >
-              <h2 className="text-lg sm:text-xl font-semibold text-slate-950">{section.title}</h2>
-              <div className="space-y-2.5 text-sm leading-relaxed text-slate-700">
-                {section.content.map((paragraph, idx) => (
-                  <p key={idx}>{paragraph}</p>
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-2 text-xs text-slate-600">
-          <span>
-            Delegado de Privacidad: <a href={`mailto:${LEGAL_ENTITY_CONFIG.privacyEmail}`} className="underline">{LEGAL_ENTITY_CONFIG.privacyEmail}</a>
-          </span>
-          <Link href="/terms" className="underline font-medium hover:text-slate-950">
-            Ver Términos de Servicio
-          </Link>
-        </div>
-      </div>
-    </PublicSiteShell>
+    <LegalDocumentView
+      eyebrowIcon="shield"
+      eyebrowTone="emerald"
+      eyebrowText={`Ley N° 19.628 & Ley N° 21.719 · ${LEGAL_ENTITY_CONFIG.legalName} (${LEGAL_ENTITY_CONFIG.rut})`}
+      titleLead="Política de Privacidad"
+      titleAccent="y Protección de Datos"
+      leadDescription={
+        <>
+          Transparencia total sobre cómo <strong>FIGURA ERP</strong> resguarda, aísla y procesa la información
+          financiera, comercial y documental de su empresa bajo estándares chilenos de privacidad y seguridad
+          multi-tenant.
+        </>
+      }
+      highlights={HIGHLIGHTS}
+      sections={SECTIONS}
+      footerContactLabel="Delegado de Privacidad"
+      footerContactEmail={LEGAL_ENTITY_CONFIG.privacyEmail}
+      crossLinkHref="/terms"
+      crossLinkLabel="Ver Términos de Servicio"
+    />
   );
 }

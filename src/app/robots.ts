@@ -1,7 +1,8 @@
 import type { MetadataRoute } from 'next';
+import { resolveCanonicalSiteUrl } from '@/lib/constants';
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://figura-erp.cl').replace(/\/$/, '');
+  const baseUrl = resolveCanonicalSiteUrl();
   return {
     rules: [
       {
@@ -20,6 +21,10 @@ export default function robots(): MetadataRoute.Robots {
           '/saas-hq',
           '/security',
           '/onboarding',
+          '/especialidad',
+          '/mfa-challenge',
+          '/pending',
+          '/reset-password',
           '/q/',
         ],
       },

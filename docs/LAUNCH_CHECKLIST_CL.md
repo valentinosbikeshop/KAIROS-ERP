@@ -10,10 +10,10 @@
 > **Estado actual:** Constitución societaria **pendiente** por decisión del fundador. Cuando constituya la empresa y lo indique en el chat, ejecute estos 5 hitos para abrir operación comercial 100% pública:
 >
 > 1. **Constitución & SII:** Constituir SpA (*Tu Empresa en un Día* o notaría), obtener RUT empresarial, realizar Inicio de Actividades ante el SII (`620100` / `631100`), acreditar domicilio tributario y abrir cuenta corriente bancaria empresa.
-> 2. **Identidad Legal en Código (`src/lib/constants.ts`):** Actualizar `LEGAL_ENTITY_CONFIG` (`isConstituted: true`, `legalName`, `rut`, `address`, `privacyEmail`, `legalEmail`); `/terms` y `/privacy` consumirán esos datos automáticamente.
+> 2. **Identidad Legal y Dominio Turn-Key en Código (`src/lib/constants.ts`):** Actualizar en un único archivo `CANONICAL_FALLBACK_DOMAIN` / `CANONICAL_FALLBACK_SITE_URL` y `LEGAL_ENTITY_CONFIG` (`isConstituted: true`, `legalName`, `rut`, `address`, `privacyEmail`, `legalEmail`, `supportEmail`, `alertFromEmail`, `inboundInvoicesEmail`); `/terms`, `/privacy`, `robots.ts`, `sitemap.ts`, `layout.tsx` y correos transaccionales consumirán esos datos automáticamente.
 > 3. **Khipu Productivo:** Habilitar cuenta comercio Khipu con la SpA, cargar `KHIPU_API_KEY` y `KHIPU_WEBHOOK_SECRET` en Vercel Production y ejecutar prueba real de \$1.000 CLP.
 > 4. **Dominio `.cl`, Correo Anti-Spam & Ley 21.719:** Registrar dominio en NIC Chile, apuntar DNS en Vercel (`NEXT_PUBLIC_SITE_URL`), configurar subdominio transaccional `notificaciones.<dominio>.cl` en Resend (`SPF` + `DKIM 2048-bit` + `DMARC p=quarantine`), cargar `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `SAAS_ALERT_FROM_EMAIL`, `SAAS_REPLY_TO_EMAIL`, `SUPPORT_ACTION_SECRET` y activar casilla oficial `privacidad@` para solicitudes ARCO+.
-> 5. **Facturación Electrónica SII (DTE 33 / 39 / 46):** Habilitar cuenta en **SimpleAPI** o **Haulmer / OpenFactura**, cargar folios CAF del SII (33 Factura, 39 Boleta, 46 Compra Extranjera) y configurar `DTE_PROVIDER` (`simpleapi` o `haulmer`) + su API key en Vercel. Los recibos previos (`receipt_only`) se promoverán automáticamente en la cola cloud.
+> 5. **Facturación Electrónica SII de Suscripciones FIGURA HQ (DTE 33 / 39 / 46):** Habilitar cuenta en **SimpleAPI** o **Haulmer / OpenFactura**, cargar folios CAF del SII (33 Factura, 39 Boleta, 46 Compra Extranjera) y configurar `DTE_PROVIDER` (`simpleapi` o `haulmer`) + su API key en Vercel para documentar exclusivamente los cobros SaaS de FIGURA HQ (los módulos ERP de empresas clientes continúan operando como proyección referencial sin timbraje DTE). Los recibos previos (`receipt_only`) se promoverán automáticamente en la cola cloud.
 
 ---
 
@@ -28,13 +28,14 @@
 
 ---
 
-## 2. Nota Explícita de Alcance Tributario (F29/RCV vs. Timbraje DTE)
+## 2. Nota Explícita de Alcance Tributario (ERP Tenants sin DTE vs. Facturación SaaS de FIGURA HQ)
 
 > **Aclaración contractual y técnica obligatoria para el equipo comercial y clientes:**
 >
-> - **Lo que FIGURA ERP sí hace hoy:** calcula automáticamente Neto / IVA 19% (`/ 1,19`), partidas exentas (Art. 12 E N°8 Sociedades de Profesionales y Art. 12 E N°17 Exportación Turística), gastos reembolsables (Art. 16 DL 825), retenciones de Boletas de Honorarios (15,25% Ley N° 21.133 año 2026), conciliación de cartola bancaria / Registro de Compras y Ventas (RCV) importado en CSV/Excel, y proyección mensual de gestión del **Formulario 29 (F29)** con exportación contable en Excel.
-> - **Lo que FIGURA ERP NO hace en v1:** FIGURA **no actúa como emisor autorizado ni timbrador directo de Documentos Tributarios Electrónicos (DTE)** ante el SII (no administra folios CAF, firma XML SII ni envía DTEs directamente).
-> - **Acción recomendada:** mantener visible esta distinción en la comunicación comercial, en `/terms` (Sección 4) y en el onboarding de clientes; la emisión oficial de facturas/boletas ante el SII de cada empresa usuaria (y la facturación de suscripciones de FIGURA) se ejecuta mediante el portal SII o un emisor DTE externo certificado (integración API DTE planificada fuera del alcance v1).
+> - **Lo que FIGURA ERP hace para empresas clientes (alcance referencial sin timbraje DTE):** calcula automáticamente Neto / IVA 19% (`/ 1,19`), partidas exentas (Art. 12 E N°8 Sociedades de Profesionales y Art. 12 E N°17 Exportación Turística), gastos reembolsables (Art. 16 DL 825), retenciones de Boletas de Honorarios (15,25% Ley N° 21.133 año 2026), conciliación de cartola bancaria / Registro de Compras y Ventas (RCV) importado en CSV/Excel, y proyección mensual referencial de gestión del **Formulario 29 (F29)** con exportación contable en Excel.
+> - **Lo que FIGURA ERP NO hace en representación de las ventas de los tenants:** FIGURA **no actúa como emisor autorizado ni timbrador directo de Documentos Tributarios Electrónicos (DTE)** ante el SII para las operaciones comerciales de sus empresas clientes. Cada empresa cliente emite sus propias facturas/boletas ante el SII mediante el portal SII o su emisor DTE externo.
+> - **Lo que FIGURA HQ sí emitirá al constituirse la SpA (facturación propia del SaaS):** una vez constituida la SpA y habilitado `DTE_PROVIDER` (`simpleapi` o `haulmer`) en `/saas-hq`, FIGURA HQ emitirá los DTE oficiales (33 / 39 / 46) exclusivamente para documentar las **suscripciones SaaS contratadas directamente con FIGURA**, promoviendo los recibos internos (`receipt_only`) en la cola cloud.
+> - **Acción recomendada:** mantener visible esta distinción entre *gestión referencial del tenant* y *facturación SaaS propia de FIGURA HQ* en la comunicación comercial, en `/terms` (Sección 4) y en el onboarding de clientes.
 
 ---
 
@@ -139,8 +140,8 @@
 
 - [ ] **Adecuación formal a Ley N° 19.628 y Ley N° 21.719 (Protección de Datos Personales)**:
   - Designar responsable de datos / delegado de privacidad y habilitar casilla oficial operativa (`privacidad@tudominio.cl`) para recibir solicitudes ARCO+ (Acceso, Rectificación, Cancelación, Oposición y Portabilidad).
-- [ ] **Actualizar identificación legal oficial en `/terms` (`src/app/terms/page.tsx`) y `/privacy` (`src/app/privacy/page.tsx`)**:
-  - Reemplazar referencias genéricas de pie de página / contacto por la **Razón Social definitiva**, **RUT de la empresa**, **domicilio comercial en Chile** y **correo oficial de contacto y privacidad** (actualmente `privacidad@figura-erp.cl` en `src/app/privacy/page.tsx`).
+- [ ] **Actualizar identificación legal oficial en `src/lib/constants.ts` (`LEGAL_ENTITY_CONFIG` y `CANONICAL_FALLBACK_DOMAIN`):**
+  - Reemplazar los valores iniciales (`isConstituted: false`, `legalName`, `rut`, `address`, `privacyEmail`, `legalEmail`, `supportEmail`, `alertFromEmail`, `inboundInvoicesEmail`) con la **Razón Social definitiva**, **RUT de la empresa**, **domicilio comercial en Chile** y correos oficiales del dominio definitivo, los cuales se propagan automáticamente a `/terms` (`src/app/terms/page.tsx`) y `/privacy` (`src/app/privacy/page.tsx`).
 - [ ] **Verificar visibilidad de la cláusula comercial CLP + UF observada**:
   - Confirmar en `/welcome`, modal de detalle de planes (`PlanDetailModal`), `/billing`, `/register` y `/terms` (Sección 2) la regla `CLP_FIXED_ANNUAL_UF_OBSERVADA`: precio fijo en CLP (IVA 19% incluido) durante los 12 meses de cada ciclo anual y renovación anual ajustada según la variación de la **UF observada** publicada por el Banco Central de Chile.
 - [ ] **Validar flujo de aceptación digital `/q/[token]`**:

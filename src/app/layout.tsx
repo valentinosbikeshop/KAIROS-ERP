@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Plus_Jakarta_Sans, Instrument_Serif } from 'next/font/google';
+import { resolveCanonicalSiteUrl } from '@/lib/constants';
 import './globals.css';
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -18,7 +19,7 @@ const instrumentSerif = Instrument_Serif({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://figura-erp.cl'),
+  metadataBase: new URL(resolveCanonicalSiteUrl()),
   title: 'FIGURA | Arquitectura Financiera & ERP Multi-Rubro con IA',
   description:
     'FIGURA — Plataforma SaaS Multi-Empresa de arquitectura financiera, cotizaciones inteligentes IA OCR y control tributario F29 con precisión ejecutiva.',
@@ -27,6 +28,14 @@ export const metadata: Metadata = {
     description:
       'Precisión en cada cifra. Control en cada margen. Cotizador IA OCR, IVA F29 en vivo, retenciones 15,25% y portal de aprobación digital.',
     type: 'website',
+    siteName: 'FIGURA ERP',
+    locale: 'es_CL',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'FIGURA | Arquitectura Financiera & ERP Multi-Rubro',
+    description:
+      'Precisión en cada cifra. Control en cada margen. Cotizador IA OCR, IVA F29 en vivo, retenciones 15,25% y portal de aprobación digital.',
   },
 };
 
