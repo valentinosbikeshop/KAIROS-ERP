@@ -46,7 +46,11 @@ function readStoredFx(today: string): DailyFxRates | null {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as unknown;
-    if (isValidRatesPayload(parsed) && parsed.date === today) {
+    const fetchedOn =
+      parsed && typeof parsed === 'object'
+        ? (parsed as Record<string, unknown>).fetchedOn
+        : undefined;
+    if (isValidRatesPayload(parsed) && (parsed.date === today || fetchedOn === today)) {
       return parsed;
     }
   } catch {
@@ -58,7 +62,10 @@ function readStoredFx(today: string): DailyFxRates | null {
 function writeStoredFx(rates: DailyFxRates): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(rates));
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ ...rates, fetchedOn: getSantiagoDateString() })
+    );
   } catch {
     // ignore quota errors
   }
@@ -78,7 +85,11 @@ async function fetchFxEndpoint(forceRefresh: boolean): Promise<DailyFxRates | nu
   const url = forceRefresh ? '/api/fx?refresh=1' : '/api/fx';
   const task = (async (): Promise<DailyFxRates | null> => {
     try {
-      const res = await fetch(url, { cache: 'no-store' });
+      const signal =
+        typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+          ? AbortSignal.timeout(4500)
+          : undefined;
+      const res = await fetch(url, { cache: 'no-store', ...(signal ? { signal } : {}) });
       if (!res.ok) return null;
       const data = (await res.json()) as unknown;
       if (!isValidRatesPayload(data)) return null;

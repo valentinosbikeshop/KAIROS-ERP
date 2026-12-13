@@ -384,7 +384,7 @@ test('M13.1 GET /api/quotes/public/[token] omits tiempo_detalle, returns real it
   globalThis.__m13MockState.quoteItemsError = null;
 });
 
-test('M13.2 AI Engine cascade prioritizes flash-lite/4-hydrogen over 3.8-flash, enforces per-model timeout fallback, and keeps financial_advisor at LOW/2048', async () => {
+test('M13.2 AI Engine cascade eliminates invalid 3.8-flash, prioritizes flash-lite/4-hydrogen, enforces per-model timeout fallback, and keeps financial_advisor at LOW/2048', async () => {
   const { AI_ENGINE_PROFILES, executeGeminiWithCascade } = aiOptimizerMod;
 
   for (const task of ['ocr', 'draft_edit', 'draft_document', 'suggest_costs', 'optimize_margins', 'financial_advisor', 'support_agent']) {
@@ -392,8 +392,9 @@ test('M13.2 AI Engine cascade prioritizes flash-lite/4-hydrogen over 3.8-flash, 
     const idx38 = models.indexOf('gemini-3.8-flash');
     const idxLite = models.indexOf('gemini-3.5-flash-lite');
     const idxHyd = models.indexOf('gemini-4-hydrogen');
+    assert.equal(idx38, -1, `${task} must not include non-existent gemini-3.8-flash`);
     assert.ok(idxLite >= 0 && idxHyd >= 0, `${task} must include flash-lite and 4-hydrogen`);
-    assert.ok(idxLite < idx38 && idxHyd < idx38, `${task} must prioritize flash-lite & 4-hydrogen before 3.8-flash`);
+    assert.equal(models.length, 3, `${task} must keep 3-tier resilient cascade`);
   }
 
   assert.equal(AI_ENGINE_PROFILES.financial_advisor.thinkingLevel, 'LOW');

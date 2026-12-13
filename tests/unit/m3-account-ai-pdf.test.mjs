@@ -573,7 +573,7 @@ test('Endpoints /api/parse-file y /api/ai/* retornan HTTP 200 fallbackMode: true
     const parseTxtBody = await parseTxtRes.json();
     assert.match(parseTxtBody.text, /Sonido profesional/);
 
-    const imgFile = new File([new Uint8Array([137, 80, 78, 71])], 'boleta.png', {
+    const imgFile = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'boleta.png', {
       type: 'image/png',
     });
     const imgForm = new FormData();

@@ -876,6 +876,7 @@ export default function PublicQuotePortalPage() {
                   <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer pt-1">
                     <input
                       type="checkbox"
+                      data-testid="quote-accept-terms"
                       checked={acceptedTerms}
                       onChange={(e) => setAcceptedTerms(e.target.checked)}
                       className="mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900"

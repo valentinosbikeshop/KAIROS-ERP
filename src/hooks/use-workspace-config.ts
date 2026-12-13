@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useUser } from './use-user';
 import { useFxRates } from './use-fx-rates';
 import { FIGURA_HQ_ORG_SLUG } from '@/lib/constants';
+import { isLocalDemoModeClient } from '@/lib/supabase/local-demo-client';
 import {
   DEFAULT_ADDONS,
   DEFAULT_PLANS,
@@ -19,6 +20,9 @@ import {
 } from '@/lib/industries';
 import type { QuoteCurrency, SubscriptionAddon, SubscriptionPlan } from '@/types/database';
 
+const PLANS_SESSION_CACHE_KEY = 'figura_plans_catalog_v4';
+const PLANS_SESSION_TTL_MS = 5 * 60 * 1000;
+
 let cachedPlans: SubscriptionPlan[] | null = null;
 let cachedAddons: SubscriptionAddon[] | null = null;
 let cachedKhipuReady = false;
@@ -28,7 +32,65 @@ let inFlightPlansPromise: Promise<{
   khipuReady: boolean;
 } | null> | null = null;
 
+function readPlansSessionCache(): {
+  plans: SubscriptionPlan[];
+  addons: SubscriptionAddon[];
+  khipuReady: boolean;
+} | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(PLANS_SESSION_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      ts?: number;
+      plans?: SubscriptionPlan[];
+      addons?: SubscriptionAddon[];
+      khipuReady?: boolean;
+    };
+    if (
+      typeof parsed?.ts === 'number' &&
+      Date.now() - parsed.ts < PLANS_SESSION_TTL_MS &&
+      Array.isArray(parsed.plans) &&
+      parsed.plans.length > 0 &&
+      Array.isArray(parsed.addons) &&
+      parsed.addons.length > 0
+    ) {
+      return {
+        plans: parsed.plans,
+        addons: parsed.addons,
+        khipuReady: Boolean(parsed.khipuReady),
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writePlansSessionCache(payload: {
+  plans: SubscriptionPlan[];
+  addons: SubscriptionAddon[];
+  khipuReady: boolean;
+}): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(
+      PLANS_SESSION_CACHE_KEY,
+      JSON.stringify({ ...payload, ts: Date.now() })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function loadPlansAndAddonsOnce() {
+  if (typeof window !== 'undefined' && isLocalDemoModeClient()) {
+    return Promise.resolve({
+      plans: DEFAULT_PLANS,
+      addons: DEFAULT_ADDONS,
+      khipuReady: false,
+    });
+  }
   if (cachedPlans && cachedAddons) {
     return Promise.resolve({
       plans: cachedPlans,
@@ -36,8 +98,17 @@ function loadPlansAndAddonsOnce() {
       khipuReady: cachedKhipuReady,
     });
   }
+  const fromSession = readPlansSessionCache();
+  if (fromSession) {
+    cachedPlans = fromSession.plans;
+    cachedAddons = fromSession.addons;
+    cachedKhipuReady = fromSession.khipuReady;
+    return Promise.resolve(fromSession);
+  }
   if (!inFlightPlansPromise) {
-    inFlightPlansPromise = fetch('/api/plans')
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
+    inFlightPlansPromise = fetch('/api/plans', controller ? { signal: controller.signal } : undefined)
       .then((r) => r.json())
       .then((data) => {
         if (Array.isArray(data?.plans) && data.plans.length > 0) {
@@ -47,14 +118,19 @@ function loadPlansAndAddonsOnce() {
           cachedAddons = data.addons;
         }
         cachedKhipuReady = Boolean(data?.khipuReady);
-        return {
+        const resolved = {
           plans: cachedPlans || DEFAULT_PLANS,
           addons: cachedAddons || DEFAULT_ADDONS,
           khipuReady: cachedKhipuReady,
         };
+        if (cachedPlans && cachedAddons) {
+          writePlansSessionCache(resolved);
+        }
+        return resolved;
       })
       .catch(() => null)
       .finally(() => {
+        if (timer) clearTimeout(timer);
         inFlightPlansPromise = null;
       });
   }
@@ -68,6 +144,7 @@ export function useWorkspaceConfig() {
   const [khipuReady, setKhipuReady] = useState(cachedKhipuReady);
 
   useEffect(() => {
+    if (isDemo) return;
     let active = true;
     loadPlansAndAddonsOnce().then((res) => {
       if (!active || !res) return;
@@ -78,7 +155,7 @@ export function useWorkspaceConfig() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isDemo]);
 
   const isDuoExempt = useMemo(() => isDuoProducciones(organization), [organization]);
   const isHqMode = useMemo(

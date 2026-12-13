@@ -12,8 +12,8 @@ function readSource(relPath) {
   return fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
 }
 
-test('M9.1 middleware selects organizations(*) on /api/* without hardcoded require_mfa, checks SUPER_ADMIN_EMAIL, and redirects HQ tenant routes to /saas-hq', () => {
-  const src = readSource('src/middleware.ts');
+test('M9.1 proxy selects organizations(*) on /api/* without hardcoded require_mfa, checks SUPER_ADMIN_EMAIL, and redirects HQ tenant routes to /saas-hq', () => {
+  const src = readSource('src/proxy.ts');
 
   // API profile query must select organizations(*) and not hardcode require_mfa in the select projection
   assert.match(

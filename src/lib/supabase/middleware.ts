@@ -20,6 +20,18 @@ export async function updateSession(request: NextRequest) {
     };
   }
 
+  const hasSbCookie = request.cookies
+    .getAll()
+    .some((cookie) => cookie.name.startsWith('sb-'));
+  if (!hasSbCookie) {
+    return {
+      supabaseResponse,
+      user: null,
+      supabase: null as ReturnType<typeof createServerClient> | null,
+      envConfigured: true,
+    };
+  }
+
   const supabase = createServerClient(supabaseUrl, anonKey, {
     cookies: {
       getAll() {

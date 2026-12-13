@@ -77,7 +77,7 @@ async function runAudit() {
       serverProc = spawn(
         process.execPath,
         [path.join('node_modules', 'next', 'dist', 'bin', 'next'), 'start', '-p', String(PORT)],
-        { stdio: 'pipe', cwd: process.cwd() }
+        { stdio: 'ignore', cwd: process.cwd() }
       );
       serverStartedByUs = true;
       await waitForServer(`${BASE_URL}/`, 30000);
@@ -92,8 +92,18 @@ async function runAudit() {
     const consoleErrors = [];
     const pageErrors = [];
     const failedResponses = [];
+    const inflightRequests = new Map();
 
     const attachMonitors = (page, label) => {
+      page.on('request', (req) => {
+        inflightRequests.set(req, `[${label}] ${req.method()} ${req.url()}`);
+      });
+      page.on('requestfinished', (req) => {
+        inflightRequests.delete(req);
+      });
+      page.on('requestfailed', (req) => {
+        inflightRequests.delete(req);
+      });
       page.on('console', (msg) => {
         if (msg.type() === 'error') {
           consoleErrors.push(`[${label}] console.error: ${msg.text()}`);
@@ -861,10 +871,11 @@ async function runAudit() {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.waitForTimeout(200);
 
-      // Sign digitally with Módulo 11 RUT (11.111.111-1 is mathematically valid)
+      // Sign digitally with Módulo 11 RUT (11.111.111-1 is mathematically valid) + explicit legal terms consent
       await page.getByPlaceholder(/Carolina Méndez/i).fill('Carolina Méndez Rojas');
       await page.getByPlaceholder('12.345.678-9').fill('111111111');
       await page.getByPlaceholder('cliente@empresa.cl').fill('cmendez@cordillera.cl');
+      await page.getByTestId('quote-accept-terms').check();
       await page.getByRole('button', { name: /Aprobar Cotización/i }).click();
       await page.waitForTimeout(450);
       const portalAcceptedText = await page.locator('body').innerText();
@@ -963,6 +974,11 @@ async function runAudit() {
       console.log(
         'PLAYWRIGHT_ADVERSARIAL_AUDIT: ALL CHECKS PASSED (0 ERRORS, 0 OVERFLOWS, 0 RELOADS ON HOT PLAN SWITCHES, 100% VALUE FLOW & INDUSTRY COHERENCE, 0 SUPABASE CALLS)'
       );
+    } catch (auditErr) {
+      if (inflightRequests.size > 0) {
+        console.error('INFLIGHT AT FAILURE:', [...inflightRequests.values()]);
+      }
+      throw auditErr;
     } finally {
       await browser.close();
     }

@@ -60,7 +60,7 @@ export function CookieConsentBanner() {
 
   return (
     <aside
-      role="dialog"
+      role="region"
       aria-label="Preferencias de cookies y privacidad Ley 21.719"
       className={cn(
         'fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-md z-50 rounded-2xl border p-4 backdrop-blur-xl transition-colors',

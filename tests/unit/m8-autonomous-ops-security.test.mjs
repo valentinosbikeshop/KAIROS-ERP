@@ -328,7 +328,7 @@ const supportAgentMod = await import('../../src/lib/support-agent.ts');
 const supportChatRoute = await import('../../src/app/api/support/chat/route.ts');
 const supportActionRoute = await import('../../src/app/api/support/action/route.ts');
 const supportKhipuCheckRoute = await import('../../src/app/api/support/khipu-check/route.ts');
-const middlewareMod = await import('../../src/middleware.ts');
+const middlewareMod = await import('../../src/proxy.ts');
 
 function signSvixTestPayload(rawBody, svixId, timestampSec, whsecSecret) {
   const keyBytes = Buffer.from(whsecSecret.replace(/^whsec_/, ''), 'base64');
@@ -1046,8 +1046,8 @@ test('M8.5 — Anti-Prompt-Injection Indirecta, Filtro Off-Topic, Nonce One-Time
   }
 });
 
-test('M8.6 — Invariantes Estáticas & Runtime: middleware.ts, Higiene de Secretos y Migración SQL Zero-Trust', async () => {
-  const mwSource = fs.readFileSync(path.join(repoRoot, 'src', 'middleware.ts'), 'utf8');
+test('M8.6 — Invariantes Estáticas & Runtime: proxy.ts (Next 16), Higiene de Secretos y Migración SQL Zero-Trust', async () => {
+  const mwSource = fs.readFileSync(path.join(repoRoot, 'src', 'proxy.ts'), 'utf8');
   const sqlSource = fs.readFileSync(
     path.join(
       repoRoot,

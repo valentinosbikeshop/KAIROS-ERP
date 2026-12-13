@@ -213,7 +213,7 @@ const entitlementsMod = await import('../../src/lib/entitlements.ts');
 const planGuardsMod = await import('../../src/lib/plan-guards.ts');
 const upsellMod = await import('../../src/components/guide/demo-plan-upsell.ts');
 const adminMod = await import('../../src/lib/supabase/admin.ts');
-const middlewareMod = await import('../../src/middleware.ts');
+const middlewareMod = await import('../../src/proxy.ts');
 const industriesMod = await import('../../src/lib/industries.ts');
 
 const {

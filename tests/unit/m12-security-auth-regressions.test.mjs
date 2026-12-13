@@ -457,7 +457,7 @@ registerHooks({
 });
 
 const { NextRequest } = await import('next/server');
-const middlewareMod = await import('../../src/middleware.ts');
+const middlewareMod = await import('../../src/proxy.ts');
 const saasStorageMod = await import('../../src/lib/saas-storage.ts');
 const registerOwnerRoute = await import('../../src/app/api/auth/register-owner/route.ts');
 const invitationsRoute = await import('../../src/app/api/admin/invitations/route.ts');

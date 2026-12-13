@@ -21,21 +21,47 @@ import type {
   SubscriptionTier,
 } from '@/types/database';
 
+let plansDbTimeoutCooldownUntil = 0;
+
 /**
  * Lee planes y módulos desde Supabase. Si las tablas aún no han sido migradas
- * en el entorno remoto, retorna el catálogo oficial por defecto sin romper el runtime.
+ * en el entorno remoto o la base está pausada, retorna el catálogo oficial por defecto sin bloquear.
  */
 export async function fetchPlansAndAddonsServer(): Promise<{
   plans: SubscriptionPlan[];
   addons: SubscriptionAddon[];
   usingDatabaseTables: boolean;
 }> {
+  if (process.env.NODE_ENV !== 'test' && Date.now() < plansDbTimeoutCooldownUntil) {
+    return {
+      plans: DEFAULT_PLANS,
+      addons: DEFAULT_ADDONS,
+      usingDatabaseTables: false,
+    };
+  }
   try {
     const admin = createAdminClient();
-    const [plansRes, addonsRes] = await Promise.all([
+    let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+    const dbFetchPromise = Promise.all([
       admin.from('subscription_plans').select('*').order('sort_order', { ascending: true }),
       admin.from('subscription_addons').select('*').order('sort_order', { ascending: true }),
     ]);
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutHandle = setTimeout(() => {
+        if (process.env.NODE_ENV !== 'test') {
+          plansDbTimeoutCooldownUntil = Date.now() + 60_000;
+        }
+        reject(new Error('Plans DB fetch timeout'));
+      }, 2500);
+      if (typeof (timeoutHandle as any)?.unref === 'function') {
+        (timeoutHandle as any).unref();
+      }
+    });
+    const [plansRes, addonsRes] = await Promise.race([dbFetchPromise, timeoutPromise]).finally(
+      () => {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+      }
+    );
 
     if (!plansRes.error && !addonsRes.error && plansRes.data?.length && addonsRes.data?.length) {
       let plans = plansRes.data as SubscriptionPlan[];

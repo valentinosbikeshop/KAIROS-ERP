@@ -30,10 +30,12 @@ let cachedEntry: {
 } | null = null;
 
 let lastKnownGood: DailyFxRates | null = null;
+let failureCooldownUntilMs = 0;
 
 export function resetFxCacheForTests(): void {
   cachedEntry = null;
   lastKnownGood = null;
+  failureCooldownUntilMs = 0;
 }
 
 function isValidUf(n: number): boolean {
@@ -103,6 +105,20 @@ export async function getDailyFxRates(
     nowMs - cachedEntry.cachedAtMs < CACHE_TTL_MS
   ) {
     return cachedEntry.rates;
+  }
+
+  const canUseCooldown = !options.forceRefresh && !options.fetchImpl && !options.now;
+  if (canUseCooldown && nowMs < failureCooldownUntilMs) {
+    if (lastKnownGood) {
+      return { ...lastKnownGood, source: 'cache', stale: true };
+    }
+    return {
+      ufClp: DEFAULT_UF_RATE_CLP,
+      usdClp: DEFAULT_USD_RATE_CLP,
+      date: santiagoToday,
+      source: 'default',
+      stale: true,
+    };
   }
 
   // 1. Fuente primaria: mindicador.cl/api (UF Observada + Dólar Observado Banco Central)
@@ -177,6 +193,9 @@ export async function getDailyFxRates(
   }
 
   // 3. Respaldo en memoria ante caída total de red externa
+  if (canUseCooldown) {
+    failureCooldownUntilMs = nowMs + 60_000;
+  }
   if (lastKnownGood) {
     return {
       ...lastKnownGood,

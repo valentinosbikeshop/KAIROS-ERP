@@ -2045,6 +2045,10 @@ export const TIER1_TESTS = [
         if ((await emailField.count()) > 0) {
           await emailField.fill('camila@cliente.cl');
         }
+        const termsCheckbox = page.locator('input[data-testid="quote-accept-terms"], input[type="checkbox"]').first();
+        if ((await termsCheckbox.count()) > 0 && !(await termsCheckbox.isChecked())) {
+          await termsCheckbox.check();
+        }
         const acceptBtn = page.getByRole('button', { name: /Aprobar|Aceptar Cotizaci[oó]n/i }).first();
         await acceptBtn.click();
         await page.waitForTimeout(400);
