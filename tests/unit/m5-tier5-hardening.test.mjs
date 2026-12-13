@@ -411,7 +411,8 @@ registerHooks({
         shortCircuit: true,
         source: `
           export class jsPDF {
-            constructor() {
+            constructor(...args) {
+              this.ctorArgs = args;
               this.pages = 1;
               this.currentColor = [0, 0, 0];
               this.currentFontSize = 10;
@@ -420,6 +421,7 @@ registerHooks({
               this.textCalls = [];
               this.linkCalls = [];
               this.addImageCalls = [];
+              (globalThis.__t5JsPdfInstances ||= []).push(this);
               globalThis.__t5LastJsPdf = this;
             }
             addPage() { this.pages += 1; }
@@ -1396,9 +1398,13 @@ test('T5 Gap 4 & B5/B8/B9b: pdf-logo.ts SSRF, buildAuditLogsCsv inyección CSV y
     (n) => n.type === 'button' && extractText(n).includes('Descargar PDF')
   )[0];
   assert.ok(downloadBtn);
+  globalThis.__t5JsPdfInstances = [];
   await downloadBtn.props.onClick();
 
-  const pdfInstance = globalThis.__t5LastJsPdf;
+  const pdfInstance =
+    (globalThis.__t5JsPdfInstances || []).find(
+      (inst) => typeof inst.savedFilename === 'string' && inst.savedFilename.startsWith('informe-')
+    ) ?? globalThis.__t5LastJsPdf;
   assert.ok(pdfInstance.addImageCalls.length >= 1, 'PdfGenerator debe renderizar el logo de la organización');
   const allTexts = pdfInstance.textCalls.map((c) => String(c.text)).join('\n');
   assert.ok(allTexts.includes('UF '), 'PdfGenerator debe formatear valores en UF cuando event.currency === UF');
@@ -1523,12 +1529,16 @@ test('T5 Gap 5 & B6/B7/B9a: ClientQuotePdfDialog bloquea javascript:, preserva c
   tree = ReactMod.__render(ClientQuotePdfDialog, props);
 
   // Generate PDF
+  globalThis.__t5JsPdfInstances = [];
   await collectNodes(
     tree,
     (n) => n.type === 'button' && extractText(n).includes('Generar y Descargar Cotización PDF')
   )[0].props.onClick();
 
-  const pdf = globalThis.__t5LastJsPdf;
+  const pdf =
+    (globalThis.__t5JsPdfInstances || []).find(
+      (inst) => typeof inst.savedFilename === 'string'
+    ) ?? globalThis.__t5LastJsPdf;
   // B6 check: no javascript: in textWithLink
   assert.equal(
     pdf.linkCalls.some((l) => String(l.url).toLowerCase().startsWith('javascript:')),
